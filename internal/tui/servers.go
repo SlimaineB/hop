@@ -874,8 +874,8 @@ func (m ServerModel) detailView(width, height int) string {
 			detailKV("uptime", clip(dashTUI(info.Uptime), width-12)),
 			detailKV("load", clip(dashTUI(info.Load), width-12)),
 			detailKV("cpus", fmt.Sprintf("%d", info.CPUs)),
-			detailKV("memory", detailMemory(info)),
-			detailKV("disk", detailDisk(info)),
+			resourceLine("ram", servers.FormatBytes(uint64(info.MemoryUsed)), int64(info.MemoryUsed), int64(info.MemoryTotal), "", func(v int64) string { return servers.FormatBytes(uint64(v)) }, width-4),
+			resourceLine("disk", servers.FormatBytes(uint64(info.DiskUsed)), int64(info.DiskUsed), int64(info.DiskTotal), "", func(v int64) string { return servers.FormatBytes(uint64(v)) }, width-4),
 		)
 		if len(info.FailedUnits) > 0 {
 			lines = append(lines, styleWarn.Render(fmt.Sprintf("%-9s", "failed"))+clip(strings.Join(info.FailedUnits, ", "), width-12))
@@ -948,22 +948,6 @@ func detailCheckStamp(check servers.Check, checked bool) string {
 
 func detailKV(key, value string) string {
 	return styleMuted.Render(fmt.Sprintf("%-10s", key)) + value
-}
-
-func detailMemory(info servers.MachineInfo) string {
-	value := fmt.Sprintf("%s / %s", servers.FormatBytes(info.MemoryUsed), servers.FormatBytes(info.MemoryTotal))
-	if info.MemoryTotal > 0 {
-		value += fmt.Sprintf(" (%d%%)", info.MemoryUsed*100/info.MemoryTotal)
-	}
-	return value
-}
-
-func detailDisk(info servers.MachineInfo) string {
-	value := fmt.Sprintf("%s / %s", servers.FormatBytes(info.DiskUsed), servers.FormatBytes(info.DiskTotal))
-	if info.DiskPercent != "" {
-		value += " (" + info.DiskPercent + "%)"
-	}
-	return value
 }
 
 func checkLine(label string, check servers.HTTPCheck, width int) string {

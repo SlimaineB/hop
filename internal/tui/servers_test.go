@@ -184,7 +184,7 @@ func TestServerDetailKeyShowsMachineInfo(t *testing.T) {
 		t.Fatal("detail mode not enabled")
 	}
 	view := next.View()
-	for _, want := range []string{"details", "MACHINE", "Debian 12", "cpus", "memory", "disk", "NETWORK", "HTTP", "SSH"} {
+	for _, want := range []string{"details", "MACHINE", "Debian 12", "cpus", "ram", "disk", "NETWORK", "HTTP", "SSH"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("detail view missing %q: %q", want, view)
 		}
