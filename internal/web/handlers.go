@@ -110,9 +110,7 @@ func (s *Server) handleAPIDashboardServers(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	force, _ := strconv.ParseBool(r.URL.Query().Get("refresh"))
-	ctx, cancel := context.WithTimeout(r.Context(), 50*time.Second)
-	defer cancel()
-	cards, err := s.dashboard.ServerChecks(ctx, force)
+	cards, err := s.dashboard.ServerCards(force)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, err)
 		return

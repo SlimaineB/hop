@@ -199,10 +199,11 @@
   function schedule() {
     stop();
     if (!state.live) return;
+    const pending = state.servers.some(function (s) { return s.status === "pending"; });
     state.timer = setTimeout(function () {
       load(false);
       schedule();
-    }, 30000);
+    }, pending ? 3000 : 30000);
   }
 
   function setLive(value) {

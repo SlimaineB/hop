@@ -330,14 +330,14 @@ func (s *Service) checkMachine(ctx context.Context, server Server) MachineInfo {
 		info.Error = "SSH checks disabled"
 		return info
 	}
-	commandCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	commandCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	var cmd *exec.Cmd
 	if isLocalHost(server.Host) {
 		cmd = exec.CommandContext(commandCtx, "sh", "-c", machineScript)
 	} else {
 		args := append([]string{}, s.sshConfigArgs()...)
-		args = append(args, "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "LogLevel=ERROR")
+		args = append(args, "-o", "BatchMode=yes", "-o", "ConnectTimeout=3", "-o", "LogLevel=ERROR")
 		args = append(args, sshTargetArgs(server)...)
 		cmd = exec.CommandContext(commandCtx, "ssh", args...)
 		cmd.Stdin = strings.NewReader(machineScript)

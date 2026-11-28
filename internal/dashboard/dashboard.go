@@ -32,10 +32,11 @@ type Service struct {
 	servers ServerSource
 	cfg     *config.Config
 
-	mu          sync.Mutex
-	checkMu     sync.Mutex
-	serverCards []ServerCard
-	serverAt    time.Time
+	mu               sync.Mutex
+	checkMu          sync.Mutex
+	serverCards      []ServerCard
+	serverAt         time.Time
+	serverRefreshing bool
 }
 
 func New(pods PodSource, serverSource ServerSource, cfg *config.Config) *Service {
@@ -527,26 +528,70 @@ func (s *Service) applyCachedCheck(card *ServerCard) {
 	}
 }
 
-func (s *Service) ServerChecks(ctx context.Context, force bool) ([]ServerCard, error) {
+// ServerCards returns the server cards immediately: cached results when fresh,
+// stale cards otherwise, or "pending" cards built from the inventory. Fresh
+// checks run in the background and are picked up on the next poll.
+func (s *Service) ServerCards(force bool) ([]ServerCard, error) {
 	if s.servers == nil {
 		return nil, nil
 	}
+	list, err := s.servers.List()
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	cards := s.serverCards
+	at := s.serverAt
+	s.mu.Unlock()
+	if len(cards) > 0 && !force && time.Since(at) < 20*time.Second {
+		return cards, nil
+	}
+	s.startServerRefresh()
+	if len(cards) > 0 {
+		return cards, nil
+	}
+	pending := make([]ServerCard, len(list))
+	for i := range list {
+		pending[i] = pendingCard(list[i])
+	}
+	sortServers(pending)
+	return pending, nil
+}
+
+func (s *Service) startServerRefresh() {
 	s.checkMu.Lock()
 	defer s.checkMu.Unlock()
 	s.mu.Lock()
-	if !force && len(s.serverCards) > 0 && time.Since(s.serverAt) < 20*time.Second {
-		cards := append([]ServerCard(nil), s.serverCards...)
+	if s.serverRefreshing {
 		s.mu.Unlock()
-		return cards, nil
+		return
 	}
+	s.serverRefreshing = true
 	s.mu.Unlock()
+	go func() {
+		defer func() {
+			s.mu.Lock()
+			s.serverRefreshing = false
+			s.mu.Unlock()
+		}()
+		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Second)
+		defer cancel()
+		_, _ = s.runServerChecks(ctx)
+	}()
+}
 
+// runServerChecks performs all server checks in parallel, caches the cards and
+// returns them. It blocks until every check finished.
+func (s *Service) runServerChecks(ctx context.Context) ([]ServerCard, error) {
+	if s.servers == nil {
+		return nil, nil
+	}
 	list, err := s.servers.List()
 	if err != nil {
 		return nil, err
 	}
 	cards := make([]ServerCard, len(list))
-	sem := make(chan struct{}, 8)
+	sem := make(chan struct{}, 16)
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 	for i := range list {
@@ -570,6 +615,15 @@ func (s *Service) ServerChecks(ctx context.Context, force bool) ([]ServerCard, e
 	s.serverAt = time.Now()
 	s.mu.Unlock()
 	return cards, nil
+}
+
+func pendingCard(server servers.Server) ServerCard {
+	return ServerCard{
+		Name: server.Name, Env: server.Env, Host: server.Host, User: server.User,
+		MetricsURL: server.MetricsURL, HealthURL: server.HealthURL, SSHChecks: server.SSHChecks,
+		NetworkChecks: server.NetworkChecks, CheckPorts: server.CheckPorts,
+		Source: server.Source, Tags: server.Tags, Status: "pending",
+	}
 }
 
 func cardForCheck(server servers.Server, check servers.Check) ServerCard {

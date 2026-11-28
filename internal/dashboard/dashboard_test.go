@@ -116,7 +116,7 @@ func TestServerNetworkStatus(t *testing.T) {
 		},
 	}
 	service := New(nil, source, nil)
-	cards, err := service.ServerChecks(context.Background(), true)
+	cards, err := service.runServerChecks(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +159,7 @@ func TestServerChecksStatusAndCache(t *testing.T) {
 		},
 	}
 	service := New(nil, source, nil)
-	cards, err := service.ServerChecks(context.Background(), false)
+	cards, err := service.runServerChecks(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,20 +172,49 @@ func TestServerChecksStatusAndCache(t *testing.T) {
 	}
 
 	source.checks["web-1"] = servers.Check{Health: servers.HTTPCheck{URL: "https://web/health", Error: "down"}}
-	cached, err := service.ServerChecks(context.Background(), false)
+	cached, err := service.ServerCards(false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if findServer(cached, "web-1").Status != "ok" {
 		t.Fatalf("cache was not used: %+v", cached)
 	}
-	forced, err := service.ServerChecks(context.Background(), true)
+	forced, err := service.runServerChecks(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if findServer(forced, "web-1").Status != "down" {
 		t.Fatalf("forced check did not refresh: %+v", forced)
 	}
+}
+
+func TestServerCardsPendingThenBackground(t *testing.T) {
+	source := &fakeServers{
+		list: []servers.Server{{Name: "web-1", Host: "10.0.0.1"}},
+		checks: map[string]servers.Check{
+			"web-1": {CheckedAt: time.Now(), Health: servers.HTTPCheck{OK: true}},
+		},
+	}
+	service := New(nil, source, nil)
+	pending, err := service.ServerCards(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pending) != 1 || pending[0].Status != "pending" {
+		t.Fatalf("pending = %+v", pending)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		cards, err := service.ServerCards(false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(cards) == 1 && cards[0].Status != "pending" {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatal("background refresh did not populate cards")
 }
 
 func findBucket(buckets []Bucket, key string) *Bucket {
