@@ -32,9 +32,15 @@ type hopContextRuntime struct {
 	service  *app.Service
 	launcher *webLauncher
 	handler  http.Handler
+	closeFn  func()
+	modTime  time.Time
 }
 
 func (r *hopContextRuntime) close() {
+	if r.closeFn != nil {
+		r.closeFn()
+		return
+	}
 	if r.launcher != nil {
 		r.launcher.Close()
 	}
@@ -43,6 +49,8 @@ func (r *hopContextRuntime) close() {
 	}
 }
 
+type hopContextBuilder func(ctx config.Context) (*hopContextRuntime, error)
+
 type hopContextMux struct {
 	mu          sync.Mutex
 	app         *App
@@ -50,6 +58,7 @@ type hopContextMux struct {
 	infos       []web.ContextInfo
 	defaultName string
 	runtimes    map[string]*hopContextRuntime
+	builder     hopContextBuilder
 }
 
 func newHopContextMux(a *App, set *config.ContextSet) *hopContextMux {
@@ -117,12 +126,26 @@ func (m *hopContextMux) activeName(r *http.Request) string {
 func (m *hopContextMux) runtime(name string) (*hopContextRuntime, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if runtime, ok := m.runtimes[name]; ok {
-		return runtime, nil
-	}
 	ctx, ok := m.set.Find(name)
 	if !ok {
 		return nil, fmt.Errorf("unknown context")
+	}
+	if runtime, ok := m.runtimes[name]; ok {
+		if !configChanged(ctx.Path, runtime.modTime) {
+			return runtime, nil
+		}
+		delete(m.runtimes, name)
+		runtime.close()
+	}
+
+	if m.builder != nil {
+		runtime, err := m.builder(ctx)
+		if err != nil {
+			return nil, err
+		}
+		runtime.modTime = configModTime(ctx.Path)
+		m.runtimes[name] = runtime
+		return runtime, nil
 	}
 
 	cfg, path, err := config.Load(ctx.Path)
@@ -144,9 +167,26 @@ func (m *hopContextMux) runtime(name string) (*hopContextRuntime, error) {
 		service:  service,
 		launcher: launcher,
 		handler:  server.Handler(),
+		modTime:  configModTime(ctx.Path),
 	}
 	m.runtimes[name] = runtime
 	return runtime, nil
+}
+
+func configModTime(path string) time.Time {
+	info, err := os.Stat(path)
+	if err != nil {
+		return time.Time{}
+	}
+	return info.ModTime()
+}
+
+func configChanged(path string, previous time.Time) bool {
+	current := configModTime(path)
+	if current.IsZero() || previous.IsZero() {
+		return false
+	}
+	return !current.Equal(previous)
 }
 
 func (m *hopContextMux) handleSwitch(w http.ResponseWriter, r *http.Request) {
@@ -211,6 +251,24 @@ func (a *App) serveWebMulti(cmd *cobra.Command, query string) error {
 		return err
 	}
 	applyRuntimeOverrides(cfg, a.flags)
+	return a.serveContextSet(cmd, set, query, cfg, nil, "hop UI")
+}
+
+func (a *App) serveContextSet(cmd *cobra.Command, set *config.ContextSet, query string, cfg *config.Config, builder hopContextBuilder, label string) error {
+	if set == nil || len(set.Contexts) < 2 {
+		return fmt.Errorf("multiple hop contexts are not available")
+	}
+	selected := a.contextName
+	ctx, ok := set.Find(selected)
+	if !ok {
+		ctx, ok = set.Default()
+	}
+	if !ok {
+		return fmt.Errorf("no hop context selected")
+	}
+	if cfg == nil {
+		cfg = config.Default()
+	}
 
 	address := net.JoinHostPort(cfg.UI.Bind, strconv.Itoa(cfg.UI.Port))
 	listener, err := net.Listen("tcp", address)
@@ -218,6 +276,7 @@ func (a *App) serveWebMulti(cmd *cobra.Command, query string) error {
 		return fmt.Errorf("listen on %s: %w", address, err)
 	}
 	mux := newHopContextMux(a, set)
+	mux.builder = builder
 	server := &http.Server{
 		Handler:           mux,
 		ReadHeaderTimeout: 5 * time.Second,
@@ -233,7 +292,7 @@ func (a *App) serveWebMulti(cmd *cobra.Command, query string) error {
 		target = base + "/search?q=" + url.QueryEscape(query) + "&" + hopContextCookie + "=" + url.QueryEscape(ctx.Name)
 	}
 	fmt.Fprintf(cmd.OutOrStdout(), "hop contexts: %s\n", strings.Join(set.Names(), ", "))
-	fmt.Fprintf(cmd.OutOrStdout(), "hop UI: %s\n", target)
+	fmt.Fprintf(cmd.OutOrStdout(), "%s: %s\n", label, target)
 	if !a.flags.noOpen && cfg.UI.BrowserEnabled() {
 		if err := actions.OpenBrowser(target); err != nil {
 			fmt.Fprintf(cmd.ErrOrStderr(), "hop: browser unavailable: %v\n", err)

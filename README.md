@@ -4,9 +4,9 @@
 
 **Find the right pod, VM, repository, package, or ticket. Open it without leaving the terminal.**
 
-A modular cockpit over Kubernetes clusters, SSH inventory, local Git
-repositories, container registries, Docker/Podman containers, browser
-shortcuts, and Jira/GitLab-style tickets.
+A modular cockpit over Kubernetes clusters, SSH inventory, local/SSH files, S3
+buckets, local Git repositories, container registries, Docker/Podman containers,
+browser shortcuts, and Jira/GitLab-style tickets.
 Unified TUI and local web UI, live watch, time ranges, pod topology, node info,
 Grafana / Loki / Mimir links, VM checks, SSH access, and opt-in command plugins.
 
@@ -29,7 +29,7 @@ No daemon, no fzf, no copy-pasting pod names, SSH hosts, or ticket keys.
 
 | Feature | Detail |
 |---|---|
-| Multi-cluster search | Scopes to the selected environment, then queries contexts in parallel |
+| Multi-cluster search | Scopes to the active hop context (optional env filter), then queries contexts in parallel |
 | Fuzzy search | Free-form terms, tag filters, relevance score |
 | Time range | `12h 14h`, `-2h`, `from:… to:…` for logs and metrics |
 | TUI | List, pod preview, node info, keyboard actions |
@@ -46,10 +46,13 @@ No daemon, no fzf, no copy-pasting pod names, SSH hosts, or ticket keys.
 | Browser shortcuts | `hop link jira` opens configured links by keyword |
 | Issue providers | Open/search/create Jira and GitLab tickets, extensible providers |
 | Local containers | Search Docker/Podman containers, logs, shell, inspect, stats |
+| Local files | List local and SSH sources in parallel, copy files, serve directories over HTTP |
+| S3 buckets | List buckets and objects through the aws CLI, copy objects, browse buckets over HTTP |
 | Demo mode | Full synthetic cockpit without Kubernetes, Jira, GitLab, Docker or SSH |
-| Feature toggles | Disable pods, tickets, containers, repos, packages, VMs or shortcuts |
+| Feature toggles | Disable pods, tickets, containers, files, s3, repos, packages, VMs or shortcuts |
 | Cockpit search | Global palette plus dedicated pod, VM, container, repo, package and ticket pages |
 | Git repositories | Discovers repos, branches, commits, dirty state, ahead/behind |
+| Remote repos | Search GitLab projects and get clone URLs with `hop git --remote` |
 | Git links | GitHub / GitLab repo, branch, commit, MR and new-MR links |
 | Packages | GHCR, GitLab and Docker registry images with live tags |
 | Live watch | Polls local snapshots while the TUI is open |
@@ -136,6 +139,8 @@ hop diag pod payments-api
 hop diag vm prod-api-01
 hop diag apps
 hop diag app checkout-api
+hop app checkout-api
+hop app --json
 hop diag pod payments-api --json
 
 # Non-interactive output
@@ -152,6 +157,16 @@ hop pkg nginx
 hop ctr
 hop ctr --running
 hop ctr logs hop-lab-jira-1 -n 50
+
+# Files: local and SSH
+hop file
+hop file serve ./site --open
+
+# S3 buckets: all AWS profiles by default
+hop s3
+hop s3 profiles
+hop s3 ls prod:artifacts
+hop s3 serve prod:artifacts --open
 
 # Features: inspect and toggle without deleting config
 hop features
@@ -184,11 +199,29 @@ It is useful for screenshots, onboarding, and sales demos:
 ```bash
 hop demo
 hop demo --no-open --port 8088
+hop demo --contexts 1            # classic single-context demo
+hop demo --tui                   # unified cockpit TUI with the same data
+hop demo --tui=vm                # VM TUI; localhost shows online
+hop demo --tui --hop-context beta
 ```
 
+By default the demo exposes two hop contexts, `acme` and `beta`, so the context
+selector and the per-context Kubernetes context picker can be tried locally.
+`beta` is staging-only and starts with `demo-prod` excluded, so switching hop
+contexts visibly changes the pods, servers and shortcuts. Saving the Kubernetes
+context selection from the Config page rebuilds that demo context on reload.
+
 The demo includes 12 pods across prod/staging, dashboard metrics, pod details,
-logs, stats, 6 VMs, 3 sample application probes, 5 containers, 5 repositories,
-5 packages, 5 tickets and 5 shortcuts. It never connects to Kubernetes, Jira, GitLab, Docker, Podman or SSH.
+logs, stats, 7 VMs (including a reachable `localhost` entry), 3 sample
+applications with links and versions, 5 containers, 5 repositories, 5 packages,
+5 tickets and 5 shortcuts. It never connects to Kubernetes, Jira, GitLab, Docker,
+Podman or SSH; loopback machine checks only run local shell commands.
+
+`--tui` opens the unified cockpit TUI instead of the web UI, and `--tui=vm`
+opens the VM TUI directly. Both use the same synthetic inventory, so the
+`localhost` VM shows an online status and real local machine details (CPU,
+memory, disk) because loopback machine checks run locally; press `d` in the VM
+TUI to open the full details view.
 
 ## Search
 
@@ -227,11 +260,11 @@ hop 'label:app=api' 'env:!dev'
 Multiple `label:`, `container:`, `image:`, and `tag:` filters are combined with
 **AND**. For other filter types, multiple values are combined with **OR**.
 
-Pod search requires an environment by default. Use `--env prod`, `env:prod`, or
-a standalone term matching a configured environment (`hop api prod`); `hop`
-prompts in an interactive TUI. The list defaults to `dev`, `uat`, `prod` and is
-configurable with `kube.environments`. Set `kube.require_env: false` or pass
-`--env all` to scan every context.
+Pod search covers every context in the active hop context by default. The
+environment is an optional filter: use `--env prod`, `env:prod`, or a standalone
+term matching a configured environment (`hop api prod`). The list defaults to
+`dev`, `uat`, `prod` and is configurable with `kube.environments`. Use
+`--env all` to explicitly clear the filter.
 
 In VM mode, `name:` is treated as `server:`. Free-form VM terms must all match
 at least one field. The `vm`/`vms` selector is removed before matching. Search
@@ -255,9 +288,29 @@ hop ssh sup-uat-01          # interactive SSH
 hop ssh sup-uat-01 uptime   # run a remote command
 ```
 
-In the VM TUI: `s` opens SSH, `c` runs checks, `t` opens live diagnostics for the selected VM, `enter` opens the web page,
-`y` copies the SSH command, `/` edits the search, `?` shows help. Like the pod
-TUI, editing the query filters results live; `r` reloads the inventory.
+In the VM TUI: visible rows are checked automatically so the list shows a
+colored up/warn/down marker and the preview shows the status, timestamp and
+probe details. `c` re-runs the selected check, `d` opens a full-width,
+scrollable details view (machine CPU/load/memory/disk/uptime, network ports,
+HTTP probes, SSH), `s` opens SSH, `t` opens live diagnostics, `enter` opens the
+web page, `y` copies the SSH command, `/` edits the search, `?` shows help.
+Like the pod TUI, editing the query filters results live; `r` reloads the
+inventory and clears cached statuses.
+
+To try the status markers and machine details locally, add a loopback host:
+
+```yaml
+servers:
+  - name: localhost
+    host: 127.0.0.1
+    network_checks: true
+    ssh_checks: true
+```
+
+For loopback hosts (`localhost`, `127.0.0.0/8`, `::1`) machine checks run
+locally with `sh` instead of SSH, so `hop vm localhost` shows real CPU, load,
+memory, disk and uptime without an SSH server. The `hop demo` inventory already
+includes this entry.
 
 ## Diagnostics
 
@@ -307,6 +360,17 @@ apps:
     log_path: /var/log/checkout/app.log
     log_pattern: '(?i)\b(error|exception|fatal|panic)\b'
     log_since: 15m
+    version_url: "http://127.0.0.1:8080/version"  # JSON {version} or plain text
+    version_command: "checkout-api --version"
+    links:
+      - name: ui
+        url: "http://{host}:{port}"
+      - name: swagger
+        kind: swagger
+        url: "http://{host}:{port}/swagger"
+      - name: repo
+        kind: repo
+        url: "https://gitlab.example.com/acme/checkout-api"
     probes:
       - id: queue
         title: Worker queue
@@ -323,6 +387,13 @@ Probe types: `http`, `tcp`, `log`, `command`. Derived probes use the ids
 `health`, `metrics`, `port` and `logs`; an explicit probe with the same id
 overrides the derived one. App probes run locally, so a remote port is checked
 through the local network path. Command probes run through `sh -c`.
+
+`hop app [NAME]` is the compact status view: it runs the probes, prints the
+verdict, then the configured links and the version exposed by `version_url` or
+`version_command`. With no name it summarizes every app. `--json` returns the
+same data for scripts, `--link swagger` prints one URL, and `--link ui --open`
+opens it in the browser. Link URLs expand `{name}`, `{title}`, `{env}`, `{host}`
+and `{port}`, so the same config works across environments.
 
 In a terminal, `hop diag apps` opens a live TUI ordered by severity (critical
 first), with `r` to re-run all probes, `l` to toggle live refresh every 15 s and
@@ -570,6 +641,22 @@ git:
     git.example.com: gitlab
 ```
 
+### Remote GitLab search
+
+`hop git --remote [terms...]` searches GitLab projects in addition to local
+repositories, so you can find a repository before cloning it. It reuses the
+`providers.gitlab` block for the base URL and token; when `groups` is set, the
+search is scoped to those groups.
+
+```bash
+hop git --remote checkout
+hop git -r --json api        # {"repos": [...], "remote_repos": [...]}
+```
+
+Results show the project path, visibility, last activity, the local checkout
+when the project is already cloned, and the clone URL. Remote search is opt-in:
+local discovery stays instant and offline by default.
+
 ## Package search
 
 `hop pkg [terms...]` searches container image references. Images referenced by
@@ -639,6 +726,80 @@ containers:
 #      type: podman
 #      command: podman
 ```
+
+## Files and SSH
+
+`hop file` lists every configured local or SSH source in parallel, then drills
+down with `SOURCE:PATH`.
+
+```yaml
+files:
+  timeout: 8s
+  sources:
+    - name: local
+      type: local
+      root: "~"
+    - name: logs
+      type: scp
+      server: prod-api-01                    # reuses servers entries
+      root: /var/log
+```
+
+```bash
+hop file                        # every local/SSH source
+hop file ls logs:nginx          # one remote directory
+hop file cat logs:nginx/error.log
+hop file cp local:build.tgz logs:build.tgz
+hop file serve ./site --open
+hop file serve logs:nginx --port 8080
+```
+
+A bare path uses the local source; a bare source lists its root. SCP uses SSH,
+including `server:` entries from `servers`, and streams through `ssh`, so
+nothing needs to be mounted. `hop file serve` adds directory indexes, parent
+links and streamed downloads. Disable the feature with
+`hop features disable files`.
+
+## S3 buckets
+
+`hop s3` lists every configured S3 source in parallel. Each source uses the
+`aws` CLI and can pin a profile, region, endpoint, or a single bucket.
+
+With no `s3.sources`, hop reads `~/.aws/config` and `~/.aws/credentials`,
+discovers every profile, and queries all of them concurrently. `hop s3 profiles`
+shows what was found. If no profile exists, it falls back to the default
+credentials.
+
+```bash
+hop s3                          # every profile, every bucket
+hop s3 profiles                 # profiles discovered in ~/.aws
+hop s3 ls prod:artifacts        # one bucket
+hop s3 ls prod:artifacts/2026   # one prefix
+hop s3 cat prod:artifacts/build.tgz
+hop s3 cp prod:artifacts/a.tgz backup:a.tgz
+hop s3 serve prod:artifacts --open
+```
+
+To choose accounts explicitly, declare one source per profile. Explicit sources
+replace auto-discovery:
+
+```yaml
+s3:
+  timeout: 8s
+  sources:
+    - name: prod
+      profile: prod
+      region: eu-west-3
+      # endpoint: "https://minio.example.com"  # S3-compatible storage
+      # bucket: artifacts                     # optional: list one bucket
+    - name: backup
+      profile: backup
+      bucket: backups
+```
+
+With a bucket pinned, `hop s3` lists that bucket. `hop s3 cp` copies between
+configured S3 sources; use `aws s3 cp` or `scp` for local transfers. Disable the
+feature with `hop features disable s3`.
 
 ## Time ranges
 
@@ -787,7 +948,7 @@ PVC, Node); click any node for facts and a copyable `kubectl` command.
 
 | Command | Purpose |
 |---|---|
-| `hop demo` | Full synthetic local demo, alias `showcase` |
+| `hop demo` | Full synthetic local demo (2 hop contexts by default); `--tui` / `--tui=vm` opens the TUI, alias `showcase` |
 | `hop features` | List optional features, aliases `feature`, `sources` |
 | `hop features enable FEATURE...` | Enable one or more features |
 | `hop features disable FEATURE...` | Disable one or more features |
@@ -795,6 +956,16 @@ PVC, Node); click any node for facts and a copyable `kubectl` command.
 | `hop git [terms...]` | Search local Git repos, aliases `repos`, `repo` |
 | `hop pkg [terms...]` | Search container images, aliases `packages`, `registry` |
 | `hop containers [terms...]` | Search Docker/Podman, aliases `container`, `ctr`, `docker`, `podman` |
+| `hop file [SOURCE[:PATH]]` | List local/SSH files in parallel; aliases `files`, `fs`, `--json` |
+| `hop file ls [TARGET]` | List local/SSH sources or directories |
+| `hop file cat TARGET` | Stream a local/SSH file to stdout |
+| `hop file cp SRC DST` | Copy between local/SSH sources |
+| `hop file serve [TARGET]` | Serve a local/SSH directory over HTTP |
+| `hop s3 [SOURCE[:BUCKET[/PREFIX]]]` | List S3 buckets; alias `buckets`, `--json` |
+| `hop s3 ls [TARGET]` | List S3 buckets or objects |
+| `hop s3 cat TARGET` | Stream an S3 object to stdout |
+| `hop s3 cp SRC DST` | Copy between configured S3 sources |
+| `hop s3 serve [TARGET]` | Browse S3 buckets over HTTP |
 | `hop ctr logs NAME` | Show logs, `-f` follow, `-n` lines |
 | `hop ctr shell NAME [cmd...]` | Open a shell or exec a command |
 | `hop ctr inspect NAME` | Raw inspect JSON |
@@ -805,6 +976,7 @@ PVC, Node); click any node for facts and a copyable `kubectl` command.
 | `hop diag vm NAME` | Diagnose a VM/server, alias `diag server` |
 | `hop diag apps` | Live app-probe TUI in a terminal, table with `--table`, aliases `diag applications` |
 | `hop diag app NAME` | Diagnose one app; `--tui` opens the live TUI |
+| `hop app [NAME]` | App status, probes, links and version; `--json`, `--link NAME [--open]`, alias `apps` |
 | `hop link [keywords...]` | Open a browser shortcut; TUI with no terms, alias `links` |
 | `hop issue [key\|terms...]` | Open, search or create tickets |
 | `hop issue new [title...]` | Create a ticket, optional `--from-pod` / `--from-vm` |
@@ -846,7 +1018,7 @@ Main flags:
 | `--no-context-prompt` | Never ask which hop context to use |
 | `--context` | Restrict to a context, repeatable, glob supported |
 | `--namespace` | Restrict to a namespace, repeatable |
-| `--env` | Select `dev`, `uat`, `prod` (configurable); required by default for pod search |
+| `--env` | Optional environment filter (`dev`, `uat`, `prod`, configurable); `all` clears it |
 | `--limit` | Maximum number of results |
 | `--min-score` | Minimum relevance score 0-1 (overrides `search.min_score`) |
 | `--concurrency` | Max clusters queried in parallel, `0` = all selected, `-1` = config |
@@ -901,6 +1073,13 @@ and non-interactive commands use the persisted default (`active-context`), then
 the `default` context, then the first context alphabetically. The web UI context
 selector switches the live config and persists the selection.
 
+The active hop context is always visible in the TUI header and in the web top
+bar. In the TUI press `c` to open the context panel: choose another hop context
+(the TUI relaunches on it) or toggle which Kubernetes contexts the current hop
+context scans. Unchecked contexts are written to `kube.exclude_contexts` in that
+hop context's YAML. The same Kubernetes context picker is available on the web
+`Config` page.
+
 
 ```bash
 hop config init
@@ -935,8 +1114,7 @@ kube:
   kubeconfigs: []
   include_contexts: ["prod-*", "staging-*"]
   exclude_contexts: ["*-readonly"]
-  environments: [dev, uat, prod] # offered by --env and the TUI prompt
-  require_env: true               # force an environment before listing pods
+  environments: [dev, uat, prod] # values accepted by --env / env: filters
   concurrency: 12                 # default; 0 = all selected at once (risky)
   request_timeout: 10s
   cache_ttl: 20s
@@ -1229,6 +1407,7 @@ internal/servers      SSH config, VM inventory, tag search, HTTP/network/SSH che
 internal/diag         shared diagnostic report, pod/VM/app rules and probes
 internal/providers    ticket provider interfaces, registry, Jira/GitLab adapters
 internal/containers   Docker/Podman inventory, ranking and actions
+internal/files        local/SSH and S3 sources, copy and HTTP serving
 internal/web          HTTP server, templates, assets
 internal/actions      kubectl, k9s, logs, browser, clipboard
 internal/cache        on-disk cache

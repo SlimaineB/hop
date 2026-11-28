@@ -11,27 +11,42 @@ import (
 	"github.com/SlimaineB/hop/internal/kube"
 )
 
-var contexts = []kube.Context{
+var defaultContexts = []kube.Context{
 	{Name: "demo-prod", Cluster: "demo-prod", User: "hop"},
 	{Name: "demo-staging", Cluster: "demo-staging", User: "hop"},
 }
 
 type Provider struct {
-	pods  []kube.Pod
-	byRef map[string]kube.Pod
+	contexts []kube.Context
+	pods     []kube.Pod
+	byRef    map[string]kube.Pod
 }
 
 func NewProvider() *Provider {
-	pods := demoPods(time.Now())
+	return NewProviderWithContexts(defaultContexts)
+}
+
+func NewProviderWithContexts(contexts []kube.Context) *Provider {
+	allowed := make(map[string]bool, len(contexts))
+	for _, context := range contexts {
+		allowed[context.Name] = true
+	}
+	all := demoPods(time.Now())
+	pods := make([]kube.Pod, 0, len(all))
+	for _, pod := range all {
+		if allowed[pod.Context] {
+			pods = append(pods, pod)
+		}
+	}
 	byRef := make(map[string]kube.Pod, len(pods))
 	for _, pod := range pods {
 		byRef[pod.Ref().String()] = pod
 	}
-	return &Provider{pods: pods, byRef: byRef}
+	return &Provider{contexts: append([]kube.Context(nil), contexts...), pods: pods, byRef: byRef}
 }
 
 func (p *Provider) Contexts(context.Context) ([]kube.Context, error) {
-	return append([]kube.Context(nil), contexts...), nil
+	return append([]kube.Context(nil), p.contexts...), nil
 }
 
 func (p *Provider) ListPods(_ context.Context, opts kube.ListOptions) (*kube.ListResult, error) {
@@ -48,7 +63,7 @@ func (p *Provider) ListPods(_ context.Context, opts kube.ListOptions) (*kube.Lis
 	})
 	return &kube.ListResult{
 		Pods:      pods,
-		Contexts:  append([]kube.Context(nil), contexts...),
+		Contexts:  append([]kube.Context(nil), p.contexts...),
 		FetchedAt: time.Now(),
 		Duration:  time.Since(start),
 	}, nil

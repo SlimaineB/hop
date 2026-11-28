@@ -51,7 +51,34 @@ type issue struct {
 	} `json:"references"`
 }
 
+// Project is a GitLab repository returned by the project search API.
+type Project struct {
+	ID                int    `json:"id"`
+	Name              string `json:"name"`
+	Path              string `json:"path"`
+	PathWithNamespace string `json:"path_with_namespace"`
+	Description       string `json:"description,omitempty"`
+	WebURL            string `json:"web_url"`
+	HTTPURLToRepo     string `json:"http_url_to_repo"`
+	SSHURLToRepo      string `json:"ssh_url_to_repo"`
+	DefaultBranch     string `json:"default_branch,omitempty"`
+	Visibility        string `json:"visibility,omitempty"`
+	StarCount         int    `json:"star_count,omitempty"`
+	LastActivityAt    string `json:"last_activity_at,omitempty"`
+	Provider          string `json:"provider,omitempty"`
+}
+
 func New(id string, cfg config.ProviderConfig) (providers.TicketProvider, error) {
+	provider, err := NewClient(id, cfg)
+	if err != nil {
+		return nil, err
+	}
+	return provider, nil
+}
+
+// NewClient builds a GitLab provider and exposes the concrete type so callers
+// can use project search in addition to ticket operations.
+func NewClient(id string, cfg config.ProviderConfig) (*Provider, error) {
 	baseURL := strings.TrimRight(strings.TrimSpace(cfg.BaseURL), "/")
 	parsed, err := url.Parse(baseURL)
 	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
@@ -217,6 +244,64 @@ func (p *Provider) Search(ctx context.Context, query string, limit int) ([]provi
 		tickets = tickets[:limit]
 	}
 	return tickets, nil
+}
+
+// SearchProjects finds GitLab repositories. When groups are configured the
+// search is scoped to them, otherwise it runs against every visible project.
+func (p *Provider) SearchProjects(ctx context.Context, query string, limit int) ([]Project, error) {
+	if limit <= 0 {
+		limit = 20
+	}
+	if limit > 100 {
+		limit = 100
+	}
+	params := url.Values{}
+	params.Set("per_page", strconv.Itoa(limit))
+	params.Set("order_by", "last_activity_at")
+	params.Set("sort", "desc")
+	params.Set("simple", "true")
+	if search := strings.TrimSpace(query); search != "" {
+		params.Set("search", search)
+	}
+
+	endpoints := make([]string, 0, len(p.groups)+1)
+	for _, group := range p.groups {
+		endpoints = append(endpoints, p.baseURL+"/api/v4/groups/"+escapeProject(group)+"/projects?"+params.Encode())
+	}
+	if len(endpoints) == 0 {
+		endpoints = append(endpoints, p.baseURL+"/api/v4/projects?"+params.Encode())
+	}
+
+	seen := map[int]bool{}
+	projects := make([]Project, 0, limit)
+	successes := 0
+	var lastErr error
+	for _, endpoint := range endpoints {
+		var response []Project
+		if err := p.do(ctx, http.MethodGet, endpoint, nil, &response); err != nil {
+			lastErr = err
+			continue
+		}
+		successes++
+		for _, item := range response {
+			if seen[item.ID] {
+				continue
+			}
+			seen[item.ID] = true
+			item.Provider = p.id
+			projects = append(projects, item)
+		}
+	}
+	if successes == 0 && lastErr != nil {
+		return nil, lastErr
+	}
+	sort.SliceStable(projects, func(i, j int) bool {
+		return projects[i].LastActivityAt > projects[j].LastActivityAt
+	})
+	if len(projects) > limit {
+		projects = projects[:limit]
+	}
+	return projects, nil
 }
 
 type issueScope struct {

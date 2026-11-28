@@ -73,6 +73,37 @@ type Check struct {
 	Network   NetworkInfo `json:"network"`
 }
 
+// Status is the compact health summary shown in lists and detail views.
+type Status struct {
+	Level string
+	Text  string
+}
+
+// StatusOf summarizes a check. A reachable host is considered online even when
+// the optional metrics endpoint is down; a failing health URL is authoritative.
+func StatusOf(check *Check) Status {
+	if check == nil {
+		return Status{Level: "muted", Text: "Unknown"}
+	}
+	if check.Health.URL != "" && !check.Health.OK {
+		return Status{Level: "err", Text: "Down"}
+	}
+	if len(check.Machine.FailedUnits) > 0 {
+		return Status{Level: "warn", Text: "Warning"}
+	}
+	positive := check.Machine.OK || check.Network.Reachable || check.Health.OK || check.Metrics.OK
+	if positive {
+		return Status{Level: "ok", Text: "Online"}
+	}
+	failed := (check.Metrics.URL != "" && !check.Metrics.OK) ||
+		(check.Network.Checked && !check.Network.Reachable) ||
+		(check.Machine.Error != "" && check.Machine.Error != "SSH checks disabled" && !check.Machine.OK)
+	if failed {
+		return Status{Level: "err", Text: "Down"}
+	}
+	return Status{Level: "muted", Text: "Unknown"}
+}
+
 func (s *Service) Check(ctx context.Context, name string) (Check, error) {
 	server, err := s.Find(name)
 	if err != nil {
@@ -299,13 +330,18 @@ func (s *Service) checkMachine(ctx context.Context, server Server) MachineInfo {
 		info.Error = "SSH checks disabled"
 		return info
 	}
-	args := append([]string{}, s.sshConfigArgs()...)
-	args = append(args, "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "LogLevel=ERROR")
-	args = append(args, sshTargetArgs(server)...)
 	commandCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(commandCtx, "ssh", args...)
-	cmd.Stdin = strings.NewReader(machineScript)
+	var cmd *exec.Cmd
+	if isLocalHost(server.Host) {
+		cmd = exec.CommandContext(commandCtx, "sh", "-c", machineScript)
+	} else {
+		args := append([]string{}, s.sshConfigArgs()...)
+		args = append(args, "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "LogLevel=ERROR")
+		args = append(args, sshTargetArgs(server)...)
+		cmd = exec.CommandContext(commandCtx, "ssh", args...)
+		cmd.Stdin = strings.NewReader(machineScript)
+	}
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		info.Error = strings.TrimSpace(string(output))
@@ -321,26 +357,67 @@ func (s *Service) checkMachine(ctx context.Context, server Server) MachineInfo {
 	return info
 }
 
+func isLocalHost(host string) bool {
+	host = strings.TrimSpace(strings.Trim(host, "[]"))
+	if host == "" {
+		return false
+	}
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
 const machineScript = `set -u
 echo @@HOSTNAME
 hostname 2>/dev/null || uname -n
 echo @@OS
-. /etc/os-release 2>/dev/null
-printf '%s\n' "${PRETTY_NAME:-Linux}"
+if [ -f /etc/os-release ]; then
+  . /etc/os-release 2>/dev/null
+  printf '%s\n' "${PRETTY_NAME:-Linux}"
+else
+  uname -s
+fi
 echo @@KERNEL
 uname -r 2>/dev/null || true
 echo @@UPTIME
-uptime -p 2>/dev/null || uptime 2>/dev/null || true
+uptime 2>/dev/null | sed 's/^ *//' || true
 echo @@LOAD
-cut -d' ' -f1-3 /proc/loadavg 2>/dev/null || true
+if [ -r /proc/loadavg ]; then
+  cut -d' ' -f1-3 /proc/loadavg 2>/dev/null || true
+elif command -v sysctl >/dev/null 2>&1; then
+  sysctl -n vm.loadavg 2>/dev/null | tr -d '{}' | sed 's/^ *//' || true
+fi
 echo @@CPU
-nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo 0
+if command -v nproc >/dev/null 2>&1; then
+  nproc
+elif command -v sysctl >/dev/null 2>&1; then
+  sysctl -n hw.ncpu 2>/dev/null || echo 0
+else
+  getconf _NPROCESSORS_ONLN 2>/dev/null || echo 0
+fi
 echo @@MEM
-free -b 2>/dev/null | awk '/^Mem:/{print $2, $3, $7}'
+if command -v free >/dev/null 2>&1; then
+  free -b 2>/dev/null | awk '/^Mem:/{print $2, $3, $7}'
+elif command -v sysctl >/dev/null 2>&1 && command -v vm_stat >/dev/null 2>&1; then
+  total=$(sysctl -n hw.memsize 2>/dev/null || echo 0)
+  page=$(sysctl -n hw.pagesize 2>/dev/null || echo 4096)
+  free_pages=$(vm_stat 2>/dev/null | awk '/Pages free/{gsub(/\./,"",$3); print $3}')
+  inactive_pages=$(vm_stat 2>/dev/null | awk '/Pages inactive/{gsub(/\./,"",$3); print $3}')
+  free_pages=${free_pages:-0}
+  inactive_pages=${inactive_pages:-0}
+  available=$(( (free_pages + inactive_pages) * page ))
+  used=$(( total - available ))
+  if [ "$used" -lt 0 ]; then used=0; fi
+  echo "$total $used $available"
+fi
 echo @@DISK
-df -P -B1 / 2>/dev/null | awk 'NR==2{print $2, $3, $4, $5}'
+df -Pk / 2>/dev/null | awk 'NR==2{print $2*1024, $3*1024, $4*1024, $5}'
 echo @@FAILED
-systemctl --failed --no-legend --plain 2>/dev/null | head -20
+if command -v systemctl >/dev/null 2>&1; then
+  systemctl --failed --no-legend --plain 2>/dev/null | head -20
+fi
 `
 
 func parseMachineOutput(output string) MachineInfo {

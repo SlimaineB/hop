@@ -7,16 +7,20 @@ import (
 	"github.com/SlimaineB/hop/internal/config"
 )
 
-func TestResolveEnvRequiresSelection(t *testing.T) {
+func TestResolveEnvIsOptional(t *testing.T) {
 	app := &App{}
-	if _, err := app.resolveEnv(config.Default(), "api", false); err == nil {
-		t.Fatal("expected an environment selection error")
+	env, err := app.resolveEnv(config.Default(), "api")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if env != "" {
+		t.Fatalf("env = %q, want empty", env)
 	}
 }
 
 func TestResolveEnvFromQuery(t *testing.T) {
 	app := &App{}
-	env, err := app.resolveEnv(config.Default(), "api env:uat", false)
+	env, err := app.resolveEnv(config.Default(), "api env:uat")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -29,7 +33,7 @@ func TestResolveEnvAllowsConfiguredEnv(t *testing.T) {
 	app := &App{flags: runtimeFlags{env: "staging"}}
 	cfg := config.Default()
 	cfg.Kube.Environments = []string{"staging", "prod"}
-	env, err := app.resolveEnv(cfg, "", false)
+	env, err := app.resolveEnv(cfg, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +44,7 @@ func TestResolveEnvAllowsConfiguredEnv(t *testing.T) {
 
 func TestResolveEnvRejectsUnknownEnv(t *testing.T) {
 	app := &App{flags: runtimeFlags{env: "qa"}}
-	_, err := app.resolveEnv(config.Default(), "", false)
+	_, err := app.resolveEnv(config.Default(), "")
 	if err == nil || !strings.Contains(err.Error(), "unknown environment") {
 		t.Fatalf("err = %v", err)
 	}
@@ -48,7 +52,7 @@ func TestResolveEnvRejectsUnknownEnv(t *testing.T) {
 
 func TestResolveEnvFromSearchKeyword(t *testing.T) {
 	app := &App{}
-	env, err := app.resolveEnv(config.Default(), "api uat", false)
+	env, err := app.resolveEnv(config.Default(), "api uat")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +63,7 @@ func TestResolveEnvFromSearchKeyword(t *testing.T) {
 
 func TestResolveEnvFromMultipleSearchKeywords(t *testing.T) {
 	app := &App{}
-	env, err := app.resolveEnv(config.Default(), "api dev prod", false)
+	env, err := app.resolveEnv(config.Default(), "api dev prod")
 	if err != nil {
 		t.Fatal(err)
 	}

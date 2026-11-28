@@ -41,8 +41,9 @@ func (a *App) newFeaturesCommand() *cobra.Command {
 		Short:   "List, enable or disable optional features",
 		Long: `List, enable or disable optional features without deleting their configuration.
 
-Features: pods (Kubernetes), servers (VMs/SSH), containers, repos (Git),
-packages, tickets (Jira/GitLab) and shortcuts.
+Features: pods (Kubernetes), servers (VMs/SSH), files (local/SSH), s3
+(buckets), containers, repos (Git), packages, tickets (Jira/GitLab) and
+shortcuts.
 
 Examples:
   hop features

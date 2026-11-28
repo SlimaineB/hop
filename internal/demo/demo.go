@@ -11,6 +11,7 @@ import (
 	"github.com/SlimaineB/hop/internal/app"
 	"github.com/SlimaineB/hop/internal/config"
 	"github.com/SlimaineB/hop/internal/dashboard"
+	"github.com/SlimaineB/hop/internal/glob"
 	"github.com/SlimaineB/hop/internal/kube"
 	"github.com/SlimaineB/hop/internal/plugin"
 	"github.com/SlimaineB/hop/internal/plugins"
@@ -31,9 +32,52 @@ type Backend struct {
 	*app.Service
 }
 
+// Options tweaks a demo runtime. The zero value matches the classic demo.
+type Options struct {
+	Kubeconfig string
+}
+
 func New() (*Runtime, error) {
-	cfg := Config()
-	service, err := app.NewWithProvider(cfg, NewProvider())
+	return NewNamed("acme", Options{})
+}
+
+// NewNamed builds the demo runtime for a named hop context. "acme" is the
+// default variant; "beta" uses a smaller staging-only inventory so switching
+// hop contexts visibly changes the data.
+func NewNamed(name string, opts Options) (*Runtime, error) {
+	cfg := ConfigFor(name, opts)
+	return NewWithConfig(cfg, ProviderFor(name, cfg))
+}
+
+// ContextsFor returns the synthetic kube contexts exposed by the demo.
+func ContextsFor(string) []kube.Context {
+	return []kube.Context{
+		{Name: "demo-prod", Cluster: "demo-prod", User: "hop"},
+		{Name: "demo-staging", Cluster: "demo-staging", User: "hop"},
+	}
+}
+
+// ProviderFor builds a demo provider filtered by the config's kube
+// include/exclude rules, so the web context picker changes the inventory.
+func ProviderFor(name string, cfg *config.Config) *Provider {
+	contexts := ContextsFor(name)
+	filtered := make([]kube.Context, 0, len(contexts))
+	for _, context := range contexts {
+		if len(cfg.Kube.IncludeContexts) > 0 && !glob.MatchAny(cfg.Kube.IncludeContexts, context.Name) {
+			continue
+		}
+		if glob.MatchAny(cfg.Kube.ExcludeContexts, context.Name) {
+			continue
+		}
+		filtered = append(filtered, context)
+	}
+	return NewProviderWithContexts(filtered)
+}
+
+// NewWithConfig builds a runtime from an explicit config and provider. It is
+// used by the multi-context demo so edits saved from the web UI are honoured.
+func NewWithConfig(cfg *config.Config, provider *Provider) (*Runtime, error) {
+	service, err := app.NewWithProvider(cfg, provider)
 	if err != nil {
 		return nil, err
 	}
@@ -69,6 +113,21 @@ func (r *Runtime) Close() error {
 
 func (b Backend) PodLogs(_ context.Context, ref kube.PodRef, _ *search.TimeRange) (string, error) {
 	return Logs(ref), nil
+}
+
+// localDemoServer is a reachable host so the VM list shows a live status and
+// real machine details. Machine checks run locally for loopback hosts.
+func localDemoServer() config.ServerConfig {
+	on := true
+	return config.ServerConfig{
+		Name:          "localhost",
+		Host:          "127.0.0.1",
+		User:          "local",
+		Env:           "local",
+		Tags:          []string{"local", "demo"},
+		SSHChecks:     &on,
+		NetworkChecks: &on,
+	}
 }
 
 func Config() *config.Config {
@@ -108,33 +167,52 @@ func Config() *config.Config {
 		{Name: "staging-api-01", Host: "10.30.0.11", User: "deploy", Env: "staging", Tags: []string{"api", "web", "staging"}, SSHChecks: &off, NetworkChecks: &off},
 		{Name: "staging-db-01", Host: "10.30.0.12", User: "dba", Env: "staging", Tags: []string{"db", "postgres", "staging"}, SSHChecks: &off, NetworkChecks: &off},
 		{Name: "bastion-01", Host: "10.10.0.5", User: "ops", Env: "shared", Tags: []string{"bastion", "ssh", "shared"}, SSHChecks: &off, NetworkChecks: &off},
+		localDemoServer(),
 	}
 	cfg.Apps = []config.AppConfig{
 		{
-			Name:        "checkout-api",
-			Description: "Customer checkout API",
-			Env:         "prod",
-			Host:        "127.0.0.1",
+			Name:           "checkout-api",
+			Description:    "Customer checkout API",
+			Env:            "prod",
+			Host:           "127.0.0.1",
+			Port:           8080,
+			VersionCommand: "echo 1.4.2",
+			Links: []config.AppLinkConfig{
+				{Name: "ui", Kind: "ui", URL: "http://{host}:{port}"},
+				{Name: "swagger", Kind: "swagger", URL: "http://{host}:{port}/swagger"},
+				{Name: "repo", Kind: "repo", URL: "https://gitlab.example.com/acme/checkout-api"},
+			},
 			Probes: []config.AppProbeConfig{
 				{ID: "process", Title: "Process probe", Type: "command", Command: "echo checkout-api ready", Severity: "critical"},
 				{ID: "config", Title: "Config probe", Type: "command", Command: "printf 'INFO config loaded\nINFO listening on :8080\n'", Severity: "warning"},
 			},
 		},
 		{
-			Name:        "ledger-worker",
-			Description: "Async ledger worker",
-			Env:         "prod",
-			Host:        "127.0.0.1",
+			Name:           "ledger-worker",
+			Description:    "Async ledger worker",
+			Env:            "prod",
+			Host:           "127.0.0.1",
+			Port:           9090,
+			VersionCommand: "echo 2.1.0",
+			Links: []config.AppLinkConfig{
+				{Name: "repo", Kind: "repo", URL: "https://gitlab.example.com/acme/ledger-worker"},
+			},
 			Probes: []config.AppProbeConfig{
 				{ID: "queue", Title: "Queue probe", Type: "command", Command: "echo ledger queue healthy", Severity: "critical"},
 				{ID: "retry-budget", Title: "Retry budget", Type: "command", Command: "echo retries=2/10", Severity: "warning"},
 			},
 		},
 		{
-			Name:        "notifications",
-			Description: "Notification dispatcher",
-			Env:         "staging",
-			Host:        "127.0.0.1",
+			Name:           "notifications",
+			Description:    "Notification dispatcher",
+			Env:            "staging",
+			Host:           "127.0.0.1",
+			Port:           8081,
+			VersionCommand: "echo 0.9.3",
+			Links: []config.AppLinkConfig{
+				{Name: "ui", Kind: "ui", URL: "http://{host}:{port}"},
+				{Name: "repo", Kind: "repo", URL: "https://gitlab.example.com/acme/notifications"},
+			},
 			Probes: []config.AppProbeConfig{
 				{ID: "smtp", Title: "SMTP probe", Type: "command", Command: "echo smtp queue connected", Severity: "critical"},
 			},
@@ -148,6 +226,36 @@ func Config() *config.Config {
 		{Name: "status", URL: "https://status.example.com", Keywords: []string{"incidents", "status", "uptime"}, Description: "Service status"},
 	}
 	cfg.Sources = config.Sources{}
+	cfg.Normalize()
+	return cfg
+}
+
+// ConfigFor returns the demo config for a named hop context.
+func ConfigFor(name string, opts Options) *config.Config {
+	cfg := Config()
+	if opts.Kubeconfig != "" {
+		cfg.Kube.Kubeconfigs = []string{opts.Kubeconfig}
+	}
+	if name != "beta" {
+		return cfg
+	}
+
+	off := false
+	cfg.UI.Theme = "light"
+	cfg.Workspaces = []config.Workspace{
+		{Name: "beta", Context: "demo-prod", Env: "prod", Display: "beta/prod", OrgID: "beta"},
+		{Name: "beta", Context: "demo-staging", Env: "staging", Display: "beta/staging", OrgID: "beta"},
+	}
+	cfg.Servers = []config.ServerConfig{
+		{Name: "beta-edge-01", Host: "10.40.0.11", User: "deploy", Env: "beta", Tags: []string{"edge", "beta"}, SSHChecks: &off, NetworkChecks: &off},
+		{Name: "beta-edge-02", Host: "10.40.0.12", User: "deploy", Env: "beta", Tags: []string{"edge", "beta"}, SSHChecks: &off, NetworkChecks: &off},
+		localDemoServer(),
+	}
+	cfg.Shortcuts = []config.ShortcutConfig{
+		{Name: "beta-status", URL: "https://status.example.com/beta", Keywords: []string{"status", "beta"}, Description: "Beta service status"},
+		{Name: "beta-runbooks", URL: "https://wiki.example.com/beta", Keywords: []string{"docs", "beta"}, Description: "Beta on-call runbooks"},
+	}
+	cfg.Kube.ExcludeContexts = []string{"demo-prod"}
 	cfg.Normalize()
 	return cfg
 }

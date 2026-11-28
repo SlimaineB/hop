@@ -57,3 +57,53 @@ diagnostics:
 		t.Fatalf("diagnostic kinds = %+v", cfg.Diagnostics.Checks)
 	}
 }
+
+func TestNormalizeAppLinksAndVersion(t *testing.T) {
+	raw := `
+apps:
+  - name: checkout
+    host: 127.0.0.1
+    port: 8080
+    version_url: " http://127.0.0.1:8080/version "
+    version_command: " checkout --version "
+    links:
+      - name: UI
+        kind: ui
+        url: " http://{host}:{port} "
+      - url: https://gitlab.example.com/acme/checkout
+      - name: ui
+        kind: swagger
+        url: "http://{host}:{port}/swagger"
+`
+	var cfg Config
+	if err := yaml.Unmarshal([]byte(raw), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	cfg.Normalize()
+	app := cfg.Apps[0]
+	if app.VersionURL != "http://127.0.0.1:8080/version" {
+		t.Fatalf("version_url = %q", app.VersionURL)
+	}
+	if app.VersionCommand != "checkout --version" {
+		t.Fatalf("version_command = %q", app.VersionCommand)
+	}
+	if len(app.Links) != 3 {
+		t.Fatalf("links = %d, want 3: %+v", len(app.Links), app.Links)
+	}
+	if app.Links[0].Name != "UI" || app.Links[0].Kind != "ui" {
+		t.Fatalf("first link = %+v", app.Links[0])
+	}
+	if app.Links[1].Name != "link" {
+		t.Fatalf("unnamed link = %+v", app.Links[1])
+	}
+	if app.Links[2].Name != "ui-2" || app.Links[2].Kind != "swagger" {
+		t.Fatalf("duplicate link = %+v", app.Links[2])
+	}
+	rendered := app.RenderedLinks()
+	if rendered[0].URL != "http://127.0.0.1:8080" {
+		t.Fatalf("rendered ui = %q", rendered[0].URL)
+	}
+	if rendered[2].URL != "http://127.0.0.1:8080/swagger" {
+		t.Fatalf("rendered swagger = %q", rendered[2].URL)
+	}
+}

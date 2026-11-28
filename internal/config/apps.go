@@ -1,6 +1,7 @@
 package config
 
 import (
+	"strconv"
 	"strings"
 	"time"
 )
@@ -13,20 +14,37 @@ const (
 )
 
 type AppConfig struct {
-	Name        string           `yaml:"name"`
-	Title       string           `yaml:"title,omitempty"`
-	Description string           `yaml:"description,omitempty"`
-	Env         string           `yaml:"env,omitempty"`
-	Host        string           `yaml:"host,omitempty"`
-	Port        int              `yaml:"port,omitempty"`
-	HealthURL   string           `yaml:"health_url,omitempty"`
-	MetricsURL  string           `yaml:"metrics_url,omitempty"`
-	LogPath     string           `yaml:"log_path,omitempty"`
-	LogPattern  string           `yaml:"log_pattern,omitempty"`
-	LogSince    Duration         `yaml:"log_since,omitempty"`
-	Timeout     Duration         `yaml:"timeout,omitempty"`
-	Tags        []string         `yaml:"tags,omitempty"`
-	Probes      []AppProbeConfig `yaml:"probes,omitempty"`
+	Name           string           `yaml:"name"`
+	Title          string           `yaml:"title,omitempty"`
+	Description    string           `yaml:"description,omitempty"`
+	Env            string           `yaml:"env,omitempty"`
+	Host           string           `yaml:"host,omitempty"`
+	Port           int              `yaml:"port,omitempty"`
+	HealthURL      string           `yaml:"health_url,omitempty"`
+	MetricsURL     string           `yaml:"metrics_url,omitempty"`
+	LogPath        string           `yaml:"log_path,omitempty"`
+	LogPattern     string           `yaml:"log_pattern,omitempty"`
+	LogSince       Duration         `yaml:"log_since,omitempty"`
+	Timeout        Duration         `yaml:"timeout,omitempty"`
+	VersionURL     string           `yaml:"version_url,omitempty"`
+	VersionCommand string           `yaml:"version_command,omitempty"`
+	Tags           []string         `yaml:"tags,omitempty"`
+	Probes         []AppProbeConfig `yaml:"probes,omitempty"`
+	Links          []AppLinkConfig  `yaml:"links,omitempty"`
+}
+
+// AppLinkConfig is a named link shown by 'hop app' (UI, Swagger, repository…).
+type AppLinkConfig struct {
+	Name string `yaml:"name,omitempty"`
+	Kind string `yaml:"kind,omitempty"`
+	URL  string `yaml:"url"`
+}
+
+// RenderedAppLink is an app link with placeholders expanded.
+type RenderedAppLink struct {
+	Name string `json:"name"`
+	Kind string `json:"kind,omitempty"`
+	URL  string `json:"url"`
 }
 
 type AppProbeConfig struct {
@@ -73,6 +91,9 @@ func normalizeApps(apps []AppConfig) []AppConfig {
 		app.MetricsURL = strings.TrimSpace(app.MetricsURL)
 		app.LogPath = strings.TrimSpace(app.LogPath)
 		app.LogPattern = strings.TrimSpace(app.LogPattern)
+		app.VersionURL = strings.TrimSpace(app.VersionURL)
+		app.VersionCommand = strings.TrimSpace(app.VersionCommand)
+		app.Links = normalizeAppLinks(app.Links)
 		if app.LogPattern == "" {
 			app.LogPattern = defaultLogPattern
 		}
@@ -84,6 +105,70 @@ func normalizeApps(apps []AppConfig) []AppConfig {
 		}
 		app.Probes = normalizeAppProbes(app)
 		out = append(out, app)
+	}
+	return out
+}
+
+func normalizeAppLinks(links []AppLinkConfig) []AppLinkConfig {
+	out := make([]AppLinkConfig, 0, len(links))
+	seen := map[string]bool{}
+	for _, link := range links {
+		link.URL = strings.TrimSpace(link.URL)
+		if link.URL == "" {
+			continue
+		}
+		link.Name = strings.TrimSpace(link.Name)
+		link.Kind = strings.ToLower(strings.TrimSpace(link.Kind))
+		if link.Name == "" {
+			link.Name = link.Kind
+		}
+		if link.Name == "" {
+			link.Name = "link"
+		}
+		key := strings.ToLower(link.Name)
+		if seen[key] {
+			for i := 2; ; i++ {
+				candidate := key + "-" + strconv.Itoa(i)
+				if !seen[candidate] {
+					link.Name = link.Name + "-" + strconv.Itoa(i)
+					key = candidate
+					break
+				}
+			}
+		}
+		seen[key] = true
+		out = append(out, link)
+	}
+	return out
+}
+
+// RenderedLinks expands {name}, {title}, {env}, {host} and {port} in app links.
+func (a AppConfig) RenderedLinks() []RenderedAppLink {
+	out := make([]RenderedAppLink, 0, len(a.Links))
+	for _, link := range a.Links {
+		out = append(out, RenderedAppLink{
+			Name: link.Name,
+			Kind: link.Kind,
+			URL:  renderAppURL(link.URL, a),
+		})
+	}
+	return out
+}
+
+func renderAppURL(raw string, app AppConfig) string {
+	replacements := []struct {
+		key   string
+		value string
+	}{
+		{"{name}", app.Name},
+		{"{title}", app.Title},
+		{"{env}", app.Env},
+		{"{host}", app.Host},
+		{"{port}", strconv.Itoa(app.Port)},
+	}
+	out := raw
+	for _, replacement := range replacements {
+		out = strings.ReplaceAll(out, replacement.key, replacement.value)
 	}
 	return out
 }

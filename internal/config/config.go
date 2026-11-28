@@ -33,11 +33,9 @@ var envPatterns = []struct {
 }
 
 func Default() *Config {
-	requireEnv := true
 	return &Config{
 		Kube: Kube{
 			Environments:      []string{"dev", "uat", "prod"},
-			RequireEnv:        &requireEnv,
 			Concurrency:       12,
 			RequestTimeout:    Duration(10 * time.Second),
 			CacheTTL:          Duration(20 * time.Second),
@@ -286,6 +284,8 @@ func (c *Config) Normalize() {
 	if c.Packages.TagLimit <= 0 {
 		c.Packages.TagLimit = 50
 	}
+	normalizeFiles(&c.Files)
+	normalizeS3(&c.S3)
 	c.Sources.Disabled = normalizeDisabled(c.Sources.Disabled)
 	c.Apps = normalizeApps(c.Apps)
 	normalizeDiagnostics(&c.Diagnostics)
@@ -807,8 +807,7 @@ kube:
   kubeconfigs: []
   include_contexts: []      # glob patterns, empty = all contexts
   exclude_contexts: []      # e.g. ["*-readonly", "old-*"]
-  environments: [dev, uat, prod] # environments offered by --env / the TUI
-  require_env: true         # force an environment before scanning contexts
+  environments: [dev, uat, prod] # values accepted by --env / env: filters
   concurrency: 12           # max contexts scanned at once (0 = all, risky)
   request_timeout: 10s
   cache_ttl: 20s            # repeat searches are instant within this window
@@ -847,6 +846,17 @@ apps: []
 #    log_path: /var/log/checkout/app.log
 #    log_pattern: '(?i)\b(error|exception|fatal|panic)\b'
 #    log_since: 15m
+#    version_url: "http://127.0.0.1:8080/version"  # JSON {version} or plain text
+#    version_command: "checkout-api --version"
+#    links:                    # shown by 'hop app'
+#      - name: ui
+#        url: "http://{host}:{port}"
+#      - name: swagger
+#        kind: swagger
+#        url: "http://{host}:{port}/swagger"
+#      - name: repo
+#        kind: repo
+#        url: "https://gitlab.example.com/acme/checkout-api"
 #    probes:
 #      - id: queue
 #        type: command
@@ -899,6 +909,36 @@ containers:
 #    - name: podman
 #      type: podman
 #      command: podman
+
+# File sources for 'hop file'. Types: local and scp (over SSH, optionally
+# referencing a servers entry). An empty list lists the current directory.
+files:
+  timeout: 8s
+  sources: []
+#  sources:
+#    - name: local
+#      type: local
+#      root: "~"
+#    - name: logs
+#      type: scp
+#      server: prod-api-01                     # or host/user/port
+#      root: /var/log
+
+# S3 sources for 'hop s3'. Each source uses the aws CLI; without a bucket it
+# lists every bucket. An empty list discovers every profile in ~/.aws and
+# queries all of them in parallel (falling back to default credentials).
+s3:
+  timeout: 8s
+  sources: []
+#  sources:
+#    - name: prod
+#      profile: prod
+#      region: eu-west-3
+#      # endpoint: "https://minio.example.com"   # S3-compatible storage
+#      # bucket: artifacts                      # optional: list one bucket
+#    - name: backup
+#      profile: backup
+#      bucket: backups
 
 search:
   min_score: 0.5   # hide weak matches; override with --min-score

@@ -42,6 +42,16 @@
   </aside>
 
   <section class="config-editor">
+    <section class="config-contexts" id="config-contexts" hidden>
+      <div class="config-contexts-head">
+        <div>
+          <span class="config-kicker">kubernetes contexts</span>
+          <p class="config-contexts-note" id="config-contexts-note">Choose which clusters this hop context scans.</p>
+        </div>
+        <button class="ghost" id="config-contexts-save" type="button" disabled>Save selection</button>
+      </div>
+      <div class="config-contexts-list" id="config-contexts-list"></div>
+    </section>
     <div class="config-editor-head">
       <div>
         <span class="config-kicker">yaml document</span>

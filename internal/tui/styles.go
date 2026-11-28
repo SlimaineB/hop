@@ -34,6 +34,9 @@ var (
 			Background(colorPanel2).
 			Foreground(lipgloss.Color("#f8fafc")).
 			Bold(true)
+	styleCursor = lipgloss.NewStyle().
+			Foreground(colorAccent).
+			Bold(true)
 	styleBox = lipgloss.NewStyle().
 			Border(lipgloss.RoundedBorder()).
 			BorderForeground(colorLine).

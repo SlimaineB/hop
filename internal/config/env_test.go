@@ -4,9 +4,6 @@ import "testing"
 
 func TestEnvironmentDefaults(t *testing.T) {
 	cfg := Default()
-	if !cfg.Kube.EnvRequired() {
-		t.Fatal("environment selection should be required by default")
-	}
 	want := []string{"dev", "uat", "prod"}
 	got := cfg.Kube.EnvironmentList()
 	if len(got) != len(want) {

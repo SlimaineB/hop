@@ -17,6 +17,9 @@ import (
 var ansiEscape = regexp.MustCompile("\x1b\\[[0-9;]*[a-zA-Z]")
 
 func (m Model) View() string {
+	if m.contextMode {
+		return m.contextView()
+	}
 	if m.help {
 		return m.helpView()
 	}
@@ -118,6 +121,12 @@ func (m Model) metaLine(width int) string {
 	}
 	if label := rangeText(m.timeRange); label != "" {
 		parts = append(parts, metaChip(styleRange, "◷", label))
+	}
+	if m.opts.HopContext != "" {
+		parts = append(parts, metaChip(styleChipInfo, "◎", "hop "+m.opts.HopContext))
+	}
+	if total := len(m.opts.KubeContexts); total > 0 {
+		parts = append(parts, metaChip(styleChip, "☸", fmt.Sprintf("%d kube contexts", total)))
 	}
 	if m.detailLoading {
 		parts = append(parts, styleDim.Render("node…"))
@@ -646,7 +655,7 @@ func hitOrZero(hit app.HitView, ok bool) kube.Pod {
 }
 
 func (m Model) footerView(width int) string {
-	hints := "↑↓ nav · / search · ⏎ web · l logs · m metrics · t troubleshoot · s shell · k k9s · ? help · q quit"
+	hints := "↑↓ nav · / search · ⏎ web · l logs · m metrics · t troubleshoot · c contexts · s shell · k k9s · ? help · q quit"
 	return styleDim.Render(clip(hints, width))
 }
 
@@ -661,6 +670,7 @@ func (m Model) helpView() string {
 		{"L", "follow logs full-screen (kubectl logs -f)"},
 		{"m", "open the live metrics view (cpu/ram/net/disk)"},
 		{"t", "open live diagnostics for the selected pod"},
+		{"c", "switch hop context / exclude kube contexts"},
 		{"s / e", "open a shell in the first container (kubectl exec)"},
 		{"k / K", "open k9s on the pod"},
 		{"d", "describe the pod"},

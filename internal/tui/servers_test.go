@@ -107,3 +107,147 @@ func TestServerLocalSearchFiltersWhileEditing(t *testing.T) {
 		t.Fatalf("local hits = %+v", msg.hits)
 	}
 }
+
+func TestServerViewShowsCachedStatus(t *testing.T) {
+	model := testServerModel(t)
+	model.hits = []servers.Hit{{Server: servers.Server{Name: "web01", Host: "10.0.0.1"}}}
+	model.checks["web01"] = servers.Check{Machine: servers.MachineInfo{OK: true}}
+	updated, _ := model.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	view := updated.View()
+	if !strings.Contains(view, "up") || !strings.Contains(view, "Online") {
+		t.Fatalf("view missing status: %q", view)
+	}
+}
+
+func TestServerStatusMsgCachesResult(t *testing.T) {
+	model := testServerModel(t)
+	updated, _ := model.Update(serverStatusMsg{
+		seq:    0,
+		name:   "web01",
+		result: servers.Check{Machine: servers.MachineInfo{OK: true}},
+	})
+	next := updated.(ServerModel)
+	if !next.checks["web01"].Machine.OK {
+		t.Fatalf("status not cached: %+v", next.checks)
+	}
+}
+
+func TestServerStatusMsgDiscardsStaleResult(t *testing.T) {
+	model := testServerModel(t)
+	model.statusSeq = 2
+	updated, _ := model.Update(serverStatusMsg{
+		seq:    1,
+		name:   "web01",
+		result: servers.Check{Machine: servers.MachineInfo{OK: true}},
+	})
+	next := updated.(ServerModel)
+	if _, ok := next.checks["web01"]; ok {
+		t.Fatal("stale status should be ignored")
+	}
+}
+
+func TestServerCheckVisibleCmds(t *testing.T) {
+	model := testServerModel(t)
+	model.hits = []servers.Hit{
+		{Server: servers.Server{Name: "web01"}},
+		{Server: servers.Server{Name: "web02"}},
+	}
+	model.checks["web01"] = servers.Check{Machine: servers.MachineInfo{OK: true}}
+	model.cursor = 0
+	if cmd := model.checkVisibleCmds(); cmd == nil {
+		t.Fatal("expected a check command for the uncached visible row")
+	}
+	if cmd := model.checkVisibleCmds(); cmd != nil {
+		t.Fatal("pending rows should not be checked again")
+	}
+	model.checks["web02"] = servers.Check{Machine: servers.MachineInfo{OK: true}}
+	if cmd := model.checkVisibleCmds(); cmd != nil {
+		t.Fatal("cached rows should not be checked again")
+	}
+}
+
+func TestServerDetailKeyShowsMachineInfo(t *testing.T) {
+	model := testServerModel(t)
+	model.hits = []servers.Hit{{Server: servers.Server{Name: "web01", Host: "10.0.0.1", SSH: "web01"}}}
+	model.checks["web01"] = servers.Check{
+		Machine: servers.MachineInfo{
+			OK: true, OS: "Debian 12", Hostname: "web01", CPUs: 8,
+			MemoryUsed: 2 << 30, MemoryTotal: 8 << 30,
+			DiskUsed: 10 << 30, DiskTotal: 40 << 30, DiskPercent: "25",
+		},
+		Network: servers.NetworkInfo{Checked: true, Reachable: true, Target: "10.0.0.1"},
+	}
+	updated, _ := model.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	updated, _ = updated.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("d")})
+	next := updated.(ServerModel)
+	if !next.detailMode {
+		t.Fatal("detail mode not enabled")
+	}
+	view := next.View()
+	for _, want := range []string{"details", "MACHINE", "Debian 12", "cpus", "memory", "disk", "NETWORK", "HTTP", "SSH"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("detail view missing %q: %q", want, view)
+		}
+	}
+}
+
+func TestServerDetailModeScrollsAndCloses(t *testing.T) {
+	model := testServerModel(t)
+	model.hits = []servers.Hit{{Server: servers.Server{Name: "web01", Host: "10.0.0.1"}}}
+	model.checks["web01"] = servers.Check{Machine: servers.MachineInfo{OK: true, OS: "Debian", CPUs: 2}}
+	model.detailMode = true
+	model.height = 20
+
+	updated, _ := model.Update(tea.KeyMsg{Type: tea.KeyDown})
+	next := updated.(ServerModel)
+	if next.detailScroll != 1 {
+		t.Fatalf("detailScroll = %d", next.detailScroll)
+	}
+	updated, _ = next.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	next = updated.(ServerModel)
+	if next.detailMode {
+		t.Fatal("detail mode did not close")
+	}
+	if next.detailScroll != 0 {
+		t.Fatalf("detailScroll = %d", next.detailScroll)
+	}
+}
+
+func TestServerDetailKeyWithoutSelectionReportsStatus(t *testing.T) {
+	model := testServerModel(t)
+	updated, _ := model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("d")})
+	next := updated.(ServerModel)
+	if next.detailMode {
+		t.Fatal("detail mode opened without a selected server")
+	}
+	if next.status != "no server selected" {
+		t.Fatalf("status = %q", next.status)
+	}
+}
+
+func TestScheduleCheckPersistsSequence(t *testing.T) {
+	model := testServerModel(t)
+	model.checkSeq = 3
+	next, cmd := model.scheduleCheck()
+	if next.checkSeq != 4 {
+		t.Fatalf("checkSeq = %d, want 4", next.checkSeq)
+	}
+	if cmd == nil {
+		t.Fatal("scheduleCheck returned no command")
+	}
+}
+
+func TestServerCheckTickStartsCheck(t *testing.T) {
+	model := testServerModel(t)
+	model.hits = []servers.Hit{{Server: servers.Server{Name: "web01"}}}
+	model.cursor = 0
+	model, _ = model.scheduleCheck()
+	updated, cmd := model.Update(serverCheckTickMsg{seq: model.checkSeq})
+	if cmd == nil {
+		t.Fatal("expected a check command")
+	}
+	next := updated.(ServerModel)
+	if !next.checking || next.checkName != "web01" {
+		t.Fatalf("check did not start: checking=%v name=%q", next.checking, next.checkName)
+	}
+}

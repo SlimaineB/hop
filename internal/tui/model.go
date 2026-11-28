@@ -28,6 +28,11 @@ type Options struct {
 	ForceRefresh bool
 	OpenWeb      func(ref kube.PodRef, query string) (string, error)
 	Diagnostics  *diag.Engine
+
+	HopContext         string
+	HopContexts        []string
+	KubeContexts       []ContextChoice
+	SaveKubeExclusions func(excluded []string) error
 }
 
 type Model struct {
@@ -49,6 +54,12 @@ type Model struct {
 	err       error
 	timeRange *search.TimeRange
 	status    string
+
+	contextMode     bool
+	contextSection  int
+	contextCursor   int
+	contextExcluded map[string]bool
+	outcome         *Outcome
 
 	detail        *app.Detail
 	detailErr     error

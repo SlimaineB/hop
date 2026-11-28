@@ -46,6 +46,8 @@ type Config struct {
 	Git         Git                       `yaml:"git,omitempty"`
 	Packages    Packages                  `yaml:"packages,omitempty"`
 	Plugins     []PluginConfig            `yaml:"plugins,omitempty"`
+	Files       Files                     `yaml:"files,omitempty"`
+	S3          S3Files                   `yaml:"s3,omitempty"`
 	Sources     Sources                   `yaml:"sources,omitempty"`
 	Diagnostics Diagnostics               `yaml:"diagnostics,omitempty"`
 }
@@ -152,7 +154,6 @@ type Kube struct {
 	IncludeContexts   []string `yaml:"include_contexts"`
 	ExcludeContexts   []string `yaml:"exclude_contexts"`
 	Environments      []string `yaml:"environments"`
-	RequireEnv        *bool    `yaml:"require_env,omitempty"`
 	Concurrency       int      `yaml:"concurrency"`
 	RequestTimeout    Duration `yaml:"request_timeout"`
 	CacheTTL          Duration `yaml:"cache_ttl"`
@@ -166,10 +167,6 @@ type Kube struct {
 
 func (k Kube) ListAllNamespaces() bool {
 	return k.AllNamespaces == nil || *k.AllNamespaces
-}
-
-func (k Kube) EnvRequired() bool {
-	return k.RequireEnv == nil || *k.RequireEnv
 }
 
 func (k Kube) EnvironmentList() []string {

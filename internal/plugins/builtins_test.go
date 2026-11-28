@@ -38,8 +38,9 @@ func TestBuildSkipsDisabledSources(t *testing.T) {
 
 func TestCatalogMatchesBuiltinIDs(t *testing.T) {
 	want := map[string]bool{
-		"pods": true, "servers": true, "containers": true, "repos": true,
-		"packages": true, "tickets": true, "shortcuts": true,
+		"pods": true, "servers": true, "containers": true, "files": true,
+		"s3": true, "repos": true, "packages": true, "tickets": true,
+		"shortcuts": true,
 	}
 	for _, info := range Catalog() {
 		if !want[info.ID] {

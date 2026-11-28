@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 	"text/tabwriter"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/spf13/cobra"
@@ -139,12 +140,15 @@ func (a *App) newGitCommand() *cobra.Command {
 	var asJSON bool
 	var refresh bool
 	var links bool
+	var remote bool
 	cmd := &cobra.Command{
 		Use:     "git [terms...]",
 		Aliases: []string{"repos", "repo"},
-		Short:   "Search local Git repositories",
+		Short:   "Search local and GitLab repositories",
 		Long: `Search local Git repositories discovered under the configured roots.
-GitHub and GitLab remotes get branch, commit and merge-request links.`,
+With --remote, also search GitLab projects (providers.gitlab) so you can find a
+repository before cloning it. GitHub and GitLab remotes get branch, commit and
+merge-request links.`,
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, _, err := config.Load(a.configPath)
@@ -155,55 +159,96 @@ GitHub and GitLab remotes get branch, commit and merge-request links.`,
 				return err
 			}
 			service := repos.New(cfg)
-			if !service.Enabled() {
+			if remote && !service.RemoteEnabled() {
+				return fmt.Errorf("no GitLab provider configured for remote search; add providers.gitlab to %s", a.resolvedConfigPath())
+			}
+			if !service.Enabled() && !(remote && service.RemoteEnabled()) {
 				return fmt.Errorf("no Git roots configured; add git.roots or git.repos to %s", a.resolvedConfigPath())
 			}
 			query := strings.Join(args, " ")
-			if refresh {
+			if refresh && service.Enabled() {
 				if _, err := service.Refresh(cmd.Context()); err != nil {
 					return err
 				}
 			}
-			hits, err := service.Search(cmd.Context(), query, 200)
-			if err != nil {
-				return err
+			var hits []repos.Hit
+			if service.Enabled() {
+				hits, err = service.Search(cmd.Context(), query, 200)
+				if err != nil {
+					return err
+				}
+			}
+			var remoteHits []repos.RemoteProject
+			if remote {
+				remoteHits, err = service.SearchRemote(cmd.Context(), query, 200)
+				if err != nil {
+					return err
+				}
 			}
 			if asJSON {
-				return json.NewEncoder(cmd.OutOrStdout()).Encode(map[string]any{"repos": hits})
+				return json.NewEncoder(cmd.OutOrStdout()).Encode(map[string]any{
+					"repos":        hits,
+					"remote_repos": remoteHits,
+				})
 			}
 			out := cmd.OutOrStdout()
-			if len(hits) == 0 {
+			if len(hits) == 0 && len(remoteHits) == 0 {
 				fmt.Fprintln(out, "no repositories found")
 				return nil
 			}
-			writer := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
-			fmt.Fprintln(writer, "NAME\tBRANCH\tSTATE\tCOMMIT\tSUBJECT\tPROVIDER\tPATH")
-			for _, hit := range hits {
-				state := "clean"
-				if hit.Repo.Dirty {
-					state = fmt.Sprintf("%d changed", hit.Repo.Changed)
-				}
-				if hit.Repo.Ahead > 0 {
-					state += fmt.Sprintf(" +%d", hit.Repo.Ahead)
-				}
-				if hit.Repo.Behind > 0 {
-					state += fmt.Sprintf(" -%d", hit.Repo.Behind)
-				}
-				fmt.Fprintf(writer, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
-					hit.Repo.Name, dash(hit.Repo.Branch), state, dash(hit.Repo.CommitShort),
-					dash(hit.Repo.Subject), dash(hit.Repo.Provider), hit.Repo.Path)
-			}
-			if err := writer.Flush(); err != nil {
-				return err
-			}
-			if links {
+			if len(hits) > 0 {
+				writer := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
+				fmt.Fprintln(writer, "NAME\tBRANCH\tSTATE\tCOMMIT\tSUBJECT\tPROVIDER\tPATH")
 				for _, hit := range hits {
-					fmt.Fprintf(out, "\n%s\n", hit.Repo.Path)
-					fmt.Fprintf(out, "  repo:   %s\n", dash(hit.Repo.Links.Repo))
-					fmt.Fprintf(out, "  branch: %s\n", dash(hit.Repo.Links.Branch))
-					fmt.Fprintf(out, "  commit: %s\n", dash(hit.Repo.Links.Commit))
-					fmt.Fprintf(out, "  MRs:    %s\n", dash(hit.Repo.Links.MergeRequests))
-					fmt.Fprintf(out, "  new MR: %s\n", dash(hit.Repo.Links.NewMergeRequest))
+					state := "clean"
+					if hit.Repo.Dirty {
+						state = fmt.Sprintf("%d changed", hit.Repo.Changed)
+					}
+					if hit.Repo.Ahead > 0 {
+						state += fmt.Sprintf(" +%d", hit.Repo.Ahead)
+					}
+					if hit.Repo.Behind > 0 {
+						state += fmt.Sprintf(" -%d", hit.Repo.Behind)
+					}
+					fmt.Fprintf(writer, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
+						hit.Repo.Name, dash(hit.Repo.Branch), state, dash(hit.Repo.CommitShort),
+						dash(hit.Repo.Subject), dash(hit.Repo.Provider), hit.Repo.Path)
+				}
+				if err := writer.Flush(); err != nil {
+					return err
+				}
+				if links {
+					for _, hit := range hits {
+						fmt.Fprintf(out, "\n%s\n", hit.Repo.Path)
+						fmt.Fprintf(out, "  repo:   %s\n", dash(hit.Repo.Links.Repo))
+						fmt.Fprintf(out, "  branch: %s\n", dash(hit.Repo.Links.Branch))
+						fmt.Fprintf(out, "  commit: %s\n", dash(hit.Repo.Links.Commit))
+						fmt.Fprintf(out, "  MRs:    %s\n", dash(hit.Repo.Links.MergeRequests))
+						fmt.Fprintf(out, "  new MR: %s\n", dash(hit.Repo.Links.NewMergeRequest))
+					}
+				}
+			}
+			if len(remoteHits) > 0 {
+				if len(hits) > 0 {
+					fmt.Fprintln(out)
+				}
+				writer := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
+				fmt.Fprintln(writer, "NAME\tPATH\tVISIBILITY\tUPDATED\tLOCAL\tCLONE")
+				for _, project := range remoteHits {
+					clone := project.SSHURLToRepo
+					if clone == "" {
+						clone = project.HTTPURLToRepo
+					}
+					local := project.LocalPath
+					if local == "" {
+						local = "-"
+					}
+					fmt.Fprintf(writer, "%s\t%s\t%s\t%s\t%s\t%s\n",
+						project.Name, project.PathWithNamespace, dash(project.Visibility),
+						dash(shortTimestamp(project.LastActivityAt)), local, dash(clone))
+				}
+				if err := writer.Flush(); err != nil {
+					return err
 				}
 			}
 			return nil
@@ -212,7 +257,16 @@ GitHub and GitLab remotes get branch, commit and merge-request links.`,
 	cmd.Flags().BoolVar(&asJSON, "json", false, "JSON output")
 	cmd.Flags().BoolVar(&refresh, "refresh", false, "rescan Git roots before searching")
 	cmd.Flags().BoolVar(&links, "links", false, "print repository, branch, commit and MR links")
+	cmd.Flags().BoolVarP(&remote, "remote", "r", false, "also search GitLab projects (providers.gitlab)")
 	return cmd
+}
+
+func shortTimestamp(value string) string {
+	parsed, err := time.Parse(time.RFC3339, strings.TrimSpace(value))
+	if err != nil {
+		return value
+	}
+	return shortAge(time.Since(parsed))
 }
 
 func (a *App) newPkgCommand() *cobra.Command {

@@ -102,7 +102,7 @@ Prefer the explicit categories when possible:
   hop all <terms...>   unified cockpit across every enabled source
   hop pod <terms...>   search Kubernetes pods
   hop vm <terms...>    search VMs and SSH servers
-  hop git <terms...>   search local Git repositories
+  hop git <terms...>   search local and GitLab repositories
   hop pkg <terms...>   search container images and registries
   hop link [terms...]  open browser shortcuts (TUI with no terms)
   hop issue <key...>   open, search or create tickets
@@ -110,6 +110,9 @@ Prefer the explicit categories when possible:
   hop diag vm NAME      diagnose a VM/server
   hop diag apps         live app-probe TUI in a terminal, table with --table
   hop diag app NAME     diagnose one configured application
+  hop app [NAME]        status, links and version for configured applications
+  hop file [SOURCE[:PATH]]  list local or SSH files; ls/cat/cp/serve
+  hop s3 [SOURCE[:BUCKET]]  list S3 buckets; ls/cat/cp/serve
   hop demo             full local demo without Kubernetes or external services
   hop features         list, enable or disable optional features
 
@@ -130,6 +133,12 @@ Examples:
   hop link grafana
   hop issue OPS-123
   hop jira new "Pod api crashloop"
+  hop app checkout-api
+  hop app --json
+  hop file
+  hop file serve ./site --open
+  hop s3
+  hop s3 ls aws:artifacts
   hop demo
   hop features disable pods tickets`,
 		SilenceUsage:  true,
@@ -178,7 +187,7 @@ Examples:
 			}
 
 			if !term.IsTerminal(int(os.Stdout.Fd())) || !term.IsTerminal(int(os.Stdin.Fd())) {
-				if _, err := a.resolveEnv(cfg, query, false); err != nil {
+				if _, err := a.resolveEnv(cfg, query); err != nil {
 					return err
 				}
 				return a.printSearch(cmd, service, query, outputTable)
@@ -204,6 +213,9 @@ Examples:
 		a.newPkgCommand(),
 		a.newPodCommand(),
 		a.newDiagCommand(),
+		a.newAppCommand(),
+		a.newFileCommand(),
+		a.newS3Command(),
 		a.newSearchCommand(),
 		a.newWebCommand(),
 		a.newServersCommand(),

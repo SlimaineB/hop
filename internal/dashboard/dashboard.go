@@ -600,22 +600,13 @@ func cardForCheck(server servers.Server, check servers.Check) ServerCard {
 	if check.Machine.Error != "" && !check.Machine.OK {
 		card.Error = check.Machine.Error
 	}
-	machineError := check.Machine.Error != "" && check.Machine.Error != "SSH checks disabled"
-	switch {
-	case check.Health.URL != "" && !check.Health.OK:
+	switch servers.StatusOf(&check).Level {
+	case "err":
 		card.Status = "down"
-	case check.Metrics.URL != "" && !check.Metrics.OK:
-		card.Status = "down"
-	case len(check.Machine.FailedUnits) > 0:
-		card.Status = "warn"
-	case check.Machine.OK:
-		card.Status = "ok"
-	case check.Network.Checked && !check.Network.Reachable:
-		card.Status = "down"
-	case machineError:
-		card.Status = "warn"
-	case check.Network.Reachable || check.Health.OK || check.Metrics.OK:
-		card.Status = "ok"
+	case "muted":
+		card.Status = "unknown"
+	default:
+		card.Status = servers.StatusOf(&check).Level
 	}
 	return card
 }

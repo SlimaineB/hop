@@ -1,11 +1,16 @@
 {{define "context-switch"}}
 {{if gt (len .Contexts) 1}}
 <label class="context-switch" title="Active hop context">
-  <span class="context-switch-label">context</span>
+  <span class="context-switch-label">hop context</span>
   <select id="hop-context-select" aria-label="Active hop context">
     {{range .Contexts}}<option value="{{.Name}}"{{if eq .Name $.Active}} selected{{end}}>{{.Label}}</option>{{end}}
   </select>
 </label>
+{{else if .Contexts}}
+<div class="context-switch context-badge" title="Active hop context">
+  <span class="context-switch-label">hop context</span>
+  <strong>{{(index .Contexts 0).Label}}</strong>
+</div>
 {{end}}
 {{end}}
 

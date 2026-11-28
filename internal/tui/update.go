@@ -152,6 +152,9 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if key == "ctrl+c" {
 		return m, tea.Quit
 	}
+	if m.contextMode {
+		return m.handleContextKey(key)
+	}
 	if m.help {
 		switch key {
 		case "esc", "?", "q", "enter":
@@ -193,6 +196,9 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	case "?":
 		m.help = true
+		return m, nil
+	case "c":
+		m.openContextMode()
 		return m, nil
 	case "/", "i":
 		m.startEditing()

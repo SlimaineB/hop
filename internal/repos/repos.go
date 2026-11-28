@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/SlimaineB/hop/internal/config"
+	"github.com/SlimaineB/hop/internal/providers/gitlab"
 	"github.com/SlimaineB/hop/internal/search"
 )
 
@@ -66,6 +67,7 @@ type Service struct {
 	ttl       time.Duration
 	timeout   time.Duration
 	gitPath   string
+	remotes   []*gitlab.Provider
 
 	mu          sync.RWMutex
 	snapshot    []Repo
@@ -96,6 +98,7 @@ func New(cfg *config.Config) *Service {
 		if cfg.Git.CacheTTL.Get() > 0 {
 			service.ttl = cfg.Git.CacheTTL.Get()
 		}
+		service.loadRemotes(cfg)
 	}
 	service.gitPath, _ = exec.LookPath("git")
 	return service

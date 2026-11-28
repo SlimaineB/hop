@@ -45,6 +45,12 @@ var SourceAliases = map[string]string{
 	"links":        "shortcuts",
 	"shortcut":     "shortcuts",
 	"shortcuts":    "shortcuts",
+	"file":         "files",
+	"files":        "files",
+	"fs":           "files",
+	"s3":           "s3",
+	"bucket":       "s3",
+	"buckets":      "s3",
 }
 
 func CanonicalSource(id string) string {

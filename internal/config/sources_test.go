@@ -12,6 +12,7 @@ func TestCanonicalSource(t *testing.T) {
 		"pod": "pods", "K8S": "pods", "vm": "servers", "git": "repos",
 		"pkg": "packages", "issue": "tickets", "link": "shortcuts",
 		"ctr": "containers", "docker": "containers", "podman": "containers",
+		"file": "files", "fs": "files", "s3": "s3", "buckets": "s3",
 		"custom": "custom", "": "",
 	}
 	for input, want := range cases {

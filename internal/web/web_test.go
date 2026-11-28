@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -463,5 +465,76 @@ func sampleDetail() *app.Detail {
 			{ID: "k9s", Label: "Open in k9s", Command: "k9s --context prod-eu -n apps"},
 			{ID: "logs", Label: "Logs", Command: "kubectl logs api-123"},
 		},
+	}
+}
+
+func TestAPIKubeContexts(t *testing.T) {
+	dir := t.TempDir()
+	kubeconfig := filepath.Join(dir, "kubeconfig")
+	if err := os.WriteFile(kubeconfig, []byte(`apiVersion: v1
+kind: Config
+clusters:
+  - name: c1
+    cluster:
+      server: https://example.com
+contexts:
+  - name: dev-eu
+    context:
+      cluster: c1
+      user: u
+  - name: prod-eu
+    context:
+      cluster: c1
+      user: u
+current-context: dev-eu
+users:
+  - name: u
+    user: {}
+`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	configPath := filepath.Join(dir, "config.yaml")
+	if err := os.WriteFile(configPath, []byte("kube:\n  kubeconfigs: ["+kubeconfig+"]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := &config.Config{Kube: config.Kube{Kubeconfigs: []string{kubeconfig}}}
+	server, err := New(&fakeBackend{}, Options{ConfigPath: configPath, Config: cfg})
+	if err != nil {
+		t.Fatalf("new server: %v", err)
+	}
+
+	get := httptest.NewRecorder()
+	server.Handler().ServeHTTP(get, httptest.NewRequest(http.MethodGet, "/api/kube-contexts", nil))
+	if get.Code != http.StatusOK {
+		t.Fatalf("get status = %d, body=%s", get.Code, get.Body.String())
+	}
+	var view kubeContextsView
+	if err := json.Unmarshal(get.Body.Bytes(), &view); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(view.Contexts) != 2 || view.ReadOnly {
+		t.Fatalf("view = %+v", view)
+	}
+	if !view.Contexts[0].Included || !view.Contexts[1].Included {
+		t.Fatalf("contexts should be included by default: %+v", view.Contexts)
+	}
+
+	post := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodPost, "/api/kube-contexts", strings.NewReader(`{"exclude":["prod-eu"]}`))
+	request.Header.Set("Content-Type", "application/json")
+	server.Handler().ServeHTTP(post, request)
+	if post.Code != http.StatusOK {
+		t.Fatalf("post status = %d, body=%s", post.Code, post.Body.String())
+	}
+	if err := json.Unmarshal(post.Body.Bytes(), &view); err != nil {
+		t.Fatalf("decode post: %v", err)
+	}
+	if len(view.Exclude) != 1 || view.Exclude[0] != "prod-eu" {
+		t.Fatalf("exclude = %v", view.Exclude)
+	}
+	for _, item := range view.Contexts {
+		if item.Name == "prod-eu" && item.Included {
+			t.Fatalf("prod-eu should be excluded: %+v", view.Contexts)
+		}
 	}
 }

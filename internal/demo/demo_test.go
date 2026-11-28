@@ -66,3 +66,54 @@ func TestBackendDetailStatsAndLogs(t *testing.T) {
 		t.Fatalf("logs = %q", logs)
 	}
 }
+
+func TestNamedContextsDiffer(t *testing.T) {
+	acme, err := NewNamed("acme", Options{})
+	if err != nil {
+		t.Fatalf("NewNamed acme: %v", err)
+	}
+	defer acme.Close()
+	beta, err := NewNamed("beta", Options{})
+	if err != nil {
+		t.Fatalf("NewNamed beta: %v", err)
+	}
+	defer beta.Close()
+
+	if got := len(acme.App.Snapshot().Pods); got != 12 {
+		t.Fatalf("acme pods = %d", got)
+	}
+	if got := len(beta.App.Snapshot().Pods); got == 0 || got >= 12 {
+		t.Fatalf("beta pods = %d, want a smaller staging-only set", got)
+	}
+	if len(acme.Config.Servers) == len(beta.Config.Servers) {
+		t.Fatalf("expected different server inventories")
+	}
+	if len(beta.Config.Kube.ExcludeContexts) == 0 {
+		t.Fatalf("beta should exclude demo-prod")
+	}
+}
+
+func TestDemoIncludesReachableLocalhost(t *testing.T) {
+	for _, name := range []string{"acme", "beta"} {
+		cfg := ConfigFor(name, Options{})
+		found := false
+		for _, server := range cfg.Servers {
+			if server.Name != "localhost" {
+				continue
+			}
+			found = true
+			if server.Host != "127.0.0.1" {
+				t.Fatalf("%s localhost host = %q", name, server.Host)
+			}
+			if server.NetworkChecks == nil || !*server.NetworkChecks {
+				t.Fatalf("%s localhost network checks are disabled", name)
+			}
+			if server.SSHChecks == nil || !*server.SSHChecks {
+				t.Fatalf("%s localhost machine checks are disabled", name)
+			}
+		}
+		if !found {
+			t.Fatalf("%s demo has no localhost server", name)
+		}
+	}
+}

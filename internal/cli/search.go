@@ -34,7 +34,7 @@ and log commands:
 				return err
 			}
 			applyRuntimeOverrides(cfg, a.flags)
-			if _, err := a.resolveEnv(cfg, strings.Join(args, " "), false); err != nil {
+			if _, err := a.resolveEnv(cfg, strings.Join(args, " ")); err != nil {
 				return err
 			}
 			service, err := app.New(cfg)

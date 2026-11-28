@@ -376,3 +376,76 @@
     display: none;
   }
 }
+
+.config-contexts {
+  padding: 14px 15px 12px;
+  border-bottom: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.018);
+}
+
+.config-contexts-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.config-contexts-head .config-kicker {
+  margin-bottom: 3px;
+}
+
+.config-contexts-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.config-contexts-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 6px;
+}
+
+.config-context-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: rgba(8, 14, 26, 0.6);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.config-context-item:hover {
+  border-color: var(--accent);
+}
+
+.config-context-item input {
+  accent-color: var(--accent);
+}
+
+.config-context-item .context-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.config-context-item .context-meta {
+  margin-left: auto;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
+.config-context-empty {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.config-contexts.dirty #config-contexts-save {
+  border-color: var(--accent);
+  color: var(--accent);
+}

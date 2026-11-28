@@ -4726,3 +4726,14 @@ body.palette-open {
     max-width: 92px;
   }
 }
+
+.context-switch strong {
+  color: var(--text);
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.context-badge {
+  cursor: default;
+}

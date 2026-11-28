@@ -44,12 +44,17 @@ type ServerModel struct {
 	help    bool
 	status  string
 
+	detailMode   bool
+	detailScroll int
+
 	checks    map[string]servers.Check
+	pending   map[string]bool
 	check     *servers.Check
 	checkName string
 	checkErr  error
 	checking  bool
 	checkSeq  int
+	statusSeq int
 	searchSeq int
 	localSeq  int
 
@@ -81,6 +86,12 @@ type serverCheckMsg struct {
 	err    error
 }
 
+type serverStatusMsg struct {
+	seq    int
+	name   string
+	result servers.Check
+}
+
 type serverDiagMsg struct {
 	seq    int
 	name   string
@@ -108,6 +119,7 @@ func NewServers(opts ServerOptions) ServerModel {
 		width:       120,
 		height:      32,
 		checks:      map[string]servers.Check{},
+		pending:     map[string]bool{},
 		diagnostics: ensureDiagEngine(opts.Diagnostics),
 		diagLive:    true,
 	}
@@ -165,12 +177,58 @@ func (m ServerModel) checkCmd() tea.Cmd {
 	}
 }
 
-func (m ServerModel) scheduleCheck() tea.Cmd {
+func (m ServerModel) scheduleCheck() (ServerModel, tea.Cmd) {
 	m.checkSeq++
 	seq := m.checkSeq
-	return tea.Tick(300*time.Millisecond, func(time.Time) tea.Msg {
+	return m, tea.Tick(300*time.Millisecond, func(time.Time) tea.Msg {
 		return serverCheckTickMsg{seq: seq}
 	})
+}
+
+// checkVisibleCmds checks the servers currently visible in the list so each row
+// can show a status. The selected server is handled by the detail check.
+func (m ServerModel) checkVisibleCmds() tea.Cmd {
+	if m.svc == nil || len(m.hits) == 0 {
+		return nil
+	}
+	rows := max(1, m.visibleRows())
+	start := m.offset
+	if start < 0 {
+		start = 0
+	}
+	end := start + rows
+	if end > len(m.hits) {
+		end = len(m.hits)
+	}
+	selected, _ := m.selected()
+	seq := m.statusSeq
+	svc := m.svc
+	cmds := make([]tea.Cmd, 0, end-start)
+	for i := start; i < end; i++ {
+		hit := m.hits[i]
+		if hit.Server.Name == selected.Server.Name {
+			continue
+		}
+		if _, ok := m.checks[hit.Server.Name]; ok {
+			continue
+		}
+		if m.pending != nil {
+			if m.pending[hit.Server.Name] {
+				continue
+			}
+			m.pending[hit.Server.Name] = true
+		}
+		server := hit.Server
+		cmds = append(cmds, func() tea.Msg {
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			return serverStatusMsg{seq: seq, name: server.Name, result: svc.CheckServer(ctx, server)}
+		})
+	}
+	if len(cmds) == 0 {
+		return nil
+	}
+	return tea.Batch(cmds...)
 }
 
 func (m ServerModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -211,7 +269,8 @@ func (m ServerModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.cursor = max(0, len(m.hits)-1)
 		}
 		m.ensureVisible()
-		return m, tea.Batch(m.spinner.Tick, m.scheduleCheck())
+		m, checkCmd := m.scheduleCheck()
+		return m, tea.Batch(m.spinner.Tick, checkCmd, m.checkVisibleCmds())
 
 	case serverCheckTickMsg:
 		if msg.seq != m.checkSeq {
@@ -260,6 +319,14 @@ func (m ServerModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, next
 		}
 		return m, tea.Batch(next, m.startDiag())
+
+	case serverStatusMsg:
+		delete(m.pending, msg.name)
+		if msg.seq != m.statusSeq {
+			return m, nil
+		}
+		m.checks[msg.name] = msg.result
+		return m, nil
 
 	case serverCheckMsg:
 		if msg.seq != m.checkSeq {
@@ -316,6 +383,9 @@ func (m ServerModel) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if m.diagMode {
 		return m.handleDiagKey(key)
 	}
+	if m.detailMode {
+		return m.handleDetailKey(key)
+	}
 	if m.editing {
 		switch key {
 		case "enter", "tab":
@@ -367,11 +437,26 @@ func (m ServerModel) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "g":
 		m.cursor = 0
 		m.ensureVisible()
-		return m, m.scheduleCheck()
+		m, checkCmd := m.scheduleCheck()
+		return m, tea.Batch(checkCmd, m.checkVisibleCmds())
 	case "G":
 		m.cursor = max(0, len(m.hits)-1)
 		m.ensureVisible()
-		return m, m.scheduleCheck()
+		m, checkCmd := m.scheduleCheck()
+		return m, tea.Batch(checkCmd, m.checkVisibleCmds())
+	case "d":
+		hit, ok := m.selected()
+		if !ok {
+			m.status = "no server selected"
+			return m, nil
+		}
+		m.detailMode = true
+		m.detailScroll = 0
+		if _, cached := m.checks[hit.Server.Name]; cached || m.checking {
+			return m, nil
+		}
+		m, checkCmd := m.scheduleCheck()
+		return m, checkCmd
 	case "enter", "o":
 		return m, m.openCmd()
 	case "s":
@@ -396,27 +481,7 @@ func (m ServerModel) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.enterDiagMode()
 		return m, tea.Batch(m.spinner.Tick, m.startDiag(), m.scheduleDiagTick())
 	case "c":
-		hit, ok := m.selected()
-		if !ok {
-			m.status = "no server selected"
-			return m, nil
-		}
-		if m.svc == nil {
-			m.status = "server inventory unavailable"
-			return m, nil
-		}
-		m.checkSeq++
-		m.checking = true
-		m.checkErr = nil
-		m.checkName = hit.Server.Name
-		m.status = "running checks…"
-		cmd := m.checkCmd()
-		if cmd == nil {
-			m.checking = false
-			m.status = "checks unavailable"
-			return m, nil
-		}
-		return m, tea.Batch(m.spinner.Tick, cmd)
+		return m.startCheck()
 	case "y":
 		hit, ok := m.selected()
 		if !ok {
@@ -439,11 +504,66 @@ func (m ServerModel) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		m.searchSeq++
 		m.localSeq++
+		m.statusSeq++
+		m.checks = map[string]servers.Check{}
+		m.pending = map[string]bool{}
 		m.loading = true
 		m.status = ""
 		return m, tea.Batch(m.spinner.Tick, m.searchCmd())
 	case "esc":
 		m.status = ""
+	}
+	return m, nil
+}
+
+func (m ServerModel) startCheck() (tea.Model, tea.Cmd) {
+	hit, ok := m.selected()
+	if !ok {
+		m.status = "no server selected"
+		return m, nil
+	}
+	if m.svc == nil {
+		m.status = "server inventory unavailable"
+		return m, nil
+	}
+	m.checkSeq++
+	m.checking = true
+	m.checkErr = nil
+	m.checkName = hit.Server.Name
+	m.status = "running checks…"
+	cmd := m.checkCmd()
+	if cmd == nil {
+		m.checking = false
+		m.status = "checks unavailable"
+		return m, nil
+	}
+	return m, tea.Batch(m.spinner.Tick, cmd)
+}
+
+func (m ServerModel) handleDetailKey(key string) (tea.Model, tea.Cmd) {
+	switch key {
+	case "esc", "d":
+		m.detailMode = false
+		m.detailScroll = 0
+		return m, nil
+	case "q":
+		return m, tea.Quit
+	case "up", "k":
+		if m.detailScroll > 0 {
+			m.detailScroll--
+		}
+		return m, nil
+	case "down", "j":
+		m.detailScroll++
+		return m, nil
+	case "pgup":
+		m.detailScroll = max(0, m.detailScroll-m.visibleRows())
+		return m, nil
+	case "pgdown":
+		m.detailScroll += m.visibleRows()
+		return m, nil
+	case "c":
+		return m.startCheck()
 	}
 	return m, nil
 }
@@ -464,7 +584,8 @@ func (m ServerModel) moveCursor(delta int) (tea.Model, tea.Cmd) {
 	}
 	m.cursor = next
 	m.ensureVisible()
-	return m, m.scheduleCheck()
+	m, checkCmd := m.scheduleCheck()
+	return m, tea.Batch(checkCmd, m.checkVisibleCmds())
 }
 
 func (m *ServerModel) ensureVisible() {
@@ -525,6 +646,9 @@ func (m ServerModel) View() string {
 	bodyHeight := height - lipgloss.Height(header) - lipgloss.Height(footer) - 1
 	if bodyHeight < 6 {
 		bodyHeight = 6
+	}
+	if m.detailMode {
+		return strings.Join([]string{header, m.detailView(width, bodyHeight), footer}, "\n")
 	}
 	listWidth := width * 50 / 100
 	if listWidth < 42 {
@@ -595,20 +719,26 @@ func (m ServerModel) listView(width, height int) string {
 	for i := offset; i < len(m.hits) && len(content) < rows+1; i++ {
 		hit := m.hits[i]
 		server := hit.Server
-		line := padRight(clip(server.Name, max(12, width/3)), max(12, width/3))
+		status := m.serverStatusFor(server.Name)
+		badge := statusMarker(status) + " " + statusWord(status)
+		nameWidth := max(10, width/3-4)
+		line := badge + " " + padRight(clip(server.Name, nameWidth), nameWidth)
 		meta := server.Env
 		if meta == "" {
 			meta = server.Host
 		}
-		line += " " + styleMuted.Render(clip(meta, max(8, width/3)))
+		line += " " + styleMuted.Render(clip(meta, max(6, width/3-6)))
 		tags := strings.Join(server.Tags, ",")
 		if tags != "" {
-			line += " " + styleDim.Render(clip(tags, max(6, width-len(line)-2)))
+			remaining := width - 4 - lipgloss.Width(line) - 2
+			if remaining > 4 {
+				line += " " + styleDim.Render(clip(tags, remaining))
+			}
 		}
 		if i == m.cursor {
-			content = append(content, styleSelected.Render(" "+clip(line, width-4)))
+			content = append(content, styleCursor.Render("▸ ")+styleSelected.Render(clip(line, width-6)))
 		} else {
-			content = append(content, " "+line)
+			content = append(content, "  "+clip(line, width-6))
 		}
 	}
 	for len(content) < rows {
@@ -623,9 +753,19 @@ func (m ServerModel) previewView(width, height int) string {
 		return styleBox.Width(width - 2).Height(height).Render(styleMuted.Render("select a server"))
 	}
 	server := hit.Server
+	status := m.serverStatusFor(server.Name)
+	statusLine := styleMuted.Render("status  ") + statusMarker(status) + " " + statusText(status)
+	if check, ok := m.checks[server.Name]; ok {
+		statusLine += styleDim.Render("  " + check.CheckedAt.Format("15:04:05"))
+	} else if m.checking && m.checkName == server.Name {
+		statusLine += styleDim.Render("  checking…")
+	} else {
+		statusLine += styleDim.Render("  auto-check…")
+	}
 	lines := []string{
 		styleTitle.Render(server.Name) + " " + styleDim.Render("· "+dashTUI(server.Source)),
 		styleMuted.Render("env " + dashTUI(server.Env) + "  ·  host " + dashTUI(server.Host)),
+		statusLine,
 		"",
 		styleSection.Render("SSH"),
 		styleMuted.Render("target  ") + dashTUI(server.SSH),
@@ -653,7 +793,8 @@ func (m ServerModel) previewView(width, height int) string {
 		if info.Error != "" && !info.OK {
 			lines = append(lines, styleErr.Render("machine: "+clip(info.Error, width-8)))
 		} else if info.OK {
-			lines = append(lines, styleMuted.Render("machine  ")+fmt.Sprintf("%s · %s · load %s", dashTUI(info.OS), dashTUI(info.Uptime), dashTUI(info.Load)))
+			machine := fmt.Sprintf("%s · %s · load %s", dashTUI(info.OS), dashTUI(info.Uptime), dashTUI(info.Load))
+			lines = append(lines, styleMuted.Render("machine  ")+clip(machine, width-10))
 			lines = append(lines, styleMuted.Render("memory   ")+fmt.Sprintf("%s / %s", servers.FormatBytes(info.MemoryUsed), servers.FormatBytes(info.MemoryTotal)))
 			lines = append(lines, styleMuted.Render("disk     ")+fmt.Sprintf("%s / %s (%s%%)", servers.FormatBytes(info.DiskUsed), servers.FormatBytes(info.DiskTotal), dashTUI(info.DiskPercent)))
 			if len(info.FailedUnits) > 0 {
@@ -690,7 +831,7 @@ func (m ServerModel) previewView(width, height int) string {
 		}
 	}
 	lines = append(lines, "")
-	lines = append(lines, styleDim.Render("enter web · s ssh · c checks · y copy · / search"))
+	lines = append(lines, styleDim.Render("enter web · s ssh · c checks · d details · y copy · / search"))
 	for len(lines) < height {
 		lines = append(lines, "")
 	}
@@ -698,6 +839,131 @@ func (m ServerModel) previewView(width, height int) string {
 		lines = lines[:height]
 	}
 	return styleBox.Width(width - 2).Height(height).Render(strings.Join(lines, "\n"))
+}
+
+func (m ServerModel) detailView(width, height int) string {
+	hit, ok := m.selected()
+	if !ok {
+		return styleBox.Width(width - 2).Height(height).Render(styleMuted.Render("select a server"))
+	}
+	server := hit.Server
+	check, checked := m.checks[server.Name]
+	status := m.serverStatusFor(server.Name)
+	lines := []string{
+		styleTitle.Render(server.Name) + styleDim.Render("  ·  details"),
+		styleMuted.Render("env " + dashTUI(server.Env) + "  ·  host " + dashTUI(server.Host) + "  ·  source " + dashTUI(server.Source)),
+		styleMuted.Render("status  ") + statusMarker(status) + " " + statusText(status) + detailCheckStamp(check, checked),
+		"",
+		styleSection.Render("MACHINE"),
+	}
+	info := check.Machine
+	switch {
+	case !checked:
+		if m.checking && m.checkName == server.Name {
+			lines = append(lines, m.spinner.View()+" checking…")
+		} else {
+			lines = append(lines, styleDim.Render("no check yet · press c"))
+		}
+	case info.Error != "" && !info.OK:
+		lines = append(lines, styleErr.Render("error    "+clip(info.Error, width-12)))
+	case info.OK:
+		lines = append(lines,
+			detailKV("os", clip(dashTUI(info.OS), width-12)),
+			detailKV("hostname", clip(dashTUI(info.Hostname), width-12)),
+			detailKV("kernel", clip(dashTUI(info.Kernel), width-12)),
+			detailKV("uptime", clip(dashTUI(info.Uptime), width-12)),
+			detailKV("load", clip(dashTUI(info.Load), width-12)),
+			detailKV("cpus", fmt.Sprintf("%d", info.CPUs)),
+			detailKV("memory", detailMemory(info)),
+			detailKV("disk", detailDisk(info)),
+		)
+		if len(info.FailedUnits) > 0 {
+			lines = append(lines, styleWarn.Render(fmt.Sprintf("%-9s", "failed"))+clip(strings.Join(info.FailedUnits, ", "), width-12))
+		}
+	default:
+		lines = append(lines, styleDim.Render("no machine data"))
+	}
+
+	lines = append(lines, "", styleSection.Render("NETWORK"))
+	network := check.Network
+	switch {
+	case !checked:
+		lines = append(lines, styleDim.Render("waiting for checks…"))
+	case !network.Checked:
+		lines = append(lines, styleDim.Render("disabled"))
+	default:
+		ping := "no response"
+		if network.Ping.OK {
+			ping = fmt.Sprintf("%dms", network.Ping.LatencyMS)
+		} else if network.Reachable {
+			ping = "tcp only"
+		}
+		lines = append(lines,
+			detailKV("target", clip(dashTUI(network.Target), width-12)),
+			detailKV("ping", ping),
+			detailKV("reachable", fmt.Sprintf("%t", network.Reachable)),
+		)
+		for _, port := range network.Ports {
+			state := "closed"
+			if port.Open {
+				state = "open"
+			} else if port.State != "" {
+				state = port.State
+			}
+			lines = append(lines, detailKV(fmt.Sprintf("port %d", port.Port), state))
+		}
+	}
+
+	lines = append(lines, "", styleSection.Render("HTTP"))
+	if checked {
+		lines = append(lines, checkLine("metrics", check.Metrics, width-6), checkLine("health ", check.Health, width-6))
+	} else {
+		lines = append(lines, styleDim.Render("waiting for checks…"))
+	}
+
+	lines = append(lines, "", styleSection.Render("SSH"))
+	lines = append(lines,
+		detailKV("target", clip(dashTUI(server.SSH), width-12)),
+		detailKV("user", clip(dashTUI(server.User), width-12)),
+		detailKV("command", clip("ssh "+dashTUI(server.SSH), width-12)),
+	)
+	if len(server.Tags) > 0 {
+		lines = append(lines, "", styleSection.Render("TAGS"), clip(dashTUI(strings.Join(server.Tags, " · ")), width-4))
+	}
+	lines = append(lines, "", styleDim.Render("↑↓ scroll · c checks · esc/d close"))
+
+	visible := max(1, height)
+	maxScroll := max(0, len(lines)-visible)
+	start := min(m.detailScroll, maxScroll)
+	end := min(len(lines), start+visible)
+	return styleBox.Width(width - 2).Height(height).Render(strings.Join(lines[start:end], "\n"))
+}
+
+func detailCheckStamp(check servers.Check, checked bool) string {
+	if !checked {
+		return ""
+	}
+	return styleDim.Render("  " + check.CheckedAt.Format("2006-01-02 15:04:05"))
+}
+
+func detailKV(key, value string) string {
+	return styleMuted.Render(fmt.Sprintf("%-10s", key)) + value
+}
+
+func detailMemory(info servers.MachineInfo) string {
+	value := fmt.Sprintf("%s / %s", servers.FormatBytes(info.MemoryUsed), servers.FormatBytes(info.MemoryTotal))
+	if info.MemoryTotal > 0 {
+		value += fmt.Sprintf(" (%d%%)", info.MemoryUsed*100/info.MemoryTotal)
+	}
+	return value
+}
+
+func detailDisk(info servers.MachineInfo) string {
+	value := fmt.Sprintf("%s / %s", servers.FormatBytes(info.DiskUsed), servers.FormatBytes(info.DiskTotal))
+	if info.DiskPercent != "" {
+		value += " (" + info.DiskPercent + "%)"
+	}
+	return value
 }
 
 func checkLine(label string, check servers.HTTPCheck, width int) string {
@@ -722,7 +988,7 @@ func checkLine(label string, check servers.HTTPCheck, width int) string {
 func (m ServerModel) footerView(width int) string {
 	keys := [][2]string{
 		{"↑↓", "move"}, {"/", "search"}, {"enter", "web"}, {"s", "ssh"},
-		{"c", "checks"}, {"t", "troubleshoot"}, {"y", "copy"}, {"r", "reload"}, {"?", "help"}, {"q", "quit"},
+		{"c", "checks"}, {"d", "details"}, {"t", "troubleshoot"}, {"y", "copy"}, {"r", "reload"}, {"?", "help"}, {"q", "quit"},
 	}
 	parts := make([]string, 0, len(keys))
 	for _, key := range keys {
@@ -740,6 +1006,7 @@ func (m ServerModel) helpView() string {
 		styleHelpKey.Render("enter / o") + styleDim.Render("   open the unified web UI"),
 		styleHelpKey.Render("s") + styleDim.Render("           open SSH"),
 		styleHelpKey.Render("c") + styleDim.Render("           run HTTP, ping, TCP and SSH checks"),
+		styleHelpKey.Render("d") + styleDim.Render("           full machine, network and HTTP details"),
 		styleHelpKey.Render("t") + styleDim.Render("           open live diagnostics for the selected VM"),
 		styleHelpKey.Render("y") + styleDim.Render("           copy the SSH command"),
 		styleHelpKey.Render("r") + styleDim.Render("           reload the inventory"),
@@ -749,6 +1016,52 @@ func (m ServerModel) helpView() string {
 		styleDim.Render("The vm tag is treated as a selector: it switches to server mode."),
 	}
 	return styleBox.Width(max(60, m.width-2)).Render(strings.Join(lines, "\n"))
+}
+
+func (m ServerModel) serverStatusFor(name string) servers.Status {
+	if check, ok := m.checks[name]; ok {
+		return servers.StatusOf(&check)
+	}
+	return servers.StatusOf(nil)
+}
+
+func statusMarker(status servers.Status) string {
+	switch status.Level {
+	case "ok":
+		return styleOK.Render("●")
+	case "warn":
+		return styleWarn.Render("●")
+	case "err":
+		return styleErr.Render("●")
+	default:
+		return styleDim.Render("○")
+	}
+}
+
+func statusText(status servers.Status) string {
+	switch status.Level {
+	case "ok":
+		return styleOK.Render(status.Text)
+	case "warn":
+		return styleWarn.Render(status.Text)
+	case "err":
+		return styleErr.Render(status.Text)
+	default:
+		return styleDim.Render(status.Text)
+	}
+}
+
+func statusWord(status servers.Status) string {
+	switch status.Level {
+	case "ok":
+		return styleOK.Render(fmt.Sprintf("%-4s", "up"))
+	case "warn":
+		return styleWarn.Render(fmt.Sprintf("%-4s", "warn"))
+	case "err":
+		return styleErr.Render(fmt.Sprintf("%-4s", "down"))
+	default:
+		return styleDim.Render(fmt.Sprintf("%-4s", "?"))
+	}
 }
 
 func dashTUI(value string) string {

@@ -14,6 +14,10 @@
   const lineCount = el("config-line-count");
   const revisionNode = el("config-revision");
   const fileState = el("config-file-state");
+  const contextsSection = el("config-contexts");
+  const contextsList = el("config-contexts-list");
+  const contextsNote = el("config-contexts-note");
+  const contextsSave = el("config-contexts-save");
   const fields = [
     ["apps", "Apps"],
     ["servers", "Servers"],
@@ -31,7 +35,10 @@
     readOnly: false,
     dirty: false,
     busy: false,
-    loaded: false
+    loaded: false,
+    kubeContexts: null,
+    kubeDirty: false,
+    kubeReadOnly: false
   };
 
   function setStatus(text, tone) {
@@ -90,6 +97,113 @@
     });
   }
 
+  function renderKubeContexts(view) {
+    if (!contextsSection || !contextsList) return;
+    const contexts = (view && view.contexts) || [];
+    const readOnly = Boolean(view && view.read_only);
+    state.kubeContexts = view || null;
+    state.kubeReadOnly = readOnly;
+    state.kubeDirty = false;
+    contextsList.textContent = "";
+    if (!contexts.length) {
+      const empty = document.createElement("p");
+      empty.className = "config-context-empty";
+      empty.textContent = (view && view.error) || "No Kubernetes contexts found in the configured kubeconfigs.";
+      contextsList.appendChild(empty);
+    }
+    contexts.forEach(function (context) {
+      const label = document.createElement("label");
+      label.className = "config-context-item";
+      label.dataset.context = context.name;
+      const input = document.createElement("input");
+      input.type = "checkbox";
+      input.checked = Boolean(context.included);
+      input.disabled = readOnly;
+      input.addEventListener("change", function () {
+        state.kubeDirty = true;
+        updateContextDirty();
+      });
+      const name = document.createElement("span");
+      name.className = "context-name";
+      name.textContent = context.display || context.name;
+      name.title = context.name;
+      const meta = document.createElement("span");
+      meta.className = "context-meta";
+      meta.textContent = context.env || context.cluster || "";
+      label.appendChild(input);
+      label.appendChild(name);
+      label.appendChild(meta);
+      contextsList.appendChild(label);
+    });
+    if (contextsNote) {
+      if (readOnly) {
+        contextsNote.textContent = "This instance has no editable config file.";
+      } else if (view && view.error) {
+        contextsNote.textContent = view.error;
+      } else {
+        contextsNote.textContent = "Uncheck a context to add it to kube.exclude_contexts.";
+      }
+    }
+    contextsSection.hidden = false;
+    updateContextDirty();
+  }
+
+  function updateContextDirty() {
+    if (!contextsSave) return;
+    contextsSave.disabled = state.kubeReadOnly || !state.kubeDirty;
+    if (contextsSection) contextsSection.classList.toggle("dirty", state.kubeDirty);
+    contextsSave.textContent = "Save selection";
+  }
+
+  function loadKubeContexts() {
+    if (!contextsSection) return;
+    fetch("/api/kube-contexts", { headers: { Accept: "application/json" } })
+      .then(function (response) {
+        return response.json().catch(function () { return {}; }).then(function (body) {
+          if (!response.ok) throw new Error(body.error || "kube contexts request failed");
+          return body;
+        });
+      })
+      .then(renderKubeContexts)
+      .catch(function (error) {
+        contextsSection.hidden = false;
+        contextsList.textContent = "";
+        const empty = document.createElement("p");
+        empty.className = "config-context-empty";
+        empty.textContent = error.message;
+        contextsList.appendChild(empty);
+      });
+  }
+
+  function saveKubeContexts() {
+    if (!state.kubeContexts || state.kubeReadOnly || !state.kubeDirty) return;
+    const excluded = [];
+    contextsList.querySelectorAll(".config-context-item").forEach(function (item) {
+      const input = item.querySelector("input");
+      if (input && !input.checked) excluded.push(item.dataset.context);
+    });
+    contextsSave.disabled = true;
+    fetch("/api/kube-contexts", {
+      method: "POST",
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify({ exclude: excluded })
+    })
+      .then(function (response) {
+        return response.json().catch(function () { return {}; }).then(function (body) {
+          if (!response.ok) throw new Error(body.error || "save failed");
+          return body;
+        });
+      })
+      .then(function (view) {
+        renderKubeContexts(view);
+        setMessage("Kubernetes context selection saved. Reload the page (multi-context) or restart hop web (single-context) to apply it.", "ok");
+      })
+      .catch(function (error) {
+        contextsSave.disabled = false;
+        setMessage(error.message, "err");
+      });
+  }
+
   function applyView(view) {
     state.revision = view.revision || "";
     state.original = view.yaml || "";
@@ -123,6 +237,7 @@
     state.dirty = false;
     setBusy(false);
     updateDirty();
+    loadKubeContexts();
   }
 
   function load() {
@@ -188,6 +303,7 @@
         setBusy(false);
         updateDirty();
         setStatus("saved", "ok");
+        loadKubeContexts();
       })
       .catch(function (error) {
         setStatus(error.status === 409 ? "stale" : "error", "err");
@@ -214,6 +330,7 @@
   });
   saveButton.addEventListener("click", save);
   reloadButton.addEventListener("click", reload);
+  if (contextsSave) contextsSave.addEventListener("click", saveKubeContexts);
   document.addEventListener("keydown", function (event) {
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
       event.preventDefault();
@@ -221,7 +338,7 @@
     }
   });
   window.addEventListener("beforeunload", function (event) {
-    if (!state.dirty) return;
+    if (!state.dirty && !state.kubeDirty) return;
     event.preventDefault();
     event.returnValue = "";
   });

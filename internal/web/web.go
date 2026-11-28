@@ -58,6 +58,7 @@ type Options struct {
 	Theme          string
 	ConfigPath     string
 	ConfigSnapshot string
+	Config         *config.Config
 	ContextName    string
 	Contexts       []ContextInfo
 	Servers        *servers.Service
@@ -190,6 +191,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/servers", s.handleAPIServers)
 	s.mux.HandleFunc("/api/server", s.handleAPIServer)
 	s.mux.HandleFunc("/api/contexts", s.handleAPIContexts)
+	s.mux.HandleFunc("/api/kube-contexts", s.handleAPIKubeContexts)
 	s.mux.HandleFunc("/api/stats", s.handleAPIStats)
 	s.mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -355,40 +357,11 @@ func machineClass(info servers.MachineInfo) string {
 }
 
 func serverStatus(check *servers.Check) string {
-	if check == nil {
-		return "muted"
-	}
-	switch {
-	case check.Health.URL != "" && !check.Health.OK:
-		return "err"
-	case check.Metrics.URL != "" && !check.Metrics.OK:
-		return "err"
-	case len(check.Machine.FailedUnits) > 0:
-		return "warn"
-	case check.Machine.OK:
-		return "ok"
-	case check.Network.Checked && !check.Network.Reachable:
-		return "err"
-	case check.Machine.Error != "" && check.Machine.Error != "SSH checks disabled":
-		return "warn"
-	case check.Network.Reachable || check.Health.OK || check.Metrics.OK:
-		return "ok"
-	default:
-		return "muted"
-	}
+	return servers.StatusOf(check).Level
 }
 
 func serverStatusText(check *servers.Check) string {
-	switch serverStatus(check) {
-	case "ok":
-		return "Online"
-	case "warn":
-		return "Warning"
-	case "err":
-		return "Down"
-	default:
-		return "Unknown"
-	}
+	return servers.StatusOf(check).Text
 }
 
 func networkClass(info servers.NetworkInfo) string {

@@ -39,9 +39,17 @@ type webLauncher struct {
 	dashboard  *dashboard.Service
 	stats      func() app.Stats
 
+	contextName string
+	contexts    []web.ContextInfo
+
 	mu     sync.Mutex
 	server *web.Server
 	base   string
+}
+
+func (l *webLauncher) setContextInfo(name string, contexts []web.ContextInfo) {
+	l.contextName = name
+	l.contexts = contexts
 }
 
 func newWebLauncher(service *app.Service, cfg *config.Config, configPath string) *webLauncher {
@@ -98,6 +106,7 @@ func (l *webLauncher) newServer(contextName string, contexts []web.ContextInfo) 
 		Port:        l.cfg.UI.Port,
 		Theme:       l.cfg.UI.Theme,
 		ConfigPath:  l.configPath,
+		Config:      l.cfg,
 		ContextName: contextName,
 		Contexts:    contexts,
 		Servers:     l.servers,
@@ -117,7 +126,7 @@ func (l *webLauncher) ensure() (string, error) {
 	if l.server != nil && l.base != "" {
 		return l.base, nil
 	}
-	server, err := l.newServer("", nil)
+	server, err := l.newServer(l.contextName, l.contexts)
 	if err != nil {
 		return "", err
 	}
@@ -188,6 +197,7 @@ func (l *webLauncher) Close() {
 func (a *App) serveWeb(cmd *cobra.Command, service *app.Service, cfg *config.Config, query string) error {
 	launcher := newWebLauncher(service, cfg, a.resolvedConfigPath())
 	defer launcher.Close()
+	launcher.setContextInfo(a.contextName, a.contextInfos())
 
 	base, err := launcher.ensure()
 	if err != nil {
@@ -238,6 +248,19 @@ the selected/default context and shows a context selector in the header.`,
 	}
 	addWebFlags(cmd, a)
 	return cmd
+}
+
+func (a *App) contextInfos() []web.ContextInfo {
+	infos := make([]web.ContextInfo, 0)
+	if a.contexts != nil {
+		for _, ctx := range a.contexts.Contexts {
+			infos = append(infos, web.ContextInfo{Name: ctx.Name, Label: ctx.Name})
+		}
+	}
+	if len(infos) == 0 && a.contextName != "" {
+		infos = append(infos, web.ContextInfo{Name: a.contextName, Label: a.contextName})
+	}
+	return infos
 }
 
 func shortcutsOrNil(cfg *config.Config) []config.ShortcutConfig {

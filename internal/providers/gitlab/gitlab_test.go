@@ -176,3 +176,74 @@ func TestProviderMinimalConfigSearchesProjectsAndGroups(t *testing.T) {
 		t.Fatalf("unexpected order: %+v", tickets)
 	}
 }
+
+func TestSearchProjects(t *testing.T) {
+	var server *httptest.Server
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("PRIVATE-TOKEN") != "secret" {
+			t.Fatalf("unexpected token: %q", r.Header.Get("PRIVATE-TOKEN"))
+		}
+		if r.URL.Path != "/api/v4/projects" {
+			t.Fatalf("unexpected path: %s", r.URL.Path)
+		}
+		if r.URL.Query().Get("search") != "hop" {
+			t.Fatalf("unexpected search: %s", r.URL.Query().Get("search"))
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`[
+			{"id":1,"name":"hop","path":"hop","path_with_namespace":"lab/hop","web_url":"` + server.URL + `/lab/hop","http_url_to_repo":"` + server.URL + `/lab/hop.git","ssh_url_to_repo":"git@example.com:lab/hop.git","default_branch":"main","visibility":"private","last_activity_at":"2026-11-25T10:00:00Z"},
+			{"id":2,"name":"old","path":"old","path_with_namespace":"lab/old","web_url":"` + server.URL + `/lab/old","http_url_to_repo":"` + server.URL + `/lab/old.git","ssh_url_to_repo":"git@example.com:lab/old.git","default_branch":"main","visibility":"public","last_activity_at":"2026-11-20T10:00:00Z"}
+		]`))
+	}))
+	defer server.Close()
+
+	provider, err := NewClient("gitlab-lab", config.ProviderConfig{
+		Type:    "gitlab",
+		BaseURL: server.URL,
+		Token:   "secret",
+	})
+	if err != nil {
+		t.Fatalf("new client: %v", err)
+	}
+	projects, err := provider.SearchProjects(context.Background(), "hop", 10)
+	if err != nil {
+		t.Fatalf("search projects: %v", err)
+	}
+	if len(projects) != 2 {
+		t.Fatalf("projects = %+v", projects)
+	}
+	if projects[0].PathWithNamespace != "lab/hop" || projects[0].Provider != "gitlab-lab" {
+		t.Fatalf("first project = %+v", projects[0])
+	}
+	if projects[0].LastActivityAt < projects[1].LastActivityAt {
+		t.Fatalf("projects not sorted by activity: %+v", projects)
+	}
+}
+
+func TestSearchProjectsScopesToGroups(t *testing.T) {
+	var server *httptest.Server
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v4/groups/platform/projects" {
+			t.Fatalf("unexpected path: %s", r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`[{"id":7,"name":"api","path":"api","path_with_namespace":"platform/api","web_url":"` + server.URL + `/platform/api","last_activity_at":"2026-11-25T10:00:00Z"}]`))
+	}))
+	defer server.Close()
+
+	provider, err := NewClient("gitlab", config.ProviderConfig{
+		BaseURL: server.URL,
+		Token:   "secret",
+		Groups:  []string{"platform"},
+	})
+	if err != nil {
+		t.Fatalf("new client: %v", err)
+	}
+	projects, err := provider.SearchProjects(context.Background(), "api", 10)
+	if err != nil {
+		t.Fatalf("search projects: %v", err)
+	}
+	if len(projects) != 1 || projects[0].PathWithNamespace != "platform/api" {
+		t.Fatalf("projects = %+v", projects)
+	}
+}
