@@ -2,58 +2,125 @@ package files
 
 import (
 	"context"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/SlimaineB/hop/internal/config"
 )
 
-func TestParseBuckets(t *testing.T) {
-	data := []byte(`{"Buckets":[{"Name":"logs","CreationDate":"2024-01-02T03:04:05Z"}]}`)
-	buckets, err := parseBuckets(data)
-	if err != nil {
-		t.Fatal(err)
+func newFakeS3(t *testing.T) *httptest.Server {
+	t.Helper()
+	keys := map[string]int64{
+		"readme.txt": 5,
+		"logs/a.txt": 12,
+		"logs/b.txt": 30,
 	}
-	if len(buckets) != 1 || buckets[0].Name != "logs" || buckets[0].Created != "2024-01-02T03:04:05Z" {
-		t.Fatalf("buckets = %+v", buckets)
-	}
+	modified := "Mon, 02 Jan 2024 03:04:05 GMT"
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		trimmed := strings.Trim(r.URL.Path, "/")
+		parts := strings.SplitN(trimmed, "/", 2)
+		if trimmed == "" {
+			w.Header().Set("Content-Type", "application/xml")
+			fmt.Fprint(w, `<?xml version="1.0" encoding="UTF-8"?>
+<ListAllMyBucketsResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">
+  <Owner><ID>test</ID><DisplayName>test</DisplayName></Owner>
+  <Buckets>
+    <Bucket><Name>b1</Name><CreationDate>2024-01-02T03:04:05.000Z</CreationDate></Bucket>
+  </Buckets>
+</ListAllMyBucketsResult>`)
+			return
+		}
+		bucket := parts[0]
+		if bucket != "b1" {
+			http.NotFound(w, r)
+			return
+		}
+		if len(parts) == 1 {
+			switch r.Method {
+			case http.MethodGet:
+				prefix := r.URL.Query().Get("prefix")
+				delimiter := r.URL.Query().Get("delimiter")
+				var contents strings.Builder
+				var prefixes strings.Builder
+				seenPrefix := map[string]bool{}
+				for key, size := range keys {
+					if !strings.HasPrefix(key, prefix) {
+						continue
+					}
+					rest := key[len(prefix):]
+					if delimiter != "" && strings.Contains(rest, delimiter) {
+						common := prefix + rest[:strings.Index(rest, delimiter)+1]
+						if !seenPrefix[common] {
+							seenPrefix[common] = true
+							prefixes.WriteString(fmt.Sprintf("<CommonPrefixes><Prefix>%s</Prefix></CommonPrefixes>", common))
+						}
+						continue
+					}
+					contents.WriteString(fmt.Sprintf(
+						"<Contents><Key>%s</Key><LastModified>2024-01-02T03:04:05.000Z</LastModified><ETag>\"x\"</ETag><Size>%d</Size><StorageClass>STANDARD</StorageClass></Contents>",
+						key, size))
+				}
+				w.Header().Set("Content-Type", "application/xml")
+				fmt.Fprintf(w, `<?xml version="1.0" encoding="UTF-8"?>
+<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">
+  <Name>b1</Name><Prefix>%s</Prefix><Delimiter>%s</Delimiter><IsTruncated>false</IsTruncated>
+  %s%s
+</ListBucketResult>`, prefix, delimiter, prefixes.String(), contents.String())
+				return
+			}
+		}
+		key := parts[1]
+		switch r.Method {
+		case http.MethodHead:
+			size, ok := keys[key]
+			if !ok {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			w.Header().Set("Content-Length", fmt.Sprintf("%d", size))
+			w.Header().Set("Last-Modified", modified)
+			w.WriteHeader(http.StatusOK)
+		case http.MethodGet:
+			if _, ok := keys[key]; !ok {
+				http.NotFound(w, r)
+				return
+			}
+			w.Header().Set("Content-Length", fmt.Sprintf("%d", keys[key]))
+			w.Header().Set("Last-Modified", modified)
+			io.WriteString(w, strings.Repeat("a", int(keys[key])))
+		case http.MethodPut:
+			body, _ := io.ReadAll(r.Body)
+			keys[key] = int64(len(body))
+			w.Header().Set("ETag", "\"uploaded\"")
+			w.WriteHeader(http.StatusOK)
+		default:
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		}
+	})
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+	return server
 }
 
-func TestParseObjects(t *testing.T) {
-	data := []byte(`{"CommonPrefixes":[{"Prefix":"logs/"}],"Contents":[{"Key":"logs/a.txt","Size":12,"LastModified":"2024-01-02T03:04:05Z"}]}`)
-	page, err := parseObjects(data)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(page.Prefixes) != 1 || page.Prefixes[0] != "logs/" {
-		t.Fatalf("prefixes = %+v", page.Prefixes)
-	}
-	if len(page.Contents) != 1 || page.Contents[0].Key != "logs/a.txt" || page.Contents[0].Size != 12 {
-		t.Fatalf("contents = %+v", page.Contents)
-	}
+func newTestS3Source(t *testing.T, endpoint string) *S3 {
+	t.Helper()
+	t.Setenv("AWS_ACCESS_KEY_ID", "test")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "test")
+	t.Setenv("AWS_EC2_METADATA_DISABLED", "true")
+	return &S3{name: "test", endpoint: endpoint, region: "us-east-1"}
 }
 
 func TestS3ListBucketsAndObjects(t *testing.T) {
-	script := filepath.Join(t.TempDir(), "aws")
-	content := `#!/bin/sh
-case "$1 $2" in
-  "s3api list-buckets")
-    echo '{"Buckets":[{"Name":"b1","CreationDate":"2024-01-02T03:04:05Z"}]}'
-    ;;
-  "s3api list-objects-v2")
-    echo '{"CommonPrefixes":[{"Prefix":"logs/"}],"Contents":[{"Key":"logs/a.txt","Size":12,"LastModified":"2024-01-02T03:04:05Z"}]}'
-    ;;
-  *)
-    echo "unexpected: $@" >&2
-    exit 1
-    ;;
-esac
-`
-	if err := os.WriteFile(script, []byte(content), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	source := &S3{name: "test", command: script}
+	server := newFakeS3(t)
+	source := newTestS3Source(t, server.URL)
+
 	buckets, err := source.List(context.Background(), "")
 	if err != nil {
 		t.Fatal(err)
@@ -71,19 +138,67 @@ esac
 	if objects[0].Name != "logs" || !objects[0].IsDir {
 		t.Fatalf("prefix = %+v", objects[0])
 	}
-	if objects[1].Name != "a.txt" || objects[1].Size != 12 {
+	if objects[1].Name != "readme.txt" || objects[1].Size != 5 {
 		t.Fatalf("object = %+v", objects[1])
 	}
 }
 
-func TestS3StatNotFound(t *testing.T) {
-	script := filepath.Join(t.TempDir(), "aws")
-	if err := os.WriteFile(script, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+func TestS3StatObjectAndPrefix(t *testing.T) {
+	server := newFakeS3(t)
+	source := newTestS3Source(t, server.URL)
+
+	file, err := source.Stat(context.Background(), "b1/logs/a.txt")
+	if err != nil {
 		t.Fatal(err)
 	}
-	source := &S3{name: "test", command: script}
+	if file.Name != "a.txt" || file.Size != 12 || file.IsDir {
+		t.Fatalf("file = %+v", file)
+	}
+	dir, err := source.Stat(context.Background(), "b1/logs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !dir.IsDir || dir.Name != "logs" {
+		t.Fatalf("dir = %+v", dir)
+	}
 	if _, err := source.Stat(context.Background(), "b1/missing"); err == nil {
 		t.Fatal("expected missing object error")
+	}
+}
+
+func TestS3OpenAndCreate(t *testing.T) {
+	server := newFakeS3(t)
+	source := newTestS3Source(t, server.URL)
+
+	reader, err := source.Open(context.Background(), "b1/readme.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := io.ReadAll(reader)
+	reader.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(data) != 5 {
+		t.Fatalf("read %d bytes", len(data))
+	}
+
+	writer, err := source.Create(context.Background(), "b1/uploaded.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := writer.Write([]byte("hello world")); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	stat, err := source.Stat(context.Background(), "b1/uploaded.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stat.Size != 11 {
+		t.Fatalf("uploaded size = %d", stat.Size)
 	}
 }
 

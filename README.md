@@ -47,7 +47,7 @@ No daemon, no fzf, no copy-pasting pod names, SSH hosts, or ticket keys.
 | Issue providers | Open/search/create Jira and GitLab tickets, extensible providers |
 | Local containers | Search Docker/Podman containers, logs, shell, inspect, stats |
 | Local files | List local and SSH sources in parallel, copy files, serve directories over HTTP |
-| S3 buckets | List buckets and objects through the aws CLI, copy objects, browse buckets over HTTP |
+| S3 buckets | List buckets and objects via the AWS SDK (no CLI needed), copy objects, browse buckets over HTTP |
 | Demo mode | Full synthetic cockpit without Kubernetes, Jira, GitLab, Docker or SSH |
 | Feature toggles | Disable pods, tickets, containers, files, s3, repos, packages, VMs or shortcuts |
 | Cockpit search | Global palette plus dedicated pod, VM, container, repo, package and ticket pages |
@@ -762,13 +762,16 @@ links and streamed downloads. Disable the feature with
 
 ## S3 buckets
 
-`hop s3` lists every configured S3 source in parallel. Each source uses the
-`aws` CLI and can pin a profile, region, endpoint, or a single bucket.
+`hop s3` lists every configured S3 source in parallel. Each source talks to
+the S3 API directly through the AWS SDK for Go (no `aws` CLI binary needed) and
+can pin a profile, region, endpoint, or a single bucket. Credentials come from
+the standard AWS chain: `~/.aws/credentials`, `~/.aws/config`, environment
+variables, SSO or instance roles.
 
-With no `s3.sources`, hop reads `~/.aws/config` and `~/.aws/credentials`,
+ With no `s3.sources`, hop reads `~/.aws/config` and `~/.aws/credentials`,
 discovers every profile, and queries all of them concurrently. `hop s3 profiles`
 shows what was found. If no profile exists, it falls back to the default
-credentials.
+credentials chain.
 
 ```bash
 hop s3                          # every profile, every bucket
@@ -798,8 +801,8 @@ s3:
 ```
 
 With a bucket pinned, `hop s3` lists that bucket. `hop s3 cp` copies between
-configured S3 sources; use `aws s3 cp` or `scp` for local transfers. Disable the
-feature with `hop features disable s3`.
+configured S3 sources; use `aws s3 cp` (if you have the CLI) or `scp` for local
+transfers. Disable the feature with `hop features disable s3`.
 
 ## Time ranges
 

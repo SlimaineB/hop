@@ -5,9 +5,11 @@ import (
 	"time"
 )
 
-// S3Files configures the buckets listed by 'hop s3'. Each source uses the aws
-// CLI and can target one bucket or every bucket in the account. With no
-// sources, hop discovers the profiles in ~/.aws and queries all of them.
+// S3Files configures the buckets listed by 'hop s3'. Each source talks to the
+// S3 API directly through the AWS SDK (credentials/profiles from ~/.aws, env,
+// SSO or instance roles) and can target one bucket or every bucket in the
+// account. With no sources, hop discovers the profiles in ~/.aws and queries
+// all of them.
 type S3Files struct {
 	Sources []S3SourceConfig `yaml:"sources,omitempty"`
 	Timeout Duration         `yaml:"timeout,omitempty"`
@@ -20,7 +22,6 @@ type S3SourceConfig struct {
 	Region   string `yaml:"region,omitempty"`
 	Profile  string `yaml:"profile,omitempty"`
 	Endpoint string `yaml:"endpoint,omitempty"`
-	Command  string `yaml:"command,omitempty"`
 }
 
 func normalizeS3(s3 *S3Files) {
@@ -40,10 +41,6 @@ func normalizeS3(s3 *S3Files) {
 		source.Region = strings.TrimSpace(source.Region)
 		source.Profile = strings.TrimSpace(source.Profile)
 		source.Endpoint = strings.TrimRight(strings.TrimSpace(source.Endpoint), "/")
-		source.Command = strings.TrimSpace(source.Command)
-		if source.Command == "" {
-			source.Command = "aws"
-		}
 		if source.Name == "" {
 			source.Name = firstNonEmpty(source.Profile, "s3")
 		}

@@ -19,7 +19,7 @@ func TestNormalizeS3(t *testing.T) {
 	if len(cfg.S3.Sources) != 4 {
 		t.Fatalf("sources = %+v", cfg.S3.Sources)
 	}
-	if cfg.S3.Sources[0].Name != "aws" || cfg.S3.Sources[0].Command != "aws" || cfg.S3.Sources[0].Profile != "prod" {
+	if cfg.S3.Sources[0].Name != "aws" || cfg.S3.Sources[0].Profile != "prod" {
 		t.Fatalf("s3 source = %+v", cfg.S3.Sources[0])
 	}
 	if cfg.S3.Sources[1].Name != "prod" {
@@ -28,7 +28,7 @@ func TestNormalizeS3(t *testing.T) {
 	if cfg.S3.Sources[2].Name != "aws-2" || cfg.S3.Sources[2].Bucket != "artifacts" || cfg.S3.Sources[2].Prefix != "logs" || cfg.S3.Sources[2].Endpoint != "https://minio.example.com" {
 		t.Fatalf("duplicate source = %+v", cfg.S3.Sources[2])
 	}
-	if cfg.S3.Sources[3].Name != "s3" || cfg.S3.Sources[3].Command != "aws" {
+	if cfg.S3.Sources[3].Name != "s3" {
 		t.Fatalf("default source = %+v", cfg.S3.Sources[3])
 	}
 }

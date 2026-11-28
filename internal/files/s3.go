@@ -1,38 +1,44 @@
 package files
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"os/exec"
+	"net/http"
+	"os"
 	"path"
 	"strings"
 	"time"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
+	awsconfig "github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
+	smithy "github.com/aws/smithy-go"
+	smithyhttp "github.com/aws/smithy-go/transport/http"
+
 	"github.com/SlimaineB/hop/internal/config"
 )
 
+// S3 is a source backed by the AWS S3 API through the official Go SDK. It reads
+// credentials and profiles from the standard AWS files (~/.aws/config,
+// ~/.aws/credentials), environment variables, SSO or instance roles, so no
+// external "aws" CLI binary is required.
 type S3 struct {
 	name     string
-	command  string
 	bucket   string
 	prefix   string
 	profile  string
 	region   string
 	endpoint string
+
+	client    *s3.Client
+	clientErr error
 }
 
 func NewS3Source(source config.S3SourceConfig) *S3 {
-	command := source.Command
-	if command == "" {
-		command = "aws"
-	}
 	return &S3{
 		name:     source.Name,
-		command:  command,
 		bucket:   source.Bucket,
 		prefix:   source.Prefix,
 		profile:  source.Profile,
@@ -42,7 +48,7 @@ func NewS3Source(source config.S3SourceConfig) *S3 {
 }
 
 // NewS3 builds a service over the configured S3 sources. With no configuration
-// it defaults to the standard aws CLI and lists every bucket.
+// it discovers every AWS profile and queries each one in parallel.
 func NewS3(cfg *config.Config) (*Service, error) {
 	if cfg == nil {
 		cfg = config.Default()
@@ -57,11 +63,11 @@ func NewS3(cfg *config.Config) (*Service, error) {
 	sources := cfg.S3.Sources
 	if len(sources) == 0 {
 		for _, profile := range AWSProfiles() {
-			sources = append(sources, config.S3SourceConfig{Name: profile, Profile: profile, Command: "aws"})
+			sources = append(sources, config.S3SourceConfig{Name: profile, Profile: profile})
 		}
 	}
 	if len(sources) == 0 {
-		sources = append(sources, config.S3SourceConfig{Name: "s3", Command: "aws"})
+		sources = append(sources, config.S3SourceConfig{Name: "s3"})
 	}
 	for _, source := range sources {
 		backend := NewS3Source(source)
@@ -76,36 +82,48 @@ func (s *S3) Type() string { return "s3" }
 
 func (s *S3) Join(base, name string) string { return joinPath(base, name) }
 
-func (s *S3) args(sub string, args ...string) []string {
-	out := []string{sub}
-	out = append(out, args...)
-	if s.profile != "" {
-		out = append(out, "--profile", s.profile)
+func (s *S3) getClient() (*s3.Client, error) {
+	if s.client != nil {
+		return s.client, nil
 	}
-	if s.region != "" {
-		out = append(out, "--region", s.region)
+	if s.clientErr != nil {
+		return nil, s.clientErr
 	}
-	if s.endpoint != "" {
-		out = append(out, "--endpoint-url", s.endpoint)
+	client, err := s.buildClient()
+	if err != nil {
+		s.clientErr = fmt.Errorf("%s: %w", s.name, err)
+		return nil, s.clientErr
 	}
-	return out
+	s.client = client
+	return s.client, nil
 }
 
-func (s *S3) run(ctx context.Context, sub string, args ...string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, s.command, s.args(sub, args...)...)
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	output, err := cmd.Output()
-	if err != nil {
-		if errors.Is(err, exec.ErrNotFound) {
-			return nil, fmt.Errorf("%s: command %q not found in $PATH (install the AWS CLI or set s3.sources[].command)", s.name, s.command)
-		}
-		if message := strings.TrimSpace(stderr.String()); message != "" {
-			return nil, fmt.Errorf("%s: %s", s.name, message)
-		}
-		return nil, fmt.Errorf("%s: %w", s.name, err)
+func (s *S3) buildClient() (*s3.Client, error) {
+	opts := []func(*awsconfig.LoadOptions) error{}
+	if s.profile != "" {
+		opts = append(opts, awsconfig.WithSharedConfigProfile(s.profile))
 	}
-	return output, nil
+	if s.region != "" {
+		opts = append(opts, awsconfig.WithRegion(s.region))
+	}
+	cfg, err := awsconfig.LoadDefaultConfig(context.Background(), opts...)
+	if err != nil {
+		return nil, err
+	}
+	if cfg.Region == "" {
+		cfg.Region = "us-east-1"
+	}
+	cfg.RequestChecksumCalculation = aws.RequestChecksumCalculationWhenRequired
+	cfg.ResponseChecksumValidation = aws.ResponseChecksumValidationWhenSupported
+	var s3Opts []func(*s3.Options)
+	if s.endpoint != "" {
+		cfg.BaseEndpoint = aws.String(s.endpoint)
+		s3Opts = append(s3Opts, func(o *s3.Options) {
+			o.BaseEndpoint = aws.String(s.endpoint)
+			o.UsePathStyle = true
+		})
+	}
+	return s3.NewFromConfig(cfg, s3Opts...), nil
 }
 
 func (s *S3) displayPath(bucket, key string) string {
@@ -144,28 +162,30 @@ func (s *S3) List(ctx context.Context, rel string) ([]Entry, error) {
 }
 
 func (s *S3) listBuckets(ctx context.Context) ([]Entry, error) {
-	output, err := s.run(ctx, "s3api", "list-buckets", "--output", "json")
+	client, err := s.getClient()
 	if err != nil {
 		return nil, err
 	}
-	buckets, err := parseBuckets(output)
+	out, err := client.ListBuckets(ctx, &s3.ListBucketsInput{})
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%s: %w", s.name, err)
 	}
-	entries := make([]Entry, 0, len(buckets))
-	for _, bucket := range buckets {
+	entries := make([]Entry, 0, len(out.Buckets))
+	for _, bucket := range out.Buckets {
+		name := aws.ToString(bucket.Name)
+		if name == "" {
+			continue
+		}
 		entry := Entry{
 			Source: s.name,
 			Type:   s.Type(),
-			Path:   bucket.Name,
-			Name:   bucket.Name,
+			Path:   name,
+			Name:   name,
 			IsDir:  true,
-			Bucket: bucket.Name,
+			Bucket: name,
 		}
-		if bucket.Created != "" {
-			if created, err := time.Parse(time.RFC3339, bucket.Created); err == nil {
-				entry.ModTime = created
-			}
+		if bucket.CreationDate != nil {
+			entry.ModTime = *bucket.CreationDate
 		}
 		entries = append(entries, entry)
 	}
@@ -173,58 +193,63 @@ func (s *S3) listBuckets(ctx context.Context) ([]Entry, error) {
 }
 
 func (s *S3) listObjects(ctx context.Context, bucket, prefix string) ([]Entry, error) {
+	client, err := s.getClient()
+	if err != nil {
+		return nil, err
+	}
 	prefix = strings.TrimLeft(prefix, "/")
 	if prefix != "" && !strings.HasSuffix(prefix, "/") {
 		prefix += "/"
 	}
-	args := []string{"list-objects-v2", "--bucket", bucket, "--delimiter", "/", "--output", "json"}
+	input := &s3.ListObjectsV2Input{
+		Bucket:    aws.String(bucket),
+		Delimiter: aws.String("/"),
+	}
 	if prefix != "" {
-		args = append(args, "--prefix", prefix)
+		input.Prefix = aws.String(prefix)
 	}
-	output, err := s.run(ctx, "s3api", args...)
-	if err != nil {
-		return nil, err
-	}
-	objects, err := parseObjects(output)
-	if err != nil {
-		return nil, err
-	}
-	entries := make([]Entry, 0, len(objects.Prefixes)+len(objects.Contents))
+	entries := make([]Entry, 0)
 	seen := map[string]bool{}
-	for _, item := range objects.Prefixes {
-		key := strings.TrimSuffix(item, "/")
-		if key == "" || seen[key] {
-			continue
+	paginator := s3.NewListObjectsV2Paginator(client, input)
+	for paginator.HasMorePages() {
+		page, err := paginator.NextPage(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", s.name, err)
 		}
-		seen[key] = true
-		entries = append(entries, Entry{
-			Source: s.name,
-			Type:   s.Type(),
-			Path:   s.displayPath(bucket, key),
-			Name:   path.Base(key),
-			IsDir:  true,
-			Bucket: bucket,
-		})
-	}
-	for _, item := range objects.Contents {
-		if item.Key == "" || strings.HasSuffix(item.Key, "/") || seen[item.Key] {
-			continue
-		}
-		seen[item.Key] = true
-		entry := Entry{
-			Source: s.name,
-			Type:   s.Type(),
-			Path:   s.displayPath(bucket, item.Key),
-			Name:   path.Base(item.Key),
-			Size:   item.Size,
-			Bucket: bucket,
-		}
-		if item.LastModified != "" {
-			if modified, err := time.Parse(time.RFC3339, item.LastModified); err == nil {
-				entry.ModTime = modified
+		for _, prefixEntry := range page.CommonPrefixes {
+			key := strings.TrimSuffix(aws.ToString(prefixEntry.Prefix), "/")
+			if key == "" || seen[key] {
+				continue
 			}
+			seen[key] = true
+			entries = append(entries, Entry{
+				Source: s.name,
+				Type:   s.Type(),
+				Path:   s.displayPath(bucket, key),
+				Name:   path.Base(key),
+				IsDir:  true,
+				Bucket: bucket,
+			})
 		}
-		entries = append(entries, entry)
+		for _, object := range page.Contents {
+			key := aws.ToString(object.Key)
+			if key == "" || strings.HasSuffix(key, "/") || seen[key] {
+				continue
+			}
+			seen[key] = true
+			entry := Entry{
+				Source: s.name,
+				Type:   s.Type(),
+				Path:   s.displayPath(bucket, key),
+				Name:   path.Base(key),
+				Size:   aws.ToInt64(object.Size),
+				Bucket: bucket,
+			}
+			if object.LastModified != nil {
+				entry.ModTime = *object.LastModified
+			}
+			entries = append(entries, entry)
+		}
 	}
 	return entries, nil
 }
@@ -237,28 +262,27 @@ func (s *S3) Stat(ctx context.Context, rel string) (Entry, error) {
 	if key == "" {
 		return Entry{Source: s.name, Type: s.Type(), Path: bucket, Name: bucket, IsDir: true, Bucket: bucket}, nil
 	}
-	output, headErr := s.run(ctx, "s3api", "head-object", "--bucket", bucket, "--key", key, "--output", "json")
+	client, err := s.getClient()
+	if err != nil {
+		return Entry{}, err
+	}
+	head, headErr := client.HeadObject(ctx, &s3.HeadObjectInput{
+		Bucket: aws.String(bucket),
+		Key:    aws.String(key),
+	})
 	if headErr == nil {
-		var head struct {
-			ContentLength int64  `json:"ContentLength"`
-			LastModified  string `json:"LastModified"`
+		entry := Entry{
+			Source: s.name,
+			Type:   s.Type(),
+			Path:   s.displayPath(bucket, key),
+			Name:   path.Base(key),
+			Size:   aws.ToInt64(head.ContentLength),
+			Bucket: bucket,
 		}
-		if json.Unmarshal(output, &head) == nil {
-			entry := Entry{
-				Source: s.name,
-				Type:   s.Type(),
-				Path:   s.displayPath(bucket, key),
-				Name:   path.Base(key),
-				Size:   head.ContentLength,
-				Bucket: bucket,
-			}
-			if head.LastModified != "" {
-				if modified, err := time.Parse(time.RFC3339, head.LastModified); err == nil {
-					entry.ModTime = modified
-				}
-			}
-			return entry, nil
+		if head.LastModified != nil {
+			entry.ModTime = *head.LastModified
 		}
+		return entry, nil
 	}
 	entries, listErr := s.listObjects(ctx, bucket, key)
 	if listErr == nil && len(entries) > 0 {
@@ -271,13 +295,10 @@ func (s *S3) Stat(ctx context.Context, rel string) (Entry, error) {
 			Bucket: bucket,
 		}, nil
 	}
-	if headErr != nil {
-		return Entry{}, headErr
+	if isNotFound(headErr) {
+		return Entry{}, fmt.Errorf("%s: object not found: %s", s.name, rel)
 	}
-	if listErr != nil {
-		return Entry{}, listErr
-	}
-	return Entry{}, fmt.Errorf("s3: object not found: %s", rel)
+	return Entry{}, fmt.Errorf("%s: %w", s.name, headErr)
 }
 
 func (s *S3) Open(ctx context.Context, rel string) (io.ReadCloser, error) {
@@ -285,17 +306,18 @@ func (s *S3) Open(ctx context.Context, rel string) (io.ReadCloser, error) {
 	if !ok || key == "" {
 		return nil, fmt.Errorf("s3: file path is required")
 	}
-	cmd := exec.CommandContext(ctx, s.command, s.args("s3", "cp", "s3://"+bucket+"/"+key, "-", "--only-show-errors")...)
-	stderr := &bytes.Buffer{}
-	cmd.Stderr = stderr
-	stdout, err := cmd.StdoutPipe()
+	client, err := s.getClient()
 	if err != nil {
 		return nil, err
 	}
-	if err := cmd.Start(); err != nil {
-		return nil, err
+	out, err := client.GetObject(ctx, &s3.GetObjectInput{
+		Bucket: aws.String(bucket),
+		Key:    aws.String(key),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", s.name, err)
 	}
-	return &commandReader{ReadCloser: stdout, cmd: cmd, stderr: stderr}, nil
+	return out.Body, nil
 }
 
 func (s *S3) Create(ctx context.Context, rel string) (io.WriteCloser, error) {
@@ -303,75 +325,71 @@ func (s *S3) Create(ctx context.Context, rel string) (io.WriteCloser, error) {
 	if !ok || key == "" {
 		return nil, fmt.Errorf("s3: file path is required")
 	}
-	cmd := exec.CommandContext(ctx, s.command, s.args("s3", "cp", "-", "s3://"+bucket+"/"+key, "--only-show-errors")...)
-	stderr := &bytes.Buffer{}
-	cmd.Stderr = stderr
-	stdin, err := cmd.StdinPipe()
+	client, err := s.getClient()
 	if err != nil {
 		return nil, err
 	}
-	if err := cmd.Start(); err != nil {
-		return nil, err
+	tmp, err := os.CreateTemp("", "hop-s3-upload-*")
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", s.name, err)
 	}
-	return &commandWriter{WriteCloser: stdin, cmd: cmd, stderr: stderr}, nil
+	return &s3UploadWriter{
+		file:   tmp,
+		client: client,
+		bucket: bucket,
+		key:    key,
+		ctx:    ctx,
+	}, nil
 }
 
-type bucketInfo struct {
-	Name    string
-	Created string
+type s3UploadWriter struct {
+	file   *os.File
+	client *s3.Client
+	bucket string
+	key    string
+	ctx    context.Context
+	closed bool
 }
 
-type objectInfo struct {
-	Key          string
-	Size         int64
-	LastModified string
+func (w *s3UploadWriter) Write(p []byte) (int, error) { return w.file.Write(p) }
+
+func (w *s3UploadWriter) Close() error {
+	if w.closed {
+		return nil
+	}
+	w.closed = true
+	name := w.file.Name()
+	defer os.Remove(name)
+	if err := w.file.Close(); err != nil {
+		return err
+	}
+	f, err := os.Open(name)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	_, err = w.client.PutObject(w.ctx, &s3.PutObjectInput{
+		Bucket: aws.String(w.bucket),
+		Key:    aws.String(w.key),
+		Body:   f,
+	})
+	if err != nil {
+		return fmt.Errorf("s3: %w", err)
+	}
+	return nil
 }
 
-type objectPage struct {
-	Prefixes []string
-	Contents []objectInfo
-}
-
-func parseBuckets(data []byte) ([]bucketInfo, error) {
-	var payload struct {
-		Buckets []struct {
-			Name         string `json:"Name"`
-			CreationDate string `json:"CreationDate"`
-		} `json:"Buckets"`
+func isNotFound(err error) bool {
+	var apiErr smithy.APIError
+	if errors.As(err, &apiErr) {
+		switch apiErr.ErrorCode() {
+		case "NotFound", "NoSuchKey", "NoSuchBucket", "404":
+			return true
+		}
 	}
-	if err := json.Unmarshal(data, &payload); err != nil {
-		return nil, fmt.Errorf("parse s3 buckets: %w", err)
+	var respErr *smithyhttp.ResponseError
+	if errors.As(err, &respErr) && respErr.HTTPStatusCode() == http.StatusNotFound {
+		return true
 	}
-	buckets := make([]bucketInfo, 0, len(payload.Buckets))
-	for _, bucket := range payload.Buckets {
-		buckets = append(buckets, bucketInfo{Name: bucket.Name, Created: bucket.CreationDate})
-	}
-	return buckets, nil
-}
-
-func parseObjects(data []byte) (objectPage, error) {
-	var payload struct {
-		CommonPrefixes []struct {
-			Prefix string `json:"Prefix"`
-		} `json:"CommonPrefixes"`
-		Contents []struct {
-			Key          string `json:"Key"`
-			Size         int64  `json:"Size"`
-			LastModified string `json:"LastModified"`
-		} `json:"Contents"`
-	}
-	if err := json.Unmarshal(data, &payload); err != nil {
-		return objectPage{}, fmt.Errorf("parse s3 objects: %w", err)
-	}
-	page := objectPage{
-		Prefixes: make([]string, 0, len(payload.CommonPrefixes)),
-		Contents: make([]objectInfo, 0, len(payload.Contents)),
-	}
-	for _, prefix := range payload.CommonPrefixes {
-		page.Prefixes = append(page.Prefixes, prefix.Prefix)
-	}
-	for _, item := range payload.Contents {
-		page.Contents = append(page.Contents, objectInfo{Key: item.Key, Size: item.Size, LastModified: item.LastModified})
-	}
-	return page, nil
+	return false
 }
