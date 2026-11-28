@@ -173,9 +173,9 @@ func (s *Service) ListAll(ctx context.Context) ([]Entry, []error) {
 
 	entries := make([]Entry, 0)
 	var errs []error
-	for index, result := range results {
+	for _, result := range results {
 		if result.err != nil {
-			errs = append(errs, fmt.Errorf("%s: %w", s.sources[index].Name(), result.err))
+			errs = append(errs, result.err)
 			continue
 		}
 		entries = append(entries, result.entries...)

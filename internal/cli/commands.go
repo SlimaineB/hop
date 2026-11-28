@@ -3,8 +3,10 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"text/tabwriter"
 
@@ -87,6 +89,7 @@ func (a *App) newConfigCommand() *cobra.Command {
 	}
 	cmd.AddCommand(
 		a.newConfigContextCommand(),
+		a.newConfigAppCommand(),
 		a.newConfigShortcutCommand(),
 		a.newConfigSourcesCommand(),
 		a.newConfigToggleCommand(true),
@@ -343,6 +346,140 @@ func (a *App) newConfigServerCommand() *cobra.Command {
 				return err
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "server removed: %s (%s)\n", args[0], path)
+			return nil
+		},
+	}
+
+	cmd.AddCommand(add, list, remove)
+	return cmd
+}
+
+func (a *App) newConfigAppCommand() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "app",
+		Short: "Manage the application inventory",
+	}
+	var (
+		title       string
+		description string
+		env         string
+		host        string
+		port        int
+		health      string
+		metrics     string
+		logPath     string
+		versionURL  string
+		versionCmd  string
+		tags        []string
+		asJSON      bool
+	)
+	add := &cobra.Command{
+		Use:   "add NAME [url]",
+		Short: "Add or update an application",
+		Args:  cobra.MinimumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			name := strings.TrimSpace(args[0])
+			if name == "" {
+				return fmt.Errorf("app name is required")
+			}
+			if len(args) > 1 {
+				rawURL := strings.TrimSpace(args[1])
+				if health == "" {
+					health = rawURL
+				}
+				if parsed, err := url.Parse(rawURL); err == nil {
+					if host == "" {
+						host = parsed.Hostname()
+					}
+					if port == 0 {
+						if p, err := strconv.Atoi(parsed.Port()); err == nil {
+							port = p
+						}
+					}
+				}
+			}
+			entry := config.AppConfig{
+				Name:           name,
+				Title:          strings.TrimSpace(title),
+				Description:    strings.TrimSpace(description),
+				Env:            strings.TrimSpace(env),
+				Host:           strings.TrimSpace(host),
+				Port:           port,
+				HealthURL:      strings.TrimSpace(health),
+				MetricsURL:     strings.TrimSpace(metrics),
+				LogPath:        strings.TrimSpace(logPath),
+				VersionURL:     strings.TrimSpace(versionURL),
+				VersionCommand: strings.TrimSpace(versionCmd),
+				Tags:           tags,
+			}
+			path, err := config.UpsertApp(a.resolvedConfigPath(), entry)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "app saved: %s (%s)\n", name, path)
+			return nil
+		},
+	}
+	add.Flags().StringVar(&title, "title", "", "display title")
+	add.Flags().StringVar(&description, "description", "", "short description")
+	add.Flags().StringVar(&env, "env", "", "environment")
+	add.Flags().StringVar(&host, "host", "", "hostname or IP")
+	add.Flags().IntVar(&port, "port", 0, "port")
+	add.Flags().StringVar(&health, "health-url", "", "health endpoint URL")
+	add.Flags().StringVar(&metrics, "metrics-url", "", "Prometheus metrics URL")
+	add.Flags().StringVar(&logPath, "log-path", "", "log file path")
+	add.Flags().StringVar(&versionURL, "version-url", "", "version endpoint URL")
+	add.Flags().StringVar(&versionCmd, "version-command", "", "version command")
+	add.Flags().StringSliceVar(&tags, "tags", nil, "tags (comma separated or repeated)")
+
+	list := &cobra.Command{
+		Use:   "list",
+		Short: "List configured applications",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cfg, _, err := config.Load(a.configPath)
+			if err != nil {
+				return err
+			}
+			if asJSON {
+				return json.NewEncoder(cmd.OutOrStdout()).Encode(map[string]any{"apps": cfg.Apps})
+			}
+			writer := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
+			fmt.Fprintln(writer, "NAME\tTITLE\tENV\tHOST\tPORT\tHEALTH\tTAGS")
+			for _, app := range cfg.Apps {
+				hostName := app.Host
+				if hostName == "" {
+					hostName = "-"
+				}
+				envName := app.Env
+				if envName == "" {
+					envName = "-"
+				}
+				healthURL := app.HealthURL
+				if healthURL == "" {
+					healthURL = "-"
+				}
+				tagText := "-"
+				if len(app.Tags) > 0 {
+					tagText = strings.Join(app.Tags, ",")
+				}
+				fmt.Fprintf(writer, "%s\t%s\t%s\t%s\t%d\t%s\t%s\n",
+					app.Name, app.Title, envName, hostName, app.Port, healthURL, tagText)
+			}
+			return writer.Flush()
+		},
+	}
+	list.Flags().BoolVar(&asJSON, "json", false, "JSON output")
+
+	remove := &cobra.Command{
+		Use:   "remove NAME",
+		Short: "Remove an application from the hop config",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			path, err := config.RemoveApp(a.resolvedConfigPath(), args[0])
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "app removed: %s (%s)\n", args[0], path)
 			return nil
 		},
 	}

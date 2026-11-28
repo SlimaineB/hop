@@ -562,6 +562,95 @@ func UpsertServer(configPath string, server ServerConfig) (string, error) {
 	return configPath, nil
 }
 
+func UpsertApp(configPath string, app AppConfig) (string, error) {
+	app.Name = strings.TrimSpace(app.Name)
+	if app.Name == "" {
+		return "", fmt.Errorf("app name is required")
+	}
+	if configPath == "" {
+		configPath = DefaultPath()
+	}
+	configPath = ExpandPath(configPath)
+	doc, isNew, err := loadConfigNode(configPath)
+	if err != nil {
+		return configPath, err
+	}
+	root, err := configMapping(doc)
+	if err != nil {
+		return configPath, err
+	}
+	appsNode := mappingValue(root, "apps")
+	if appsNode == nil {
+		appsNode = &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
+		root.Content = append(root.Content,
+			&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "apps"},
+			appsNode,
+		)
+	}
+	if appsNode.Kind != yaml.SequenceNode {
+		return configPath, fmt.Errorf("config apps must be a list")
+	}
+
+	var entry yaml.Node
+	if err := entry.Encode(app); err != nil {
+		return configPath, fmt.Errorf("encode app: %w", err)
+	}
+	replaced := false
+	for i, item := range appsNode.Content {
+		if item.Kind != yaml.MappingNode {
+			continue
+		}
+		if name := mappingValue(item, "name"); name != nil && name.Value == app.Name {
+			appsNode.Content[i] = &entry
+			replaced = true
+			break
+		}
+	}
+	if !replaced {
+		appsNode.Content = append(appsNode.Content, &entry)
+	}
+	if err := writeConfigNode(configPath, doc, isNew); err != nil {
+		return configPath, err
+	}
+	return configPath, nil
+}
+
+func RemoveApp(configPath, name string) (string, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return "", fmt.Errorf("app name is required")
+	}
+	if configPath == "" {
+		configPath = DefaultPath()
+	}
+	configPath = ExpandPath(configPath)
+	doc, _, err := loadConfigNode(configPath)
+	if err != nil {
+		return configPath, err
+	}
+	root, err := configMapping(doc)
+	if err != nil {
+		return configPath, err
+	}
+	appsNode := mappingValue(root, "apps")
+	if appsNode == nil || appsNode.Kind != yaml.SequenceNode {
+		return configPath, fmt.Errorf("app not found: %s", name)
+	}
+	for i, item := range appsNode.Content {
+		if item.Kind != yaml.MappingNode {
+			continue
+		}
+		if value := mappingValue(item, "name"); value != nil && value.Value == name {
+			appsNode.Content = append(appsNode.Content[:i], appsNode.Content[i+1:]...)
+			if err := writeConfigNode(configPath, doc, false); err != nil {
+				return configPath, err
+			}
+			return configPath, nil
+		}
+	}
+	return configPath, fmt.Errorf("app not found: %s", name)
+}
+
 func RemoveServer(configPath, name string) (string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os/exec"
@@ -96,6 +97,9 @@ func (s *S3) run(ctx context.Context, sub string, args ...string) ([]byte, error
 	cmd.Stderr = &stderr
 	output, err := cmd.Output()
 	if err != nil {
+		if errors.Is(err, exec.ErrNotFound) {
+			return nil, fmt.Errorf("%s: command %q not found in $PATH (install the AWS CLI or set s3.sources[].command)", s.name, s.command)
+		}
 		if message := strings.TrimSpace(stderr.String()); message != "" {
 			return nil, fmt.Errorf("%s: %s", s.name, message)
 		}
