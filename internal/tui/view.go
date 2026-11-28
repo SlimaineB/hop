@@ -199,7 +199,7 @@ func (m Model) rowView(hit app.HitView, index, width int) string {
 	selected := index == m.cursor
 	marker := "  "
 	if selected {
-		marker = stylePrompt.Render("▌ ")
+		marker = styleCursor.Render("▸ ")
 	}
 	glyph, glyphStyle := statusGlyph(pod)
 	env := pod.Env

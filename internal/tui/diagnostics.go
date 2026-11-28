@@ -332,11 +332,11 @@ func (m DiagnosticsModel) listView(width, height int) string {
 		line := fmt.Sprintf("%s  %-22s %-8s %d/%d probes %d findings %s",
 			diagSeverityChip(report.Verdict), clip(report.Target, 22), dashTUI(report.Env),
 			okProbes, len(report.Probes), len(report.Findings), diagDuration(report.Duration))
-		line = clip(line, width-4)
+		line = clip(line, width-6)
 		if i == m.cursor {
-			content = append(content, styleSelected.Render(" "+line))
+			content = append(content, styleCursor.Render("▸ ")+styleSelected.Render(line))
 		} else {
-			content = append(content, " "+line)
+			content = append(content, "  "+line)
 		}
 	}
 	for len(content) < rows {

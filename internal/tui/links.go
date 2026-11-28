@@ -587,7 +587,7 @@ func (m LinkModel) listView(width, height int) string {
 		shortcut := m.hits[i].Shortcut
 		marker := "  "
 		if i == m.cursor {
-			marker = "› "
+			marker = styleCursor.Render("▸ ")
 		}
 		meta := strings.Join(shortcut.Keywords, ",")
 		if meta == "" {

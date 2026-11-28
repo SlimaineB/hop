@@ -549,9 +549,9 @@ func (m UnifiedModel) listView(width, height int) string {
 			line += " " + styleDim.Render(clip(entry.item.Badge, max(6, width-len(line)-2)))
 		}
 		if entryIndex == m.cursor {
-			lines = append(lines, styleSelected.Render(" "+clip(line, width-4)))
+			lines = append(lines, styleCursor.Render("▸ ")+styleSelected.Render(clip(line, width-6)))
 		} else {
-			lines = append(lines, " "+line)
+			lines = append(lines, "  "+line)
 		}
 		entryIndex++
 	}
