@@ -795,8 +795,8 @@ func (m ServerModel) previewView(width, height int) string {
 		} else if info.OK {
 			machine := fmt.Sprintf("%s · %s · load %s", dashTUI(info.OS), dashTUI(info.Uptime), dashTUI(info.Load))
 			lines = append(lines, styleMuted.Render("machine  ")+clip(machine, width-10))
-			lines = append(lines, styleMuted.Render("memory   ")+fmt.Sprintf("%s / %s", servers.FormatBytes(info.MemoryUsed), servers.FormatBytes(info.MemoryTotal)))
-			lines = append(lines, styleMuted.Render("disk     ")+fmt.Sprintf("%s / %s (%s%%)", servers.FormatBytes(info.DiskUsed), servers.FormatBytes(info.DiskTotal), dashTUI(info.DiskPercent)))
+			lines = append(lines, resourceLine("ram", servers.FormatBytes(uint64(info.MemoryUsed)), int64(info.MemoryUsed), int64(info.MemoryTotal), "", func(v int64) string { return servers.FormatBytes(uint64(v)) }, width-6))
+			lines = append(lines, resourceLine("disk", servers.FormatBytes(uint64(info.DiskUsed)), int64(info.DiskUsed), int64(info.DiskTotal), "", func(v int64) string { return servers.FormatBytes(uint64(v)) }, width-6))
 			if len(info.FailedUnits) > 0 {
 				lines = append(lines, styleWarn.Render("failed   ")+clip(strings.Join(info.FailedUnits, ", "), width-10))
 			}
