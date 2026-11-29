@@ -729,6 +729,7 @@
     }
     state.frameHref = pathname + search + hash;
     setOpenExternal(withoutEmbed(href));
+    saveViewState();
   }
 
   function showView(view, href, label) {
@@ -744,6 +745,7 @@
         if (state.interacted) applyTransform();
         else fitWorld();
       });
+      saveViewState();
       return;
     }
 
@@ -765,6 +767,27 @@
         frameLoading.hidden = true;
       }
     }
+    saveViewState();
+  }
+
+  const VIEW_KEY = "hop-cockpit-view";
+
+  function saveViewState() {
+    try {
+      sessionStorage.setItem(VIEW_KEY, JSON.stringify({
+        view: state.view,
+        href: state.frameHref,
+        label: state.viewLabel
+      }));
+    } catch (_) {}
+  }
+
+  function restoreViewState() {
+    let saved = null;
+    try { saved = JSON.parse(sessionStorage.getItem(VIEW_KEY) || "null"); } catch (_) {}
+    if (!saved || !saved.view || saved.view === "orbit") return;
+    if (!saved.href) return;
+    showView(saved.view, saved.href, saved.label);
   }
 
   function refreshCurrent() {
@@ -997,6 +1020,7 @@
     bindKeys();
     setLive(true);
     loadOverview(false);
+    restoreViewState();
     fitWorld();
     ageTimer = setInterval(renderPulse, 5000);
     window.addEventListener("resize", function () {
