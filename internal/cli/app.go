@@ -24,6 +24,7 @@ import (
 type appSummary struct {
 	Name        string                   `json:"name"`
 	Title       string                   `json:"title,omitempty"`
+	Icon        string                   `json:"icon,omitempty"`
 	Description string                   `json:"description,omitempty"`
 	Env         string                   `json:"env,omitempty"`
 	Host        string                   `json:"host,omitempty"`
@@ -120,6 +121,7 @@ probe results for every app. Use --table to print the table instead.`,
 				summaries[index] = appSummary{
 					Name:        app.Name,
 					Title:       app.Title,
+					Icon:        app.Icon,
 					Description: app.Description,
 					Env:         app.Env,
 					Host:        app.Host,
@@ -188,7 +190,11 @@ func writeAppSummaries(cmd *cobra.Command, summaries []appSummary, asJSON bool, 
 		if index > 0 {
 			fmt.Fprintln(out)
 		}
-		fmt.Fprintf(out, "%s  %s  %s\n", summary.Name, appEnvLabel(summary.Env), summary.Status)
+		name := summary.Name
+		if summary.Icon != "" {
+			name = summary.Icon + " " + name
+		}
+		fmt.Fprintf(out, "%s  %s  %s\n", name, appEnvLabel(summary.Env), summary.Status)
 		if summary.Title != "" && summary.Title != summary.Name {
 			fmt.Fprintf(out, "  %s\n", summary.Title)
 		}

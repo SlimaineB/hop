@@ -2040,6 +2040,49 @@ summary > span:first-child {
   gap: 8px;
 }
 
+.view-toggle {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.view-btn {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  padding: 6px 10px;
+  cursor: pointer;
+}
+
+.view-btn + .view-btn {
+  border-left: 1px solid var(--border);
+}
+
+.view-btn:hover {
+  color: var(--text);
+}
+
+.view-btn.active {
+  background: var(--panel-2);
+  color: var(--text);
+}
+
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.pager-info {
+  color: var(--muted);
+  font-size: 12px;
+}
+
 .live-btn {
   display: inline-flex;
   align-items: center;
@@ -4532,6 +4575,17 @@ body.palette-open {
 .diag-app-head h2 {
   margin: 2px 0 0;
   font-size: 17px;
+}
+
+.diag-app-icon {
+  display: inline-block;
+  width: 1.15em;
+  height: 1.15em;
+  margin-right: 0.35em;
+  vertical-align: -0.18em;
+  object-fit: contain;
+  font-size: 0.95em;
+  line-height: 1;
 }
 
 .diag-app-head p {

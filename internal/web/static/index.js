@@ -18,6 +18,12 @@
   const statsEl = document.getElementById("stats");
   const source = (tagInput.getAttribute("data-sources") || "").trim();
   const emptyHint = (resultsBody && resultsBody.getAttribute("data-empty-hint")) || "";
+  const PAGE_SIZE = 25;
+  const VIEW_KEY = "hop-results-view";
+
+  function loadView() {
+    try { return localStorage.getItem(VIEW_KEY) === "cards" ? "cards" : "list"; } catch (_) { return "list"; }
+  }
 
   const FILTER_PREFIXES = new Set([
     "pod", "name", "ns", "namespace", "ctx", "context", "cluster", "env", "environment",
@@ -42,10 +48,13 @@
   const state = {
     tags: [],
     lastResult: null,
+    lastQuery: "",
     controller: null,
     searching: false,
     live: false,
-    liveTimer: null
+    liveTimer: null,
+    view: loadView(),
+    pages: {}
   };
 
   function isFilter(tag) {
@@ -246,10 +255,13 @@
       showSkeleton();
     }
 
+    if (!opts.quiet) state.pages = {};
+    state.lastQuery = query;
+
     const params = new URLSearchParams();
     if (query) params.set("q", query);
     if (source) params.set("sources", source);
-    params.set("limit", "100");
+    params.set("limit", source ? "200" : "100");
     if (opts.live) {
       params.set("live", "1");
     } else {
@@ -450,7 +462,7 @@
       const body = renderSection(section, query);
       if (!body) return;
       const count = section.total != null ? section.total : section.items.length;
-      html += '<section class="result-section" data-kind="' + h(section.kind) + '">' +
+      html += '<section class="result-section" data-kind="' + h(section.kind) + '" data-section-key="' + h(section.id || section.kind) + '">' +
         '<div class="section-head">' +
         '<div class="section-title"><span class="section-kicker">' + h(section.kind) + "</span>" +
         "<h2>" + h(section.title) + "</h2></div>" +
@@ -477,22 +489,126 @@
   }
 
   function renderSection(section, query) {
+    const key = section.id || section.kind;
+    const items = section.items || [];
+    const pages = Math.max(1, Math.ceil(items.length / PAGE_SIZE));
+    let page = state.pages[key] || 1;
+    if (page > pages) page = pages;
+    if (page < 1) page = 1;
+    state.pages[key] = page;
+    const start = (page - 1) * PAGE_SIZE;
+    const slice = items.slice(start, start + PAGE_SIZE);
+    let body = "";
     switch (section.kind) {
       case "pods":
-        return podTable(section.items, query);
+        body = podTable(slice, query);
+        break;
       case "servers":
-        return serverTable(section.items, query);
+        body = serverTable(slice, query);
+        break;
       case "repos":
-        return repoGrid(section.items);
+        body = state.view === "cards" ? repoGrid(slice) : repoList(slice);
+        break;
       case "packages":
-        return packageGrid(section.items);
+        body = state.view === "cards" ? packageGrid(slice) : packageList(slice);
+        break;
       case "tickets":
-        return ticketGrid(section.items);
+        body = state.view === "cards" ? ticketGrid(slice) : ticketList(slice);
+        break;
       case "shortcuts":
-        return shortcutGrid(section.items);
+        body = shortcutGrid(slice);
+        break;
       default:
-        return genericGrid(section.items);
+        body = genericGrid(slice);
     }
+    return body + pager(section, key, page, pages, items.length);
+  }
+
+  function pager(section, key, page, pages, total) {
+    if (pages <= 1) return "";
+    const label = section.title || section.kind;
+    return '<div class="pager" data-key="' + h(key) + '">' +
+      '<button type="button" class="ghost" data-page="prev"' + (page <= 1 ? " disabled" : "") + '>Previous</button>' +
+      '<span class="pager-info">Page ' + page + " of " + pages + " · " +
+      helpers.fmtNum(total) + " " + h(String(label).toLowerCase()) + "</span>" +
+      '<button type="button" class="ghost" data-page="next"' + (page >= pages ? " disabled" : "") + '>Next</button>' +
+      "</div>";
+  }
+
+  function repoList(items) {
+    if (!items.length) return "";
+    let html = '<div class="table-wrap"><table class="table"><thead><tr>' +
+      "<th>Repository</th><th>Branch</th><th class=\"hide-sm\">Changes</th>" +
+      "<th class=\"hide-sm\">Commit</th><th class=\"hide-sm\">Updated</th><th></th>" +
+      "</tr></thead><tbody>";
+    items.forEach(function (item) {
+      const repo = (item.payload && item.payload.repo) || {};
+      const links = repo.links || {};
+      const web = helpers.safeHref(links.repo || repo.web_url);
+      const name = web
+        ? '<a class="action-link" href="' + h(web) + '" target="_blank" rel="noopener">' + h(repo.name) + "</a>"
+        : h(repo.name);
+      const changes = [];
+      if (repo.dirty) changes.push('<span class="badge warn">' + helpers.fmtNum(repo.changed) + " changed</span>");
+      if (repo.ahead) changes.push('<span class="badge">↑' + helpers.fmtNum(repo.ahead) + "</span>");
+      if (repo.behind) changes.push('<span class="badge">↓' + helpers.fmtNum(repo.behind) + "</span>");
+      const commit = [repo.commit_short, repo.subject].filter(Boolean).map(h).join(" · ");
+      html += "<tr><td>" + name +
+        (repo.provider ? ' <span class="badge">' + h(repo.provider) + "</span>" : "") + "</td>" +
+        "<td>" + (repo.branch ? '<span class="badge mono">' + h(repo.branch) + "</span>" : "—") + "</td>" +
+        '<td class="hide-sm">' + (changes.join(" ") || "—") + "</td>" +
+        '<td class="hide-sm">' + (commit || "—") + "</td>" +
+        '<td class="hide-sm">' + (repo.committed_at ? helpers.fmtAge(repo.committed_at) + " ago" : "—") + "</td>" +
+        '<td><div class="row-actions">' +
+        actionLink(links.branch, "Branch") + actionLink(links.commit, "Commit") +
+        actionLink(links.merge_requests, "MRs") + copyButton(repo.path, "Copy repository path") +
+        "</div></td></tr>";
+    });
+    return html + "</tbody></table></div>";
+  }
+
+  function packageList(items) {
+    if (!items.length) return "";
+    let html = '<div class="table-wrap"><table class="table"><thead><tr>' +
+      "<th>Image</th><th class=\"hide-sm\">Registry</th><th class=\"hide-sm\">Provider</th>" +
+      "<th>Tags</th><th></th></tr></thead><tbody>";
+    items.forEach(function (item) {
+      const image = (item.payload && item.payload.image) || {};
+      const web = helpers.safeHref(image.web_url);
+      const name = web
+        ? '<a class="action-link" href="' + h(web) + '" target="_blank" rel="noopener">' + h(imageName(image.repository)) + "</a>"
+        : h(imageName(image.repository));
+      const tags = (image.tags || []).slice(0, 8).map(function (tag) {
+        return '<span class="badge mono">' + h(tag) + "</span>";
+      }).join(" ");
+      html += "<tr><td>" + name + "</td>" +
+        '<td class="hide-sm mono">' + h(image.registry || "—") + "</td>" +
+        '<td class="hide-sm">' + (image.provider ? '<span class="badge">' + h(image.provider) + "</span>" : "—") + "</td>" +
+        "<td>" + (tags || "—") + "</td>" +
+        '<td><div class="row-actions">' + copyButton(image.pull, "Copy docker pull") + "</div></td></tr>";
+    });
+    return html + "</tbody></table></div>";
+  }
+
+  function ticketList(items) {
+    if (!items.length) return "";
+    let html = '<div class="table-wrap"><table class="table"><thead><tr>' +
+      "<th>Key</th><th>Title</th><th class=\"hide-sm\">Provider</th>" +
+      "<th>Status</th><th class=\"hide-sm\">Updated</th><th></th></tr></thead><tbody>";
+    items.forEach(function (item) {
+      const ticket = item.payload || {};
+      const web = helpers.safeHref(ticket.url);
+      const title = web
+        ? '<a class="action-link" href="' + h(web) + '" target="_blank" rel="noopener">' + h(ticket.title || ticket.key) + "</a>"
+        : h(ticket.title || ticket.key);
+      html += '<tr><td><span class="badge mono">' + h(ticket.key) + "</span></td>" +
+        "<td>" + title + "</td>" +
+        '<td class="hide-sm">' + (ticket.provider ? '<span class="badge">' + h(ticket.provider) + "</span>" : "—") + "</td>" +
+        "<td>" + (ticket.status ? '<span class="badge">' + h(ticket.status) + "</span>" : "—") + "</td>" +
+        '<td class="hide-sm">' + h(ticket.updated || "—") + "</td>" +
+        '<td><div class="row-actions">' + copyButton(ticket.key, "Copy ticket key") + "</div></td></tr>";
+    });
+    return html + "</tbody></table></div>";
   }
 
   function actionLink(url, label) {
@@ -785,6 +901,46 @@
       '<div class="tips">' + tips + "</div></div>";
   }
 
+  function bindViewToggle() {
+    const buttons = document.querySelectorAll(".view-btn");
+    function paint() {
+      buttons.forEach(function (button) {
+        const active = button.getAttribute("data-view") === state.view;
+        button.setAttribute("aria-pressed", active ? "true" : "false");
+        button.classList.toggle("active", active);
+      });
+    }
+    buttons.forEach(function (button) {
+      button.addEventListener("click", function () {
+        state.view = button.getAttribute("data-view") === "cards" ? "cards" : "list";
+        try { localStorage.setItem(VIEW_KEY, state.view); } catch (_) {}
+        paint();
+        state.pages = {};
+        if (state.lastResult) renderSections(state.lastResult, state.lastQuery || "");
+      });
+    });
+    paint();
+  }
+
+  function bindPager() {
+    if (!resultsBody) return;
+    resultsBody.addEventListener("click", function (event) {
+      const button = event.target && event.target.closest ? event.target.closest("[data-page]") : null;
+      if (!button) return;
+      const pagerEl = button.closest(".pager");
+      if (!pagerEl) return;
+      const key = pagerEl.getAttribute("data-key");
+      const current = state.pages[key] || 1;
+      state.pages[key] = button.getAttribute("data-page") === "next" ? current + 1 : Math.max(1, current - 1);
+      renderSections(state.lastResult || { sections: [] }, state.lastQuery || "");
+      const target = Array.prototype.find.call(
+        resultsBody.querySelectorAll(".result-section"),
+        function (element) { return element.getAttribute("data-section-key") === key; }
+      );
+      if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  }
+
   function boot() {
     const initial = input.value.trim();
     input.value = "";
@@ -793,6 +949,8 @@
     } else {
       renderTags();
     }
+    bindViewToggle();
+    bindPager();
     runSearch();
     setTimeout(focusInput, 80);
   }

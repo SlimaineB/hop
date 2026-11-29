@@ -108,16 +108,17 @@ func TestDiagnosticsAddAppSaves(t *testing.T) {
 	}
 	next.form.inputs[0].SetValue("checkout-api")
 	next.form.inputs[1].SetValue("Checkout API")
-	next.form.inputs[4].SetValue("127.0.0.1")
-	next.form.inputs[5].SetValue("8080")
-	next.form.inputs[10].SetValue("backend, critical")
+	next.form.inputs[2].SetValue("🛒")
+	next.form.inputs[5].SetValue("127.0.0.1")
+	next.form.inputs[6].SetValue("8080")
+	next.form.inputs[11].SetValue("backend, critical")
 
 	updated, _ = next.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	next = updated.(DiagnosticsModel)
 	if next.form != nil {
 		t.Fatalf("form still open: %v", next.form.err)
 	}
-	if saved.Name != "checkout-api" || saved.Port != 8080 {
+	if saved.Name != "checkout-api" || saved.Port != 8080 || saved.Icon != "🛒" {
 		t.Fatalf("unexpected saved app: %#v", saved)
 	}
 	if len(saved.Tags) != 2 || saved.Tags[0] != "backend" {

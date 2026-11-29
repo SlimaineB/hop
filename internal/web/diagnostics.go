@@ -46,8 +46,13 @@ func (s *Server) handleAPIDiagnosticsApps(w http.ResponseWriter, r *http.Request
 		}
 		return reports[i].Target < reports[j].Target
 	})
+	meta := make(map[string]map[string]string, len(s.options.Apps))
+	for _, app := range s.options.Apps {
+		meta[app.Name] = map[string]string{"icon": app.Icon, "title": app.Title}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"apps":       reports,
+		"apps_meta":  meta,
 		"configured": len(s.options.Apps),
 		"checked_at": time.Now(),
 		"duration":   time.Since(start),

@@ -362,6 +362,7 @@ func (a *App) newConfigAppCommand() *cobra.Command {
 	}
 	var (
 		title       string
+		icon        string
 		description string
 		env         string
 		host        string
@@ -402,6 +403,7 @@ func (a *App) newConfigAppCommand() *cobra.Command {
 			entry := config.AppConfig{
 				Name:           name,
 				Title:          strings.TrimSpace(title),
+				Icon:           strings.TrimSpace(icon),
 				Description:    strings.TrimSpace(description),
 				Env:            strings.TrimSpace(env),
 				Host:           strings.TrimSpace(host),
@@ -422,6 +424,7 @@ func (a *App) newConfigAppCommand() *cobra.Command {
 		},
 	}
 	add.Flags().StringVar(&title, "title", "", "display title")
+	add.Flags().StringVar(&icon, "icon", "", "icon emoji, text or image URL")
 	add.Flags().StringVar(&description, "description", "", "short description")
 	add.Flags().StringVar(&env, "env", "", "environment")
 	add.Flags().StringVar(&host, "host", "", "hostname or IP")
@@ -445,7 +448,7 @@ func (a *App) newConfigAppCommand() *cobra.Command {
 				return json.NewEncoder(cmd.OutOrStdout()).Encode(map[string]any{"apps": cfg.Apps})
 			}
 			writer := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
-			fmt.Fprintln(writer, "NAME\tTITLE\tENV\tHOST\tPORT\tHEALTH\tTAGS")
+			fmt.Fprintln(writer, "NAME\tICON\tTITLE\tENV\tHOST\tPORT\tHEALTH\tTAGS")
 			for _, app := range cfg.Apps {
 				hostName := app.Host
 				if hostName == "" {
@@ -459,12 +462,16 @@ func (a *App) newConfigAppCommand() *cobra.Command {
 				if healthURL == "" {
 					healthURL = "-"
 				}
+				iconName := app.Icon
+				if iconName == "" {
+					iconName = "-"
+				}
 				tagText := "-"
 				if len(app.Tags) > 0 {
 					tagText = strings.Join(app.Tags, ",")
 				}
-				fmt.Fprintf(writer, "%s\t%s\t%s\t%s\t%d\t%s\t%s\n",
-					app.Name, app.Title, envName, hostName, app.Port, healthURL, tagText)
+				fmt.Fprintf(writer, "%s\t%s\t%s\t%s\t%s\t%d\t%s\t%s\n",
+					app.Name, iconName, app.Title, envName, hostName, app.Port, healthURL, tagText)
 			}
 			return writer.Flush()
 		},

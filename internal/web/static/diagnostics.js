@@ -51,13 +51,22 @@
       '</article>';
   }
 
-  function appCard(report) {
+  function appIcon(icon) {
+    if (!icon) return "";
+    if (/^(?:https?:)?\/\//i.test(icon) || /^\/(?!\/)/.test(icon) || /^data:image\//i.test(icon)) {
+      return '<img class="diag-app-icon" src="' + h(icon) + '" alt="" loading="lazy">';
+    }
+    return '<span class="diag-app-icon" aria-hidden="true">' + h(icon) + '</span>';
+  }
+
+  function appCard(report, meta) {
     const probeList = (report.probes || []).map(probeRow).join("");
     const findings = (report.findings || []).map(findingBlock).join("");
     const verdict = report.verdict || "info";
+    const icon = appIcon(meta && meta.icon);
     return '<article class="diag-app sev-' + h(verdict) + '">' +
       '<header class="diag-app-head">' +
-        '<div><span class="section-kicker">' + h(report.env || "app") + '</span><h2>' + h(report.target) + '</h2><p class="muted">' + h(report.summary || "") + '</p></div>' +
+        '<div><span class="section-kicker">' + h(report.env || "app") + '</span><h2>' + icon + h(report.target) + '</h2><p class="muted">' + h(report.summary || "") + '</p></div>' +
         '<div class="diag-app-meta"><span class="pill ' + tone(verdict) + '">' + h(verdict) + '</span><span class="muted small">' + h(duration(report.duration_ns)) + '</span></div>' +
       '</header>' +
       (probeList ? '<ul class="diag-probes">' + probeList + '</ul>' : "") +
@@ -69,8 +78,9 @@
     const apps = data.apps || [];
     const target = el("diag-apps");
     if (target) {
+      const meta = data.apps_meta || {};
       target.innerHTML = apps.length
-        ? apps.map(appCard).join("")
+        ? apps.map(function (app) { return appCard(app, meta[app.target]); }).join("")
         : '<div class="dash-panel diag-empty"><h2>No application report</h2><p class="muted">Add an <code>apps:</code> section to your hop config.</p></div>';
     }
     const updated = el("diag-updated");

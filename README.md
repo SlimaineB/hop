@@ -350,9 +350,13 @@ Applications are onboarded in the config with a port, health URL and/or log
 path. hop derives the common probes, then adds your explicit ones. All apps and
 all probes run in parallel goroutines; the summary is sorted by severity.
 
+`icon` is optional and free-form: an emoji, short text, or an image URL. It is
+shown by `hop app`, the app TUI and the web diagnostics page.
+
 ```yaml
 apps:
   - name: checkout-api
+    icon: "🛒"
     env: prod
     host: 127.0.0.1
     port: 8080
@@ -981,7 +985,9 @@ The UI is split by domain instead of forcing every object type into one search:
 - `/diagnostics` runs configured application probes in parallel and shows a
   severity-ordered summary with HTTP, TCP, log and command probes;
 - `/containers`, `/git`, `/packages`, and `/tickets` are dedicated inventories
-  with their own search fields;
+  with their own search fields. Repositories, packages and tickets render as a
+  paginated list by default (25 per page); the List/Cards toggle in the results
+  header switches to the card grid and remembers the choice in `localStorage`;
 - `/search` remains the cross-domain result page, but the primary global entry
   point is the command palette.
 

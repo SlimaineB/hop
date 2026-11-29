@@ -66,6 +66,7 @@ func visualSections() []visualSection {
 			Fields: []visualField{
 				{Key: "name", Label: "Name", Type: "text", Placeholder: "checkout-api", Required: true},
 				{Key: "title", Label: "Title", Type: "text", Placeholder: "Checkout API"},
+				{Key: "icon", Label: "Icon", Type: "text", Placeholder: "🛒 or https://example.com/icon.svg"},
 				{Key: "env", Label: "Environment", Type: "text", Placeholder: "prod"},
 				{Key: "host", Label: "Host", Type: "text", Placeholder: "127.0.0.1"},
 				{Key: "port", Label: "Port", Type: "number", Placeholder: "8080"},

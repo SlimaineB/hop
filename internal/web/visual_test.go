@@ -79,7 +79,7 @@ func TestVisualConfigAPI(t *testing.T) {
 	}
 
 	// Add an app with a list field.
-	body = `{"section":"apps","item":{"name":"api","port":8080,"tags":["backend","critical"]}}`
+	body = `{"section":"apps","item":{"name":"api","port":8080,"icon":"🛒","tags":["backend","critical"]}}`
 	request = httptest.NewRequest(http.MethodPost, "/api/config/visual", strings.NewReader(body))
 	request.Header.Set("Content-Type", "application/json")
 	response = httptest.NewRecorder()
@@ -91,7 +91,7 @@ func TestVisualConfigAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cfg.Apps) != 1 || cfg.Apps[0].Port != 8080 || len(cfg.Apps[0].Tags) != 2 {
+	if len(cfg.Apps) != 1 || cfg.Apps[0].Port != 8080 || len(cfg.Apps[0].Tags) != 2 || cfg.Apps[0].Icon != "🛒" {
 		t.Fatalf("apps = %+v", cfg.Apps)
 	}
 

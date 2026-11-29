@@ -16,6 +16,7 @@ const (
 type AppConfig struct {
 	Name           string           `yaml:"name"`
 	Title          string           `yaml:"title,omitempty"`
+	Icon           string           `yaml:"icon,omitempty"`
 	Description    string           `yaml:"description,omitempty"`
 	Env            string           `yaml:"env,omitempty"`
 	Host           string           `yaml:"host,omitempty"`

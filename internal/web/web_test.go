@@ -115,7 +115,7 @@ func TestTemplatesRender(t *testing.T) {
 	if domainPage.Code != http.StatusOK {
 		t.Fatalf("domain status = %d, body=%s", domainPage.Code, domainPage.Body.String())
 	}
-	for _, needle := range []string{"Repositories", `data-sources="repos"`, "index.js"} {
+	for _, needle := range []string{"Repositories", `data-sources="repos"`, "index.js", `data-view="list"`, `data-view="cards"`} {
 		if !strings.Contains(domainPage.Body.String(), needle) {
 			t.Fatalf("domain body missing %q", needle)
 		}

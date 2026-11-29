@@ -30,7 +30,7 @@ type DiagnosticsOptions struct {
 }
 
 var appFieldLabels = []string{
-	"name", "title", "description", "env", "host", "port",
+	"name", "title", "icon", "description", "env", "host", "port",
 	"health_url", "metrics_url", "log_path", "version_url", "tags",
 }
 
@@ -46,25 +46,27 @@ func newAppForm(app *config.AppConfig) *appForm {
 	if app != nil {
 		values[0] = app.Name
 		values[1] = app.Title
-		values[2] = app.Description
-		values[3] = app.Env
-		values[4] = app.Host
+		values[2] = app.Icon
+		values[3] = app.Description
+		values[4] = app.Env
+		values[5] = app.Host
 		if app.Port > 0 {
-			values[5] = strconv.Itoa(app.Port)
+			values[6] = strconv.Itoa(app.Port)
 		}
-		values[6] = app.HealthURL
-		values[7] = app.MetricsURL
-		values[8] = app.LogPath
-		values[9] = app.VersionURL
-		values[10] = strings.Join(app.Tags, ", ")
+		values[7] = app.HealthURL
+		values[8] = app.MetricsURL
+		values[9] = app.LogPath
+		values[10] = app.VersionURL
+		values[11] = strings.Join(app.Tags, ", ")
 	}
 	placeholders := []string{
-		"ex: checkout-api", "ex: Checkout API", "ex: Payments service", "ex: prod",
-		"ex: 127.0.0.1", "ex: 8080", "ex: http://127.0.0.1:8080/healthz",
-		"ex: http://127.0.0.1:8080/metrics", "ex: /var/log/checkout/app.log",
-		"ex: http://127.0.0.1:8080/version", "ex: backend, critical",
+		"ex: checkout-api", "ex: Checkout API", "ex: 🛒 or https://example.com/icon.svg",
+		"ex: Payments service", "ex: prod", "ex: 127.0.0.1", "ex: 8080",
+		"ex: http://127.0.0.1:8080/healthz", "ex: http://127.0.0.1:8080/metrics",
+		"ex: /var/log/checkout/app.log", "ex: http://127.0.0.1:8080/version",
+		"ex: backend, critical",
 	}
-	limits := []int{80, 120, 240, 40, 120, 6, 400, 400, 300, 400, 200}
+	limits := []int{80, 120, 200, 240, 40, 120, 6, 400, 400, 300, 400, 200}
 	inputs := make([]textinput.Model, len(appFieldLabels))
 	for i := range inputs {
 		input := textinput.New()
@@ -389,11 +391,11 @@ func (m DiagnosticsModel) saveAppForm() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	port := 0
-	if raw := strings.TrimSpace(form.inputs[5].Value()); raw != "" {
+	if raw := strings.TrimSpace(form.inputs[6].Value()); raw != "" {
 		value, err := strconv.Atoi(raw)
 		if err != nil || value < 0 {
 			form.err = "port must be a positive number"
-			form.focusField(5)
+			form.focusField(6)
 			return m, nil
 		}
 		port = value
@@ -405,15 +407,16 @@ func (m DiagnosticsModel) saveAppForm() (tea.Model, tea.Cmd) {
 	entry := config.AppConfig{
 		Name:        name,
 		Title:       strings.TrimSpace(form.inputs[1].Value()),
-		Description: strings.TrimSpace(form.inputs[2].Value()),
-		Env:         strings.TrimSpace(form.inputs[3].Value()),
-		Host:        strings.TrimSpace(form.inputs[4].Value()),
+		Icon:        strings.TrimSpace(form.inputs[2].Value()),
+		Description: strings.TrimSpace(form.inputs[3].Value()),
+		Env:         strings.TrimSpace(form.inputs[4].Value()),
+		Host:        strings.TrimSpace(form.inputs[5].Value()),
 		Port:        port,
-		HealthURL:   strings.TrimSpace(form.inputs[6].Value()),
-		MetricsURL:  strings.TrimSpace(form.inputs[7].Value()),
-		LogPath:     strings.TrimSpace(form.inputs[8].Value()),
-		VersionURL:  strings.TrimSpace(form.inputs[9].Value()),
-		Tags:        splitLinkKeywords(form.inputs[10].Value()),
+		HealthURL:   strings.TrimSpace(form.inputs[7].Value()),
+		MetricsURL:  strings.TrimSpace(form.inputs[8].Value()),
+		LogPath:     strings.TrimSpace(form.inputs[9].Value()),
+		VersionURL:  strings.TrimSpace(form.inputs[10].Value()),
+		Tags:        splitLinkKeywords(form.inputs[11].Value()),
 	}
 	if form.originalName != "" {
 		if existing, ok := m.appByName(form.originalName); ok {
@@ -664,8 +667,14 @@ func (m DiagnosticsModel) listView(width, height int) string {
 				okProbes++
 			}
 		}
-		line := fmt.Sprintf("%s  %-22s %-8s %d/%d probes %d findings %s",
-			diagSeverityChip(report.Verdict), clip(report.Target, 22), dashTUI(report.Env),
+		name := clip(report.Target, 22)
+		if entry, ok := m.appByName(report.Target); ok {
+			if icon := strings.TrimSpace(entry.Icon); icon != "" {
+				name = clip(icon+" "+name, 24)
+			}
+		}
+		line := fmt.Sprintf("%s  %-24s %-8s %d/%d probes %d findings %s",
+			diagSeverityChip(report.Verdict), name, dashTUI(report.Env),
 			okProbes, len(report.Probes), len(report.Findings), diagDuration(report.Duration))
 		line = clip(line, width-6)
 		if i == m.cursor {
