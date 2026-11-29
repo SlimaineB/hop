@@ -3,6 +3,7 @@ package tui
 import (
 	"strings"
 	"testing"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -67,5 +68,123 @@ func TestDiagnosticsModelSortsBySeverity(t *testing.T) {
 	}
 	if strings.Index(view, "bad-app") > strings.Index(view, "good-app") {
 		t.Fatalf("critical app should be first: %q", view)
+	}
+}
+
+func TestDiagnosticsInitialRunApplies(t *testing.T) {
+	model := NewDiagnostics(DiagnosticsOptions{Apps: []config.AppConfig{{Name: "demo"}}})
+	if !model.loading {
+		t.Fatal("loading should start true when apps exist")
+	}
+	cmd := model.runCmd()
+	if cmd == nil {
+		t.Fatal("runCmd returned nil")
+	}
+	msg, ok := cmd().(diagRunMsg)
+	if !ok {
+		t.Fatalf("unexpected message %#v", msg)
+	}
+	if msg.seq != model.runSeq {
+		t.Fatalf("seq = %d, want %d", msg.seq, model.runSeq)
+	}
+	updated, _ := model.Update(msg)
+	next := updated.(DiagnosticsModel)
+	if next.loading {
+		t.Fatal("loading still true after initial run")
+	}
+}
+
+func TestDiagnosticsAddAppSaves(t *testing.T) {
+	var saved config.AppConfig
+	model := NewDiagnostics(DiagnosticsOptions{
+		Save:   func(entry config.AppConfig) error { saved = entry; return nil },
+		Remove: func(string) error { return nil },
+	})
+
+	updated, _ := model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("a")})
+	next := updated.(DiagnosticsModel)
+	if next.form == nil {
+		t.Fatal("form not opened")
+	}
+	next.form.inputs[0].SetValue("checkout-api")
+	next.form.inputs[1].SetValue("Checkout API")
+	next.form.inputs[4].SetValue("127.0.0.1")
+	next.form.inputs[5].SetValue("8080")
+	next.form.inputs[10].SetValue("backend, critical")
+
+	updated, _ = next.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	next = updated.(DiagnosticsModel)
+	if next.form != nil {
+		t.Fatalf("form still open: %v", next.form.err)
+	}
+	if saved.Name != "checkout-api" || saved.Port != 8080 {
+		t.Fatalf("unexpected saved app: %#v", saved)
+	}
+	if len(saved.Tags) != 2 || saved.Tags[0] != "backend" {
+		t.Fatalf("unexpected tags: %#v", saved.Tags)
+	}
+	if _, ok := next.appByName("checkout-api"); !ok {
+		t.Fatal("saved app not added to local list")
+	}
+}
+
+func TestDiagnosticsEditPreservesAdvancedFields(t *testing.T) {
+	existing := config.AppConfig{
+		Name:       "api",
+		Title:      "old title",
+		LogPattern: "level=error",
+		Timeout:    config.Duration(5 * time.Second),
+	}
+	var saved config.AppConfig
+	model := NewDiagnostics(DiagnosticsOptions{
+		Apps:   []config.AppConfig{existing},
+		Save:   func(entry config.AppConfig) error { saved = entry; return nil },
+		Remove: func(string) error { return nil },
+	})
+	model.reports = []*diag.Report{diag.NewReport("app", "api")}
+	model.cursor = 0
+
+	updated, _ := model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("e")})
+	next := updated.(DiagnosticsModel)
+	if next.form == nil || next.form.originalName != "api" {
+		t.Fatal("edit form not opened for api")
+	}
+	next.form.inputs[1].SetValue("new title")
+
+	updated, _ = next.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	next = updated.(DiagnosticsModel)
+	if next.form != nil {
+		t.Fatalf("form still open: %v", next.form.err)
+	}
+	if saved.Title != "new title" {
+		t.Fatalf("title = %q", saved.Title)
+	}
+	if saved.LogPattern != "level=error" || saved.Timeout != config.Duration(5*time.Second) {
+		t.Fatalf("advanced fields lost: %#v", saved)
+	}
+}
+
+func TestDiagnosticsDeleteApp(t *testing.T) {
+	removed := ""
+	model := NewDiagnostics(DiagnosticsOptions{
+		Apps:   []config.AppConfig{{Name: "api"}},
+		Save:   func(config.AppConfig) error { return nil },
+		Remove: func(name string) error { removed = name; return nil },
+	})
+	model.reports = []*diag.Report{diag.NewReport("app", "api")}
+	model.cursor = 0
+
+	updated, _ := model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("d")})
+	next := updated.(DiagnosticsModel)
+	if !next.confirmDelete {
+		t.Fatal("delete confirmation not shown")
+	}
+	updated, _ = next.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("y")})
+	next = updated.(DiagnosticsModel)
+	if removed != "api" {
+		t.Fatalf("removed = %q", removed)
+	}
+	if _, ok := next.appByName("api"); ok {
+		t.Fatal("app still present after delete")
 	}
 }

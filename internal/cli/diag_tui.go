@@ -24,3 +24,31 @@ func runDiagAppsTUI(engine *diag.Engine, apps []config.AppConfig) error {
 	_, err := program.Run()
 	return err
 }
+
+func runManagedAppsTUI(a *App, engine *diag.Engine, apps []config.AppConfig) error {
+	program := tea.NewProgram(
+		tui.NewDiagnostics(tui.DiagnosticsOptions{
+			Engine: engine,
+			Apps:   apps,
+			Live:   true,
+			Save: func(entry config.AppConfig) error {
+				_, err := config.UpsertApp(a.resolvedConfigPath(), entry)
+				return err
+			},
+			Remove: func(name string) error {
+				_, err := config.RemoveApp(a.resolvedConfigPath(), name)
+				return err
+			},
+			Reload: func() ([]config.AppConfig, error) {
+				cfg, _, err := config.Load(a.configPath)
+				if err != nil {
+					return nil, err
+				}
+				return cfg.Apps, nil
+			},
+		}),
+		tea.WithAltScreen(),
+	)
+	_, err := program.Run()
+	return err
+}

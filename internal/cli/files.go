@@ -8,16 +8,22 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
+	"os/exec"
 	"strconv"
+	"strings"
 	"text/tabwriter"
 	"time"
 
+	tea "github.com/charmbracelet/bubbletea"
 	"github.com/spf13/cobra"
+	"golang.org/x/term"
 
 	"github.com/SlimaineB/hop/internal/actions"
 	"github.com/SlimaineB/hop/internal/config"
 	"github.com/SlimaineB/hop/internal/files"
 	"github.com/SlimaineB/hop/internal/servers"
+	"github.com/SlimaineB/hop/internal/tui"
 )
 
 type fileServiceLoader func() (*files.Service, error)
@@ -60,7 +66,9 @@ func (a *App) newFileCommand() *cobra.Command {
 		aliases: []string{"files", "fs"},
 		short:   "List, copy and serve local or SSH files",
 		long: `List files from every configured local or SSH source in parallel, then
-drill down with SOURCE:PATH. Sources live under 'files.sources':
+drill down with SOURCE:PATH. With no target in a terminal, an interactive
+browser opens (enter opens, backspace goes up, / filters, y copies the target).
+Sources live under 'files.sources':
 
   - local: a directory root (default: current directory)
   - scp:   a remote directory over SSH (server: NAME reuses 'hop vm' entries)
@@ -82,8 +90,9 @@ func (a *App) newS3Command() *cobra.Command {
 		use:     "s3 [SOURCE[:BUCKET[/PREFIX]]]",
 		aliases: []string{"buckets"},
 		short:   "List, copy and serve S3 buckets",
-		long: `List S3 buckets and objects through the aws CLI, then drill down with
-SOURCE:BUCKET/PREFIX. With no 's3.sources', hop discovers the profiles in
+		long: `List S3 buckets and objects, then drill down with SOURCE:BUCKET/PREFIX. With
+no target in a terminal, an interactive browser opens. With no 's3.sources',
+hop discovers the profiles in
 ~/.aws and queries all of them in parallel. Sources can pin a profile, region,
 endpoint or a single bucket.
 
@@ -124,6 +133,7 @@ When 's3.sources' is empty, 'hop s3' queries every profile in parallel.`,
 
 func (a *App) newFileLikeCommand(spec fileCommandSpec) *cobra.Command {
 	var asJSON bool
+	var useTUI bool
 	cmd := &cobra.Command{
 		Use:     spec.use,
 		Aliases: spec.aliases,
@@ -139,10 +149,15 @@ func (a *App) newFileLikeCommand(spec fileCommandSpec) *cobra.Command {
 			if len(args) > 0 {
 				target = args[0]
 			}
+			interactive := term.IsTerminal(int(os.Stdout.Fd())) && term.IsTerminal(int(os.Stdin.Fd()))
+			if !asJSON && (useTUI || (len(args) == 0 && interactive)) {
+				return a.runFileTUI(spec, service, target)
+			}
 			return runFileList(cmd, service, target, asJSON)
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "JSON output")
+	cmd.Flags().BoolVar(&useTUI, "tui", false, "open the interactive browser (default with no target in a terminal)")
 	cmd.AddCommand(
 		a.newFileListCommand(spec.load),
 		a.newFileCatCommand(spec.load),
@@ -150,6 +165,37 @@ func (a *App) newFileLikeCommand(spec fileCommandSpec) *cobra.Command {
 		a.newFileServeCommand(spec.load, spec.serveDefault),
 	)
 	return cmd
+}
+
+func (a *App) runFileTUI(spec fileCommandSpec, service *files.Service, target string) error {
+	kind := strings.Fields(spec.use)[0]
+	title := "files"
+	if kind == "s3" {
+		title = "s3 buckets"
+	}
+	executable, err := os.Executable()
+	if err != nil || executable == "" {
+		executable = "hop"
+	}
+	prefix := []string{}
+	if a.configPath != "" {
+		prefix = append(prefix, "--config", a.configPath)
+	}
+	program := tea.NewProgram(
+		tui.NewFiles(tui.FileOptions{
+			Service: service,
+			Title:   title,
+			Initial: target,
+			CatCmd: func(entry string) *exec.Cmd {
+				args := append(append([]string{}, prefix...), kind, "cat", entry)
+				return exec.Command(executable, args...)
+			},
+			CopyText: actions.Copy,
+		}),
+		tea.WithAltScreen(),
+	)
+	_, err = program.Run()
+	return err
 }
 
 func (a *App) newFileListCommand(load fileServiceLoader) *cobra.Command {

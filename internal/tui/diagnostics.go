@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/charmbracelet/bubbles/spinner"
+	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
@@ -21,11 +23,97 @@ type DiagnosticsOptions struct {
 	Engine *diag.Engine
 	Apps   []config.AppConfig
 	Live   bool
+
+	Save   func(config.AppConfig) error
+	Remove func(string) error
+	Reload func() ([]config.AppConfig, error)
+}
+
+var appFieldLabels = []string{
+	"name", "title", "description", "env", "host", "port",
+	"health_url", "metrics_url", "log_path", "version_url", "tags",
+}
+
+type appForm struct {
+	originalName string
+	inputs       []textinput.Model
+	focus        int
+	err          string
+}
+
+func newAppForm(app *config.AppConfig) *appForm {
+	values := make([]string, len(appFieldLabels))
+	if app != nil {
+		values[0] = app.Name
+		values[1] = app.Title
+		values[2] = app.Description
+		values[3] = app.Env
+		values[4] = app.Host
+		if app.Port > 0 {
+			values[5] = strconv.Itoa(app.Port)
+		}
+		values[6] = app.HealthURL
+		values[7] = app.MetricsURL
+		values[8] = app.LogPath
+		values[9] = app.VersionURL
+		values[10] = strings.Join(app.Tags, ", ")
+	}
+	placeholders := []string{
+		"ex: checkout-api", "ex: Checkout API", "ex: Payments service", "ex: prod",
+		"ex: 127.0.0.1", "ex: 8080", "ex: http://127.0.0.1:8080/healthz",
+		"ex: http://127.0.0.1:8080/metrics", "ex: /var/log/checkout/app.log",
+		"ex: http://127.0.0.1:8080/version", "ex: backend, critical",
+	}
+	limits := []int{80, 120, 240, 40, 120, 6, 400, 400, 300, 400, 200}
+	inputs := make([]textinput.Model, len(appFieldLabels))
+	for i := range inputs {
+		input := textinput.New()
+		input.Prompt = ""
+		input.Placeholder = placeholders[i]
+		input.CharLimit = limits[i]
+		input.Width = 72
+		input.SetValue(values[i])
+		inputs[i] = input
+	}
+	form := &appForm{inputs: inputs}
+	if app != nil {
+		form.originalName = app.Name
+	}
+	form.focusField(0)
+	return form
+}
+
+func (f *appForm) focusField(index int) {
+	if index < 0 {
+		index = len(f.inputs) - 1
+	}
+	if index >= len(f.inputs) {
+		index = 0
+	}
+	f.focus = index
+	for i := range f.inputs {
+		if i == index {
+			f.inputs[i].Focus()
+			f.inputs[i].CursorEnd()
+		} else {
+			f.inputs[i].Blur()
+		}
+	}
+}
+
+func (f *appForm) resize(width int) {
+	for i := range f.inputs {
+		f.inputs[i].Width = max(24, min(100, width-30))
+	}
 }
 
 type DiagnosticsModel struct {
 	engine *diag.Engine
 	apps   []config.AppConfig
+
+	save   func(config.AppConfig) error
+	remove func(string) error
+	reload func() ([]config.AppConfig, error)
 
 	spinner spinner.Model
 	width   int
@@ -43,6 +131,9 @@ type DiagnosticsModel struct {
 	duration time.Duration
 	runSeq   int
 	tickSeq  int
+
+	form          *appForm
+	confirmDelete bool
 }
 
 type diagRunMsg struct {
@@ -68,17 +159,20 @@ func NewDiagnostics(opts DiagnosticsOptions) DiagnosticsModel {
 	return DiagnosticsModel{
 		engine:  ensureDiagEngine(opts.Engine),
 		apps:    opts.Apps,
+		save:    opts.Save,
+		remove:  opts.Remove,
+		reload:  opts.Reload,
 		spinner: newSpinner(),
 		width:   140,
 		height:  38,
 		live:    opts.Live,
+		loading: len(opts.Apps) > 0,
 	}
 }
 
 func (m DiagnosticsModel) Init() tea.Cmd {
 	cmds := []tea.Cmd{m.spinner.Tick}
 	if len(m.apps) > 0 {
-		m.loading = true
 		cmds = append(cmds, m.runCmd())
 		if m.live {
 			cmds = append(cmds, m.tickCmd())
@@ -87,17 +181,14 @@ func (m DiagnosticsModel) Init() tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
-func (m *DiagnosticsModel) runCmd() tea.Cmd {
+func (m DiagnosticsModel) runCmd() tea.Cmd {
 	if m.engine == nil {
 		return func() tea.Msg { return diagRunMsg{err: errors.New("diagnostics engine unavailable")} }
 	}
 	if len(m.apps) == 0 {
 		return func() tea.Msg { return diagRunMsg{err: errors.New("no applications configured; add an apps: section")} }
 	}
-	m.runSeq++
 	seq := m.runSeq
-	m.loading = true
-	m.err = nil
 	engine := m.engine
 	apps := append([]config.AppConfig(nil), m.apps...)
 	return func() tea.Msg {
@@ -156,6 +247,9 @@ func (m DiagnosticsModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.loading {
 			return m, next
 		}
+		m.runSeq++
+		m.loading = true
+		m.err = nil
 		return m, tea.Batch(next, m.runCmd())
 	}
 	return m, nil
@@ -165,6 +259,19 @@ func (m DiagnosticsModel) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	key := msg.String()
 	if key == "ctrl+c" {
 		return m, tea.Quit
+	}
+	if m.form != nil {
+		return m.handleFormKey(msg)
+	}
+	if m.confirmDelete {
+		switch key {
+		case "y", "enter":
+			return m.deleteSelectedApp()
+		case "n", "esc":
+			m.confirmDelete = false
+			m.status = ""
+		}
+		return m, nil
 	}
 	if m.help {
 		switch key {
@@ -180,10 +287,42 @@ func (m DiagnosticsModel) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.help = true
 		return m, nil
 	case "r":
+		m.runSeq++
+		m.loading = true
+		m.err = nil
 		return m, tea.Batch(m.spinner.Tick, m.runCmd())
+	case "a":
+		if m.save != nil {
+			m.form = newAppForm(nil)
+			m.form.resize(m.width)
+			m.status = ""
+		}
+		return m, nil
+	case "e":
+		if m.save != nil {
+			if report := m.selectedReport(); report != nil {
+				if entry, ok := m.appByName(report.Target); ok {
+					m.form = newAppForm(&entry)
+					m.form.resize(m.width)
+					m.status = ""
+				}
+			}
+		}
+		return m, nil
+	case "d":
+		if m.remove != nil {
+			if m.selectedReport() != nil {
+				m.confirmDelete = true
+				m.status = ""
+			}
+		}
+		return m, nil
 	case "l":
 		m.live = !m.live
 		if m.live {
+			m.runSeq++
+			m.loading = true
+			m.err = nil
 			return m, tea.Batch(m.spinner.Tick, m.tickCmd(), m.runCmd())
 		}
 		m.tickSeq++
@@ -217,6 +356,192 @@ func (m DiagnosticsModel) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+func (m DiagnosticsModel) handleFormKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	key := msg.String()
+	switch key {
+	case "esc":
+		m.form = nil
+		m.status = ""
+		return m, nil
+	case "tab", "down":
+		m.form.focusField(m.form.focus + 1)
+		return m, nil
+	case "shift+tab", "up":
+		m.form.focusField(m.form.focus - 1)
+		return m, nil
+	case "enter":
+		return m.saveAppForm()
+	}
+	var cmd tea.Cmd
+	input := m.form.inputs[m.form.focus]
+	input, cmd = input.Update(msg)
+	m.form.inputs[m.form.focus] = input
+	m.form.err = ""
+	return m, cmd
+}
+
+func (m DiagnosticsModel) saveAppForm() (tea.Model, tea.Cmd) {
+	form := m.form
+	name := strings.TrimSpace(form.inputs[0].Value())
+	if name == "" {
+		form.err = "application name is required"
+		form.focusField(0)
+		return m, nil
+	}
+	port := 0
+	if raw := strings.TrimSpace(form.inputs[5].Value()); raw != "" {
+		value, err := strconv.Atoi(raw)
+		if err != nil || value < 0 {
+			form.err = "port must be a positive number"
+			form.focusField(5)
+			return m, nil
+		}
+		port = value
+	}
+	if m.save == nil {
+		form.err = "saving is not available"
+		return m, nil
+	}
+	entry := config.AppConfig{
+		Name:        name,
+		Title:       strings.TrimSpace(form.inputs[1].Value()),
+		Description: strings.TrimSpace(form.inputs[2].Value()),
+		Env:         strings.TrimSpace(form.inputs[3].Value()),
+		Host:        strings.TrimSpace(form.inputs[4].Value()),
+		Port:        port,
+		HealthURL:   strings.TrimSpace(form.inputs[6].Value()),
+		MetricsURL:  strings.TrimSpace(form.inputs[7].Value()),
+		LogPath:     strings.TrimSpace(form.inputs[8].Value()),
+		VersionURL:  strings.TrimSpace(form.inputs[9].Value()),
+		Tags:        splitLinkKeywords(form.inputs[10].Value()),
+	}
+	if form.originalName != "" {
+		if existing, ok := m.appByName(form.originalName); ok {
+			entry.LogPattern = existing.LogPattern
+			entry.LogSince = existing.LogSince
+			entry.Timeout = existing.Timeout
+			entry.VersionCommand = existing.VersionCommand
+			entry.Probes = existing.Probes
+			entry.Links = existing.Links
+		}
+	}
+	if err := m.save(entry); err != nil {
+		form.err = err.Error()
+		return m, nil
+	}
+	warning := ""
+	if form.originalName != "" && !strings.EqualFold(form.originalName, name) && m.remove != nil {
+		if err := m.remove(form.originalName); err != nil {
+			warning = "renamed, but old entry not removed: " + err.Error()
+		}
+	}
+	m.form = nil
+	m.status = "saved " + name
+	if m.reload != nil {
+		if apps, err := m.reload(); err == nil {
+			m.apps = apps
+		}
+	} else {
+		m.upsertLocalApp(entry)
+		if form.originalName != "" && !strings.EqualFold(form.originalName, name) {
+			m.removeLocalApp(form.originalName)
+		}
+	}
+	m.runSeq++
+	m.loading = true
+	m.err = nil
+	cmd := tea.Batch(m.spinner.Tick, m.runCmd())
+	if warning != "" {
+		m.status = warning
+	}
+	return m, cmd
+}
+
+func (m DiagnosticsModel) deleteSelectedApp() (tea.Model, tea.Cmd) {
+	report := m.selectedReport()
+	m.confirmDelete = false
+	if report == nil || m.remove == nil {
+		return m, nil
+	}
+	name := report.Target
+	if err := m.remove(name); err != nil {
+		m.status = "delete: " + err.Error()
+		return m, nil
+	}
+	m.status = "deleted " + name
+	if m.reload != nil {
+		if apps, err := m.reload(); err == nil {
+			m.apps = apps
+		} else {
+			m.status = "deleted; reload: " + err.Error()
+		}
+	} else {
+		m.removeLocalApp(name)
+	}
+	m.runSeq++
+	m.loading = true
+	m.err = nil
+	return m, tea.Batch(m.spinner.Tick, m.runCmd())
+}
+
+func (m DiagnosticsModel) appByName(name string) (config.AppConfig, bool) {
+	for _, app := range m.apps {
+		if strings.EqualFold(app.Name, name) {
+			return app, true
+		}
+	}
+	return config.AppConfig{}, false
+}
+
+func (m *DiagnosticsModel) upsertLocalApp(entry config.AppConfig) {
+	for i := range m.apps {
+		if strings.EqualFold(m.apps[i].Name, entry.Name) {
+			m.apps[i] = entry
+			return
+		}
+	}
+	m.apps = append(m.apps, entry)
+}
+
+func (m *DiagnosticsModel) removeLocalApp(name string) {
+	for i := range m.apps {
+		if strings.EqualFold(m.apps[i].Name, name) {
+			m.apps = append(m.apps[:i], m.apps[i+1:]...)
+			return
+		}
+	}
+}
+
+func (m DiagnosticsModel) emptyHint() string {
+	if m.save != nil {
+		return "\n\nPress a to add one."
+	}
+	return ""
+}
+
+func (m DiagnosticsModel) formView() string {
+	width := max(70, m.width)
+	title := "add application"
+	if m.form.originalName != "" {
+		title = "edit " + m.form.originalName
+	}
+	lines := []string{styleTitle.Render("hop · " + title), ""}
+	for i, label := range appFieldLabels {
+		marker := "  "
+		labelStyle := styleMuted
+		if i == m.form.focus {
+			marker = "› "
+			labelStyle = styleQuery
+		}
+		lines = append(lines, labelStyle.Render(marker+padRight(label, 12))+" "+m.form.inputs[i].View())
+	}
+	if m.form.err != "" {
+		lines = append(lines, "", styleErr.Render(m.form.err))
+	}
+	lines = append(lines, "", styleDim.Render("tab next · shift+tab previous · enter save · esc cancel"))
+	return styleBox.Width(max(70, min(150, width-4))).Render(strings.Join(lines, "\n"))
+}
+
 func (m DiagnosticsModel) moveCursor(delta int) DiagnosticsModel {
 	if len(m.reports) == 0 {
 		return m
@@ -245,6 +570,9 @@ func (m DiagnosticsModel) selectedReport() *diag.Report {
 }
 
 func (m DiagnosticsModel) View() string {
+	if m.form != nil {
+		return m.formView()
+	}
 	if m.help {
 		return m.helpView()
 	}
@@ -258,7 +586,7 @@ func (m DiagnosticsModel) View() string {
 	}
 	if len(m.apps) == 0 {
 		body := styleBox.Width(width - 2).Height(bodyHeight).Render(styleMuted.Render(
-			"No applications configured.\n\nAdd an apps: section with a name, port, health_url or log_path:\n\n  apps:\n    - name: checkout-api\n      port: 8080\n      log_path: /var/log/checkout/app.log"))
+			"No applications configured.\n\nAdd an apps: section with a name, port, health_url or log_path:\n\n  apps:\n    - name: checkout-api\n      port: 8080\n      log_path: /var/log/checkout/app.log" + m.emptyHint()))
 		return strings.Join([]string{header, body, footer}, "\n")
 	}
 	listWidth := 52
@@ -297,6 +625,13 @@ func (m DiagnosticsModel) headerView(width int) string {
 		parts = append(parts, styleChipOK.Render("live "+diagLiveInterval.String()))
 	} else {
 		parts = append(parts, styleDim.Render("paused"))
+	}
+	if m.confirmDelete {
+		name := ""
+		if report := m.selectedReport(); report != nil {
+			name = report.Target
+		}
+		parts = append(parts, styleWarn.Render("delete "+name+"? y/N"))
 	}
 	if !m.lastAt.IsZero() {
 		parts = append(parts, styleDim.Render("checked "+m.lastAt.Local().Format("15:04:05")+" · "+diagDuration(m.duration)))
@@ -348,8 +683,17 @@ func (m DiagnosticsModel) listView(width, height int) string {
 func (m DiagnosticsModel) footerView(width int) string {
 	keys := [][2]string{
 		{"↑↓", "select"}, {"r", "run probes"}, {"l", "live on/off"},
-		{"pgup/pgdn", "scroll findings"}, {"g/G", "first/last"}, {"?", "help"}, {"q", "quit"},
 	}
+	if m.save != nil {
+		keys = append(keys, [2]string{"a", "add"}, [2]string{"e", "edit"})
+	}
+	if m.remove != nil {
+		keys = append(keys, [2]string{"d", "delete"})
+	}
+	keys = append(keys,
+		[2]string{"pgup/pgdn", "scroll findings"}, [2]string{"g/G", "first/last"},
+		[2]string{"?", "help"}, [2]string{"q", "quit"},
+	)
 	parts := make([]string, 0, len(keys))
 	for _, key := range keys {
 		parts = append(parts, styleHelpKey.Render(key[0])+" "+styleDim.Render(key[1]))
@@ -371,8 +715,22 @@ func (m DiagnosticsModel) helpView() string {
 		"  " + styleHelpKey.Render(padRight("l", 12)) + " toggle live refresh every " + diagLiveInterval.String(),
 		"  " + styleHelpKey.Render(padRight("pgup/pgdn", 12)) + " scroll findings in the selected report",
 		"  " + styleHelpKey.Render(padRight("q", 12)) + " quit",
+	}
+	if m.save != nil || m.remove != nil {
+		lines = append(lines, "", styleSection.Render("MANAGE"))
+		if m.save != nil {
+			lines = append(lines,
+				"  "+styleHelpKey.Render(padRight("a", 12))+" add an application",
+				"  "+styleHelpKey.Render(padRight("e", 12))+" edit the selected application",
+			)
+		}
+		if m.remove != nil {
+			lines = append(lines, "  "+styleHelpKey.Render(padRight("d", 12))+" delete the selected application")
+		}
+	}
+	lines = append(lines,
 		"",
 		styleDim.Render("Reports are sorted by severity: critical, warning, then healthy."),
-	}
+	)
 	return styleBox.Width(max(70, m.width-2)).Render(strings.Join(lines, "\n"))
 }

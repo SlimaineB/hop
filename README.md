@@ -71,7 +71,8 @@ SCORE  POD                          NAMESPACE      CONTEXT  ENV  STATUS   AGE  N
 99%    poddy-headscale-8659df7bc9   poddy-system   default   -    Running  3h   slim
 ```
 
-With no arguments, `hop` opens the infrastructure dashboard in the web UI.
+With no arguments in a terminal, `hop` opens the general menu (VMs, pods, apps,
+links, files, S3, logins and more). Without a terminal it serves the web UI.
 With arguments, it opens the TUI when stdin and stdout are terminals;
 otherwise it prints a table.
 
@@ -390,10 +391,11 @@ through the local network path. Command probes run through `sh -c`.
 
 `hop app [NAME]` is the compact status view: it runs the probes, prints the
 verdict, then the configured links and the version exposed by `version_url` or
-`version_command`. With no name it summarizes every app. `--json` returns the
-same data for scripts, `--link swagger` prints one URL, and `--link ui --open`
-opens it in the browser. Link URLs expand `{name}`, `{title}`, `{env}`, `{host}`
-and `{port}`, so the same config works across environments.
+`version_command`. With no name it summarizes every app. In a terminal, bare
+`hop app` opens the live probe TUI instead; `--table` forces the table and
+`--json` returns the same data for scripts. `--link swagger` prints one URL, and
+`--link ui --open` opens it in the browser. Link URLs expand `{name}`, `{title}`,
+`{env}`, `{host}` and `{port}`, so the same config works across environments.
 
 In a terminal, `hop diag apps` opens a live TUI ordered by severity (critical
 first), with `r` to re-run all probes, `l` to toggle live refresh every 15 s and
@@ -746,13 +748,18 @@ files:
 ```
 
 ```bash
-hop file                        # every local/SSH source
+hop file                        # interactive browser in a terminal
+hop file --json                 # every local/SSH source as JSON
 hop file ls logs:nginx          # one remote directory
 hop file cat logs:nginx/error.log
 hop file cp local:build.tgz logs:build.tgz
 hop file serve ./site --open
 hop file serve logs:nginx --port 8080
 ```
+
+In a terminal, bare `hop file` opens a browser: `enter` drills into a directory
+or streams a file, `backspace` goes up, `/` filters, `y` copies `SOURCE:PATH`,
+`r` refreshes. Use `ls`, `cat`, `--json` or a pipe when you want plain output.
 
 A bare path uses the local source; a bare source lists its root. SCP uses SSH,
 including `server:` entries from `servers`, and streams through `ssh`, so
@@ -774,7 +781,8 @@ shows what was found. If no profile exists, it falls back to the default
 credentials chain.
 
 ```bash
-hop s3                          # every profile, every bucket
+hop s3                          # interactive browser in a terminal
+hop s3 --json                   # every profile, every bucket as JSON
 hop s3 profiles                 # profiles discovered in ~/.aws
 hop s3 ls prod:artifacts        # one bucket
 hop s3 ls prod:artifacts/2026   # one prefix
@@ -782,6 +790,11 @@ hop s3 cat prod:artifacts/build.tgz
 hop s3 cp prod:artifacts/a.tgz backup:a.tgz
 hop s3 serve prod:artifacts --open
 ```
+
+In a terminal, bare `hop s3` opens the same browser as `hop file`: `enter`
+drills into a bucket or prefix (and streams an object), `backspace` goes up,
+`/` filters and `y` copies `SOURCE:BUCKET/KEY`. Use `ls`, `cat`, `--json` or a
+pipe for plain output.
 
 To choose accounts explicitly, declare one source per profile. Explicit sources
 replace auto-discovery:
@@ -806,17 +819,22 @@ transfers. Disable the feature with `hop features disable s3`.
 
 ## Logins
 
-`hop login` runs the login command for a service. Builtins cover the common
-tools and work without configuration:
+`hop login` opens an interactive provider menu in a terminal, even when no
+custom provider is configured. Builtins cover the common tools and work without
+configuration:
 
 ```bash
-hop login                 # list providers
+hop login                 # interactive TUI (run, add, edit, delete)
+hop login --list          # print the provider table instead
 hop login aws             # aws sso login
 hop login gh              # gh auth login
 hop login aws --print -- --profile prod   # show the command instead of running it
 ```
 
-Add your own providers from the CLI, the config file, or the web UI (`/config`):
+TUI keys: `enter` runs the selected login command, `a` adds a custom provider,
+`e` edits, `d` deletes a custom provider (the builtin comes back), `/` filters,
+`r` reloads the config. Add your own providers from the CLI, the config file,
+or the web UI (`/config`):
 
 ```bash
 hop config login add gitlab "glab auth login --hostname gitlab.example.com" --title GitLab
@@ -909,10 +927,28 @@ Metrics are best effort:
 - if a source is unavailable, the UI shows it explicitly instead of inventing
   data.
 
+### General menu
+
+Running `hop` with no arguments in a terminal opens the general menu instead of
+the web UI. It lists the interactive commands (VMs, pods, apps, links, files,
+S3, logins, diagnostics, containers, repos, packages, tickets, web UI, contexts,
+features, demo) and re-executes the selected one with the current `--config`;
+when it exits, hop returns to the menu.
+
+| Key | Action |
+|---|---|
+| `↑` `↓`, `j` / `k` | Move |
+| `1`-`9` | Run the numbered command |
+| `Enter` or `o` | Run the selected command |
+| `g` / `G` | First / last |
+| `?` | Help |
+| `q` | Quit |
+
+Without a terminal, `hop` keeps serving the web UI.
+
 ## Web UI
 
 ```bash
-hop
 hop web
 hop web --bind 127.0.0.1 --port 8080
 hop web --no-open 'api 12h 14h'
@@ -922,8 +958,8 @@ The UI listens on `127.0.0.1` by default. `--port 0` picks a free port.
 
 When several hop contexts are configured, `hop` asks which one to use at
 launch and the web UI keeps a context selector in the header. Switching context
-reloads the current view with that context's own config, caches and services;
-the choice is remembered for the next launch.
+reloads the current page (or cockpit view) with that context's own config,
+caches and services; the choice is remembered for the next launch.
 
 The UI is split by domain instead of forcing every object type into one search:
 
@@ -992,17 +1028,17 @@ PVC, Node); click any node for facts and a copyable `kubectl` command.
 | `hop git [terms...]` | Search local Git repos, aliases `repos`, `repo` |
 | `hop pkg [terms...]` | Search container images, aliases `packages`, `registry` |
 | `hop containers [terms...]` | Search Docker/Podman, aliases `container`, `ctr`, `docker`, `podman` |
-| `hop file [SOURCE[:PATH]]` | List local/SSH files in parallel; aliases `files`, `fs`, `--json` |
+| `hop file [SOURCE[:PATH]]` | Browse local/SSH files (TUI in a terminal); aliases `files`, `fs`, `--json` |
 | `hop file ls [TARGET]` | List local/SSH sources or directories |
 | `hop file cat TARGET` | Stream a local/SSH file to stdout |
 | `hop file cp SRC DST` | Copy between local/SSH sources |
 | `hop file serve [TARGET]` | Serve a local/SSH directory over HTTP |
-| `hop s3 [SOURCE[:BUCKET[/PREFIX]]]` | List S3 buckets; alias `buckets`, `--json` |
+| `hop s3 [SOURCE[:BUCKET[/PREFIX]]]` | Browse S3 buckets (TUI in a terminal); alias `buckets`, `--json` |
 | `hop s3 ls [TARGET]` | List S3 buckets or objects |
 | `hop s3 cat TARGET` | Stream an S3 object to stdout |
 | `hop s3 cp SRC DST` | Copy between configured S3 sources |
 | `hop s3 serve [TARGET]` | Browse S3 buckets over HTTP |
-| `hop login [SERVICE] [args...]` | List or run a login provider (aws, gh, gcloud, az, docker, vault, custom) |
+| `hop login [SERVICE] [args...]` | Interactive login menu; `--list` prints providers (aws, gh, gcloud, az, docker, vault, custom) |
 | `hop config login add/list/remove` | Manage custom login providers |
 | `hop ctr logs NAME` | Show logs, `-f` follow, `-n` lines |
 | `hop ctr shell NAME [cmd...]` | Open a shell or exec a command |
@@ -1014,14 +1050,14 @@ PVC, Node); click any node for facts and a copyable `kubectl` command.
 | `hop diag vm NAME` | Diagnose a VM/server, alias `diag server` |
 | `hop diag apps` | Live app-probe TUI in a terminal, table with `--table`, aliases `diag applications` |
 | `hop diag app NAME` | Diagnose one app; `--tui` opens the live TUI |
-| `hop app [NAME]` | App status, probes, links and version; `--json`, `--link NAME [--open]`, alias `apps` |
+| `hop app [NAME]` | App status and live probe TUI; `--table`, `--json`, `--link NAME [--open]`, alias `apps` |
 | `hop link [keywords...]` | Open a browser shortcut; TUI with no terms, alias `links` |
 | `hop issue [key\|terms...]` | Open, search or create tickets |
 | `hop issue new [title...]` | Create a ticket, optional `--from-pod` / `--from-vm` |
 | `hop issue providers` | List configured issue providers |
 | `hop <provider> ...` | Provider alias, e.g. `hop jira OPS-123` |
 | `hop [terms...]` | Legacy root search: pods, or VMs with the `vm` selector |
-| `hop` | Local web UI |
+| `hop` | General menu in a terminal, local web UI otherwise |
 | `hop web [terms...]` | Web UI, aliases `ui`, `serve` |
 | `hop search [terms...]` | Non-interactive pod search, alias `find` |
 | `hop server NAME` | Show one VM, add `--check` or `--json` |

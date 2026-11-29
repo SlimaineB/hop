@@ -9,9 +9,12 @@ import (
 	"strings"
 	"text/tabwriter"
 
+	tea "github.com/charmbracelet/bubbletea"
 	"github.com/spf13/cobra"
+	"golang.org/x/term"
 
 	"github.com/SlimaineB/hop/internal/config"
+	"github.com/SlimaineB/hop/internal/tui"
 )
 
 func (a *App) newLoginCommand() *cobra.Command {
@@ -19,13 +22,15 @@ func (a *App) newLoginCommand() *cobra.Command {
 		list      bool
 		asJSON    bool
 		printOnly bool
+		useTUI    bool
 	)
 	cmd := &cobra.Command{
 		Use:   "login [SERVICE] [args...]",
 		Short: "Run a login command for AWS, GitHub, GCloud, Azure, Docker, Vault or a custom service",
-		Long: "Run the login command for a service. With no argument the available " +
-			"providers are listed. Builtins (aws, az, docker, gcloud, gh, vault) work " +
-			"out of the box and can be overridden in login.services.",
+		Long: "Run the login command for a service. With no argument an interactive " +
+			"menu opens in a terminal so you can browse, run, add, edit and remove " +
+			"providers. Builtins (aws, az, docker, gcloud, gh, vault) work out of " +
+			"the box and can be overridden in login.services.",
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, _, err := config.Load(a.configPath)
@@ -33,6 +38,12 @@ func (a *App) newLoginCommand() *cobra.Command {
 				return err
 			}
 			services := config.MergeLogins(cfg.Login.Services)
+			interactive := term.IsTerminal(int(os.Stdout.Fd())) && term.IsTerminal(int(os.Stdin.Fd()))
+			if len(args) == 0 && !list && !asJSON && !printOnly {
+				if useTUI || interactive {
+					return a.runLoginTUI(cfg.Login.Services)
+				}
+			}
 			if list || len(args) == 0 {
 				return printLogins(cmd, services, asJSON)
 			}
@@ -59,7 +70,43 @@ func (a *App) newLoginCommand() *cobra.Command {
 	cmd.Flags().BoolVar(&list, "list", false, "list available login services")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "JSON output for --list")
 	cmd.Flags().BoolVar(&printOnly, "print", false, "print the command instead of running it")
+	cmd.Flags().BoolVar(&useTUI, "tui", false, "open the interactive login TUI (default with no args in a terminal)")
 	return cmd
+}
+
+func (a *App) runLoginTUI(configured []config.LoginConfig) error {
+	configuredNames := map[string]bool{}
+	for _, service := range configured {
+		configuredNames[strings.ToLower(service.Name)] = true
+	}
+	program := tea.NewProgram(
+		tui.NewLogins(tui.LoginOptions{
+			Services:   config.MergeLogins(configured),
+			Configured: configuredNames,
+			Save: func(service config.LoginConfig) error {
+				_, err := config.UpsertLogin(a.resolvedConfigPath(), service)
+				return err
+			},
+			Remove: func(name string) error {
+				_, err := config.RemoveLogin(a.resolvedConfigPath(), name)
+				return err
+			},
+			Reload: func() ([]config.LoginConfig, map[string]bool, error) {
+				cfg, _, err := config.Load(a.configPath)
+				if err != nil {
+					return nil, nil, err
+				}
+				names := map[string]bool{}
+				for _, service := range cfg.Login.Services {
+					names[strings.ToLower(service.Name)] = true
+				}
+				return config.MergeLogins(cfg.Login.Services), names, nil
+			},
+		}),
+		tea.WithAltScreen(),
+	)
+	_, err := program.Run()
+	return err
 }
 
 func printLogins(cmd *cobra.Command, services []config.LoginConfig, asJSON bool) error {

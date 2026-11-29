@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"golang.org/x/term"
 
 	"github.com/SlimaineB/hop/internal/actions"
 	"github.com/SlimaineB/hop/internal/config"
@@ -39,20 +41,27 @@ func (a *App) newAppCommand() *cobra.Command {
 	var asJSON bool
 	var linkName string
 	var openLink bool
+	var useTUI bool
+	var table bool
 	cmd := &cobra.Command{
 		Use:     "app [NAME]",
 		Aliases: []string{"apps"},
 		Short:   "Show application status, links and version",
 		Long: `Run the configured probes for one or every application and print a
 compact status with its configured links (UI, Swagger, repository…) and the
-version exposed by version_url or version_command.`,
+version exposed by version_url or version_command.
+
+In a terminal, running 'hop app' with no argument opens a live TUI with the
+probe results for every app. Use --table to print the table instead.`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, _, err := config.Load(a.configPath)
 			if err != nil {
 				return err
 			}
-			if len(cfg.Apps) == 0 {
+			interactive := term.IsTerminal(int(os.Stdout.Fd())) && term.IsTerminal(int(os.Stdin.Fd()))
+			tuiAllowed := !asJSON && linkName == "" && !table && (useTUI || (len(args) == 0 && interactive))
+			if len(cfg.Apps) == 0 && !tuiAllowed {
 				return fmt.Errorf("no applications configured; add an apps: section to %s", a.resolvedConfigPath())
 			}
 			apps := cfg.Apps
@@ -87,6 +96,9 @@ version exposed by version_url or version_command.`,
 			engine, err := newDiagEngine(cfg)
 			if err != nil {
 				return err
+			}
+			if tuiAllowed {
+				return runManagedAppsTUI(a, engine, apps)
 			}
 
 			start := time.Now()
@@ -125,6 +137,8 @@ version exposed by version_url or version_command.`,
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "JSON output")
+	cmd.Flags().BoolVar(&useTUI, "tui", false, "open the interactive app TUI (default with no args in a terminal)")
+	cmd.Flags().BoolVar(&table, "table", false, "print the table instead of opening the TUI")
 	cmd.Flags().StringVar(&linkName, "link", "", "print the URL of a named app link (ui, swagger, repo…)")
 	cmd.Flags().BoolVar(&openLink, "open", false, "open the --link URL in the browser")
 	return cmd

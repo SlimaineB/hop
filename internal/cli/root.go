@@ -96,8 +96,10 @@ func NewRootCommand() *cobra.Command {
 		Short: "Find a pod or VM, then open logs, metrics or SSH",
 		Long: `hop searches pods, VMs, Git repositories, packages and tickets in one cockpit.
 
-With no arguments, it opens the unified local web UI.
-With arguments, it opens the pod search TUI unless a selector switches modes.
+With no arguments in a terminal, it opens the general menu (VMs, pods, apps,
+links, files, S3, logins and more). Without a terminal, it serves the unified
+local web UI. With arguments, it opens the pod search TUI unless a selector
+switches modes.
 Prefer the explicit categories when possible:
   hop all <terms...>   unified cockpit across every enabled source
   hop pod <terms...>   search Kubernetes pods
@@ -148,6 +150,9 @@ Examples:
 			return a.prepareHopContext(cmd)
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if len(args) == 0 && terminalInteractive() {
+				return a.runMenuTUI()
+			}
 			if len(args) == 0 && a.multiContexts() {
 				return a.serveWebMulti(cmd, "")
 			}
