@@ -26,6 +26,10 @@
   const loginTitle = el("config-login-title");
   const loginCommand = el("config-login-command");
   const loginDescription = el("config-login-description");
+  const visualPane = el("config-visual-pane");
+  const yamlPane = el("config-yaml-pane");
+  const visualSections = el("config-visual-sections");
+  const tabButtons = Array.prototype.slice.call(document.querySelectorAll(".config-tab"));
   const fields = [
     ["apps", "Apps"],
     ["servers", "Servers"],
@@ -47,7 +51,9 @@
     kubeContexts: null,
     kubeDirty: false,
     kubeReadOnly: false,
-    loginReadOnly: false
+    loginReadOnly: false,
+    visualReadOnly: false,
+    visual: null
   };
 
   function setStatus(text, tone) {
@@ -324,6 +330,228 @@
       .catch(function (error) { setMessage(error.message, "err"); });
   }
 
+  function setTab(name) {
+    tabButtons.forEach(function (button) {
+      const active = button.dataset.tab === name;
+      button.classList.toggle("active", active);
+      button.setAttribute("aria-selected", active ? "true" : "false");
+    });
+    if (visualPane) visualPane.hidden = name !== "visual";
+    if (yamlPane) yamlPane.hidden = name !== "yaml";
+  }
+
+  function itemSummary(section, item) {
+    const parts = [];
+    if (item.host) parts.push(item.host + (item.port ? ":" + item.port : ""));
+    if (item.env) parts.push(item.env);
+    if (item.url) parts.push(item.url);
+    if (item.command) parts.push(item.command);
+    if (item.title && item.title !== item.name) parts.push(item.title);
+    return parts.join(" · ");
+  }
+
+  function fieldValue(item, field) {
+    const value = item[field.key];
+    if (value === undefined || value === null) return "";
+    if (Array.isArray(value)) return value.join(", ");
+    return String(value);
+  }
+
+  function collectItem(form, fields) {
+    const item = {};
+    fields.forEach(function (field) {
+      const input = form.querySelector('[data-key="' + field.key + '"]');
+      if (!input) return;
+      const raw = input.value.trim();
+      if (field.type === "number") {
+        if (raw !== "") item[field.key] = Number(raw);
+      } else if (field.type === "list") {
+        item[field.key] = raw ? raw.split(",").map(function (part) { return part.trim(); }).filter(Boolean) : [];
+      } else {
+        item[field.key] = raw;
+      }
+    });
+    return item;
+  }
+
+  function buildForm(section, item) {
+    const form = document.createElement("form");
+    form.className = "config-visual-form";
+    section.fields.forEach(function (field) {
+      const label = document.createElement("label");
+      label.className = "config-visual-field";
+      const caption = document.createElement("span");
+      caption.textContent = field.label + (field.required ? " *" : "");
+      const input = document.createElement("input");
+      input.type = field.type === "number" ? "number" : "text";
+      input.dataset.key = field.key;
+      input.placeholder = field.placeholder || "";
+      input.value = fieldValue(item || {}, field);
+      if (field.required) input.required = true;
+      label.appendChild(caption);
+      label.appendChild(input);
+      form.appendChild(label);
+    });
+    const actions = document.createElement("div");
+    actions.className = "config-visual-form-actions";
+    const save = document.createElement("button");
+    save.type = "submit";
+    save.className = "primary";
+    save.textContent = item ? "Save" : "Add";
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.className = "ghost";
+    cancel.textContent = "Cancel";
+    cancel.addEventListener("click", function () { form.remove(); });
+    actions.appendChild(save);
+    actions.appendChild(cancel);
+    form.appendChild(actions);
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      saveVisualItem(section.id, collectItem(form, section.fields));
+    });
+    return form;
+  }
+
+  function renderVisual(view) {
+    if (!visualSections) return;
+    state.visual = view || null;
+    state.visualReadOnly = Boolean(view && view.read_only);
+    visualSections.textContent = "";
+    ((view && view.sections) || []).forEach(function (section) {
+      const block = document.createElement("section");
+      block.className = "config-contexts config-visual-section";
+      const head = document.createElement("div");
+      head.className = "config-contexts-head";
+      const titles = document.createElement("div");
+      const kicker = document.createElement("span");
+      kicker.className = "config-kicker";
+      kicker.textContent = section.title;
+      const note = document.createElement("p");
+      note.className = "config-contexts-note";
+      note.textContent = section.description;
+      titles.appendChild(kicker);
+      titles.appendChild(note);
+      head.appendChild(titles);
+      if (!state.visualReadOnly) {
+        const add = document.createElement("button");
+        add.type = "button";
+        add.className = "ghost";
+        add.textContent = "Add";
+        add.addEventListener("click", function () {
+          const existing = block.querySelector(".config-visual-form");
+          if (existing) existing.remove();
+          block.appendChild(buildForm(section, null));
+        });
+        head.appendChild(add);
+      }
+      block.appendChild(head);
+
+      const list = document.createElement("div");
+      list.className = "config-contexts-list";
+      const items = section.items || [];
+      if (!items.length) {
+        const empty = document.createElement("p");
+        empty.className = "config-context-empty";
+        empty.textContent = "No entries yet.";
+        list.appendChild(empty);
+      }
+      items.forEach(function (item) {
+        const card = document.createElement("div");
+        card.className = "config-context-item config-visual-item";
+        const name = document.createElement("span");
+        name.className = "context-name";
+        name.textContent = item.name || "(unnamed)";
+        const meta = document.createElement("span");
+        meta.className = "context-meta";
+        meta.textContent = itemSummary(section, item);
+        card.appendChild(name);
+        card.appendChild(meta);
+        if (!state.visualReadOnly) {
+          const edit = document.createElement("button");
+          edit.type = "button";
+          edit.className = "config-visual-action";
+          edit.textContent = "Edit";
+          edit.addEventListener("click", function () {
+            const existing = block.querySelector(".config-visual-form");
+            if (existing) existing.remove();
+            block.appendChild(buildForm(section, item));
+          });
+          const remove = document.createElement("button");
+          remove.type = "button";
+          remove.className = "config-visual-action config-visual-remove";
+          remove.textContent = "Delete";
+          remove.addEventListener("click", function () { deleteVisualItem(section.id, item.name); });
+          card.appendChild(edit);
+          card.appendChild(remove);
+        }
+        list.appendChild(card);
+      });
+      block.appendChild(list);
+      visualSections.appendChild(block);
+    });
+  }
+
+  function loadVisual() {
+    if (!visualSections) return;
+    fetch("/api/config/visual", { headers: { Accept: "application/json" } })
+      .then(function (response) {
+        return response.json().catch(function () { return {}; }).then(function (body) {
+          if (!response.ok) throw new Error(body.error || "visual config request failed");
+          return body;
+        });
+      })
+      .then(renderVisual)
+      .catch(function (error) {
+        visualSections.textContent = "";
+        const empty = document.createElement("p");
+        empty.className = "config-context-empty";
+        empty.textContent = error.message;
+        visualSections.appendChild(empty);
+      });
+  }
+
+  function saveVisualItem(section, item) {
+    if (state.visualReadOnly) return;
+    fetch("/api/config/visual", {
+      method: "POST",
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify({ section: section, item: item })
+    })
+      .then(function (response) {
+        return response.json().catch(function () { return {}; }).then(function (body) {
+          if (!response.ok) throw new Error(body.error || "save failed");
+          return body;
+        });
+      })
+      .then(function (view) {
+        renderVisual(view);
+        setMessage("Saved. Reloading config…", "ok");
+        load();
+      })
+      .catch(function (error) { setMessage(error.message, "err"); });
+  }
+
+  function deleteVisualItem(section, name) {
+    if (!window.confirm("Delete \"" + name + "\" from " + section + "?")) return;
+    fetch("/api/config/visual?section=" + encodeURIComponent(section) + "&name=" + encodeURIComponent(name), {
+      method: "DELETE",
+      headers: { Accept: "application/json" }
+    })
+      .then(function (response) {
+        return response.json().catch(function () { return {}; }).then(function (body) {
+          if (!response.ok) throw new Error(body.error || "delete failed");
+          return body;
+        });
+      })
+      .then(function (view) {
+        renderVisual(view);
+        setMessage("Deleted. Reloading config…", "ok");
+        load();
+      })
+      .catch(function (error) { setMessage(error.message, "err"); });
+  }
+
   function applyView(view) {
     state.revision = view.revision || "";
     state.original = view.yaml || "";
@@ -359,6 +587,7 @@
     updateDirty();
     loadKubeContexts();
     loadLogins();
+    loadVisual();
   }
 
   function load() {
@@ -426,6 +655,7 @@
         setStatus("saved", "ok");
         loadKubeContexts();
         loadLogins();
+        loadVisual();
       })
       .catch(function (error) {
         setStatus(error.status === 409 ? "stale" : "error", "err");
@@ -454,6 +684,9 @@
   reloadButton.addEventListener("click", reload);
   if (contextsSave) contextsSave.addEventListener("click", saveKubeContexts);
   if (loginForm) loginForm.addEventListener("submit", submitLogin);
+  tabButtons.forEach(function (button) {
+    button.addEventListener("click", function () { setTab(button.dataset.tab); });
+  });
   document.addEventListener("keydown", function (event) {
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
       event.preventDefault();

@@ -36,50 +36,64 @@
 
     <section class="config-card config-tips">
       <span class="config-kicker">good to know</span>
+      <p>Use the Visual tab to add servers, apps, shortcuts and login providers without touching YAML.</p>
       <p>Changes are written to disk immediately. Some runtime services keep their startup snapshot until hop is restarted.</p>
       <p>Secrets stored directly in this file are visible in this local-only editor; prefer <code>*_env</code> fields when possible.</p>
     </section>
   </aside>
 
   <section class="config-editor">
-    <section class="config-contexts" id="config-logins" hidden>
-      <div class="config-contexts-head">
-        <div>
-          <span class="config-kicker">login providers</span>
-          <p class="config-contexts-note" id="config-logins-note">Builtins (aws, gh, gcloud, az, docker, vault) are always available. Add your own command below.</p>
-        </div>
-      </div>
-      <div class="config-contexts-list" id="config-logins-list"></div>
-      <form class="config-login-form" id="config-login-form">
-        <input id="config-login-name" name="name" placeholder="name (aws, gitlab…)" required autocomplete="off">
-        <input id="config-login-title" name="title" placeholder="title (optional)" autocomplete="off">
-        <input id="config-login-command" name="command" placeholder="command (e.g. glab auth login)" required autocomplete="off">
-        <input id="config-login-description" name="description" placeholder="description (optional)" autocomplete="off">
-        <button class="primary" type="submit">Add provider</button>
-      </form>
-    </section>
-    <section class="config-contexts" id="config-contexts" hidden>
-      <div class="config-contexts-head">
-        <div>
-          <span class="config-kicker">kubernetes contexts</span>
-          <p class="config-contexts-note" id="config-contexts-note">Choose which clusters this hop context scans.</p>
-        </div>
-        <button class="ghost" id="config-contexts-save" type="button" disabled>Save selection</button>
-      </div>
-      <div class="config-contexts-list" id="config-contexts-list"></div>
-    </section>
-    <div class="config-editor-head">
-      <div>
-        <span class="config-kicker">yaml document</span>
-        <h2 id="config-file-state">Configuration</h2>
-      </div>
-      <span class="config-status" id="config-status">loading</span>
+    <div class="config-tabs" role="tablist">
+      <button class="config-tab active" id="config-tab-visual" data-tab="visual" type="button" role="tab" aria-selected="true">Visual</button>
+      <button class="config-tab" id="config-tab-yaml" data-tab="yaml" type="button" role="tab" aria-selected="false">YAML</button>
     </div>
-    <textarea id="config-yaml" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" aria-label="hop config YAML" disabled></textarea>
-    <div class="config-editor-foot">
-      <span id="config-line-count" class="muted small">—</span>
-      <span id="config-message" class="config-message" role="status" aria-live="polite"></span>
-      <span id="config-revision" class="config-revision"></span>
+
+    <div class="config-pane" id="config-visual-pane">
+      <div id="config-visual-sections"></div>
+
+      <section class="config-contexts" id="config-logins" hidden>
+        <div class="config-contexts-head">
+          <div>
+            <span class="config-kicker">login providers</span>
+            <p class="config-contexts-note" id="config-logins-note">Builtins (aws, gh, gcloud, az, docker, vault) are always available. Add your own command below.</p>
+          </div>
+        </div>
+        <div class="config-contexts-list" id="config-logins-list"></div>
+        <form class="config-login-form" id="config-login-form">
+          <input id="config-login-name" name="name" placeholder="name (aws, gitlab…)" required autocomplete="off">
+          <input id="config-login-title" name="title" placeholder="title (optional)" autocomplete="off">
+          <input id="config-login-command" name="command" placeholder="command (e.g. glab auth login)" required autocomplete="off">
+          <input id="config-login-description" name="description" placeholder="description (optional)" autocomplete="off">
+          <button class="primary" type="submit">Add provider</button>
+        </form>
+      </section>
+
+      <section class="config-contexts" id="config-contexts" hidden>
+        <div class="config-contexts-head">
+          <div>
+            <span class="config-kicker">kubernetes contexts</span>
+            <p class="config-contexts-note" id="config-contexts-note">Choose which clusters this hop context scans.</p>
+          </div>
+          <button class="ghost" id="config-contexts-save" type="button" disabled>Save selection</button>
+        </div>
+        <div class="config-contexts-list" id="config-contexts-list"></div>
+      </section>
+    </div>
+
+    <div class="config-pane" id="config-yaml-pane" hidden>
+      <div class="config-editor-head">
+        <div>
+          <span class="config-kicker">yaml document</span>
+          <h2 id="config-file-state">Configuration</h2>
+        </div>
+        <span class="config-status" id="config-status">loading</span>
+      </div>
+      <textarea id="config-yaml" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" aria-label="hop config YAML" disabled></textarea>
+      <div class="config-editor-foot">
+        <span id="config-line-count" class="muted small">—</span>
+        <span id="config-message" class="config-message" role="status" aria-live="polite"></span>
+        <span id="config-revision" class="config-revision"></span>
+      </div>
     </div>
   </section>
 </div>
