@@ -180,6 +180,7 @@ hop link grafana
 hop link ticket
 
 # Tickets: open by key, search, or create
+hop issue                     # ticket manager TUI
 hop issue OPS-123
 hop issue "checkout timeout"
 hop issue new "Pod api crashloop" --from-pod api-123
@@ -574,15 +575,18 @@ selector or the web UI requests network search explicitly.
 Features are enabled by default. Disable one without deleting its configuration:
 
 ```bash
-hop features
+hop features                  # interactive toggle manager in a terminal
+hop features --table          # print the table instead of the TUI
 hop features disable tickets
 hop features disable pods shortcuts
 hop features enable pods
 hop features --json
 ```
 
-`hop config sources`, `hop config enable` and `hop config disable` remain
-available as aliases, but `hop features` is the discoverable entry point.
+In the feature manager, `space` or `enter` toggles the selected source, `/`
+filters, `r` reloads, `?` shows help and `q` quits. `hop config sources`,
+`hop config enable` and `hop config disable` remain available as aliases, but
+`hop features` is the discoverable entry point.
 Disabling a feature hides it from the cockpit and blocks its dedicated commands
 instead of failing later on a missing Kubernetes, Jira or Docker dependency.
 
@@ -626,8 +630,16 @@ Plugin items are generic: `id`, `title`, `subtitle`, `description`, `badge`,
 optional `git.exclude` list. It reads the current branch, last commit, author,
 dirty files, ahead/behind state, and origin remote.
 
+In a terminal the command opens the repository manager, even when nothing is
+configured yet. Press `a` to add a repository path, `A` to add a scan root,
+`d` to remove the selected entry, `y` to copy the path, `enter` to open the
+web page or folder, `/` to filter, `r` to reload and `q` to quit. `--table`
+prints the old table, `--json` returns JSON and `--links` prints links.
+
 ```bash
-hop git hop
+hop git                       # repository manager TUI
+hop git hop                   # TUI pre-filtered on "hop"
+hop git --table hop
 hop git --links hop
 hop git --refresh --json
 hop git branch:feature repo:web
@@ -669,9 +681,16 @@ local discovery stays instant and offline by default.
 pods are discovered automatically; add more under `packages.images`.
 GHCR and GitLab container registries are configured by default.
 
+In a terminal the command opens the package manager, even with no images yet.
+Press `a` to add an image to `packages.images`, `d` to remove a configured
+image, `y` to copy the pull command, `enter` to open the registry page, `/` to
+filter, `r` to search registries and `q` to quit. `--table` and `--json` keep
+the scriptable output.
+
 ```bash
-hop pkg nginx
-hop pkg ghcr
+hop pkg                       # package manager TUI
+hop pkg nginx                 # TUI pre-filtered on "nginx"
+hop pkg --table nginx
 hop pkg --json api
 ```
 
@@ -703,8 +722,15 @@ Tag fetching caches results; `search` never writes credentials to disk.
 same command is available as `hop container`, `hop ctr`, `hop docker`, and
 `hop podman`; the last two restrict the engine automatically.
 
+In a terminal the command opens the container manager. Press `enter` for logs,
+`L` to follow logs, `s` for a shell, `I` to inspect, `S` for stats, `y` to copy
+the name, `/` to filter, `r` to reload and `q` to quit. If the engine is not
+reachable the manager still opens and shows the error, so you can fix it and
+press `r` instead of re-running the command. `--table` and `--json` keep the
+scriptable output.
+
 ```bash
-hop ctr                       # every container
+hop ctr                       # container manager TUI
 hop ctr --running
 hop ctr 'image:nginx' 'status:exited'
 hop docker --json             # Docker only
@@ -717,8 +743,7 @@ hop ctr stats deploy-api-1
 Filters include `name:`, `image:`, `status:`, `label:`, `owner:` (Compose
 project), and `env:` (engine). When a name exists in both engines, pass
 `--engine docker` or `--engine podman` to actions. Containers are also a cockpit
-source, so `hop all ctr api` groups them with the other results. There is no
-dedicated container page in the web UI yet.
+source and have a dedicated `/containers` page in the web UI.
 
 ```yaml
 containers:
@@ -934,10 +959,10 @@ Metrics are best effort:
 ### General menu
 
 Running `hop` with no arguments in a terminal opens the general menu instead of
-the web UI. It lists the interactive commands (VMs, pods, apps, links, files,
-S3, logins, diagnostics, containers, repos, packages, tickets, web UI, contexts,
-features, demo) and re-executes the selected one with the current `--config`;
-when it exits, hop returns to the menu.
+the web UI. It lists the interactive commands (VM/server, pod, application, link,
+file, S3 bucket, login, diagnostic, container, repository, package, ticket, web
+UI, context, feature, demo) and re-executes the selected one with the current
+`--config`; when it exits, hop returns to the menu.
 
 | Key | Action |
 |---|---|
@@ -967,10 +992,12 @@ caches and services; the choice is remembered for the next launch.
 
 The UI is split by domain instead of forcing every object type into one search:
 
-- `/` (and `/cockpit`) is the main integrated cockpit: floating build and
-  operate menus over the workspace (hover/focus expands their labels), embedded
-  workspace views in the center, a unified fleet orbit with pan/zoom, live
-  filters, and on-demand application diagnostics;
+- `/` (and `/cockpit`) is the main integrated cockpit: the orbit bubbles are
+  the workspace menus, split into **develop** on the left (repositories,
+  packages, tickets, config) and **operate** on the right (monitoring, servers,
+  Kubernetes, containers, diagnostics). The sidebars mirror that split and the
+  embedded views open in the center. The live pill keeps the orbit current;
+  `r` refreshes the current view;
 - `/dashboard` is the Kubernetes dashboard: pod readiness, restarts, CPU and
   memory from metrics-server, grouping by
   environment/application/cluster/namespace, per-group health, node capacity,
@@ -1031,9 +1058,9 @@ PVC, Node); click any node for facts and a copyable `kubectl` command.
 | `hop features enable FEATURE...` | Enable one or more features |
 | `hop features disable FEATURE...` | Disable one or more features |
 | `hop all [terms...]` | Unified cockpit TUI, aliases `cockpit`, `everything` |
-| `hop git [terms...]` | Search local Git repos, aliases `repos`, `repo` |
-| `hop pkg [terms...]` | Search container images, aliases `packages`, `registry` |
-| `hop containers [terms...]` | Search Docker/Podman, aliases `container`, `ctr`, `docker`, `podman` |
+| `hop git [terms...]` | Repository manager TUI; `--table`, `--json`; aliases `repos`, `repo`, `repository`, `repositories` |
+| `hop pkg [terms...]` | Package manager TUI; `--table`, `--json`; aliases `packages`, `package`, `registry` |
+| `hop containers [terms...]` | Container manager TUI; `--table`, `--json`; aliases `container`, `ctr`, `docker`, `podman` |
 | `hop file [SOURCE[:PATH]]` | Browse local/SSH files (TUI in a terminal); aliases `files`, `fs`, `--json` |
 | `hop file ls [TARGET]` | List local/SSH sources or directories |
 | `hop file cat TARGET` | Stream a local/SSH file to stdout |
@@ -1058,7 +1085,7 @@ PVC, Node); click any node for facts and a copyable `kubectl` command.
 | `hop diag app NAME` | Diagnose one app; `--tui` opens the live TUI |
 | `hop app [NAME]` | App status and live probe TUI; `--table`, `--json`, `--link NAME [--open]`, alias `apps` |
 | `hop link [keywords...]` | Open a browser shortcut; TUI with no terms, alias `links` |
-| `hop issue [key\|terms...]` | Open, search or create tickets |
+| `hop issue [key\|terms...]` | Ticket manager TUI, or open/search; aliases `ticket`, `tickets`, `issues`; `--table` |
 | `hop issue new [title...]` | Create a ticket, optional `--from-pod` / `--from-vm` |
 | `hop issue providers` | List configured issue providers |
 | `hop <provider> ...` | Provider alias, e.g. `hop jira OPS-123` |
@@ -1077,7 +1104,7 @@ PVC, Node); click any node for facts and a copyable `kubectl` command.
 | `hop config shortcut add NAME URL ...` | Add or update a browser shortcut |
 | `hop config shortcut list` | List browser shortcuts |
 | `hop config shortcut remove NAME` | Remove a browser shortcut |
-| `hop contexts` | List contexts, alias `ctx` |
+| `hop contexts` | Manage hop contexts (TUI in a terminal), aliases `ctx`, `context` |
 | `hop config init` | Create an example configuration |
 | `hop config path` | Print the effective config path |
 | `hop config show` | Print the resolved config |
@@ -1141,12 +1168,22 @@ Additional `*.yaml` or `*.yml` files in `contexts/` become contexts named after
 the file. Create one by adding a file; no registry or index is required.
 
 ```bash
+hop contexts                  # interactive hop context manager in a terminal
+hop contexts --table          # print the hop context table
+hop contexts --json           # JSON output
 hop --hop-context work
 hop config context            # list contexts, mark the default
 hop config context init lab    # create contexts/lab.yaml
 hop config context use work   # remember work for future launches
 HOP_CONTEXT=work hop web      # one-shot override
 ```
+
+`hop contexts` only manages hop contexts. In the manager, `enter` (or `u`) uses
+the selected context, `a` adds one, `e` renames it, `E` edits its YAML file in
+`$EDITOR`, `d` deletes it, `/` filters, `r` reloads, `?` shows help and `q`
+quits. The base `config.yaml` is the `default` context and cannot be renamed or
+deleted. Kubernetes contexts are managed from the pod TUI (`c`) or the web
+`Config` page, not from `hop contexts`.
 
 If several contexts exist, interactive launches ask which one to use. Scripts
 and non-interactive commands use the persisted default (`active-context`), then
@@ -1340,7 +1377,13 @@ Without an explicit time range, `{from}` is now − 1 hour and `{to}` is now.
 `hop issue` never asks for `--provider`. It detects ticket keys, uses the
 configured default provider, or prompts a menu when several providers match.
 
+With no arguments in a terminal, `hop issue` opens the ticket manager even when
+no ticket is loaded: `n` creates a ticket, `/` searches every configured
+provider, `enter` opens the selected ticket, `y` copies its key, `r` repeats the
+search, `?` shows help and `q` quits. `--table` keeps the non-interactive help.
+
 ```bash
+hop issue                      # ticket manager TUI
 hop issue OPS-123              # open a ticket
 hop issue "checkout timeout"   # search all configured providers
 hop issue new "Pod api crashloop" --from-pod api-123

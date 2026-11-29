@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 
+	"github.com/SlimaineB/hop/internal/actions"
 	"github.com/SlimaineB/hop/internal/app"
 	"github.com/SlimaineB/hop/internal/config"
 	"github.com/SlimaineB/hop/internal/plugin"
@@ -36,7 +38,7 @@ In a terminal this opens the unified cockpit TUI with live watch. Otherwise it
 prints grouped results.`,
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, _, err := config.Load(a.configPath)
+			cfg, _, err := config.Load(a.resolvedConfigPath())
 			if err != nil {
 				return err
 			}
@@ -138,12 +140,14 @@ func runUnifiedTUI(registry *plugin.Registry, launcher *webLauncher, query strin
 
 func (a *App) newGitCommand() *cobra.Command {
 	var asJSON bool
+	var asTable bool
+	var asTUI bool
 	var refresh bool
 	var links bool
 	var remote bool
 	cmd := &cobra.Command{
 		Use:     "git [terms...]",
-		Aliases: []string{"repos", "repo"},
+		Aliases: []string{"repos", "repo", "repository", "repositories"},
 		Short:   "Search local and GitLab repositories",
 		Long: `Search local Git repositories discovered under the configured roots.
 With --remote, also search GitLab projects (providers.gitlab) so you can find a
@@ -151,12 +155,17 @@ repository before cloning it. GitHub and GitLab remotes get branch, commit and
 merge-request links.`,
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, _, err := config.Load(a.configPath)
+			cfg, _, err := config.Load(a.resolvedConfigPath())
 			if err != nil {
 				return err
 			}
 			if err := requireFeature(cfg, "repos", "Git repositories"); err != nil {
 				return err
+			}
+			query := strings.Join(args, " ")
+			interactive := term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd()))
+			if (asTUI || interactive) && !asJSON && !asTable && !links && !remote && !refresh {
+				return a.runReposTUI(query)
 			}
 			service := repos.New(cfg)
 			if remote && !service.RemoteEnabled() {
@@ -165,7 +174,6 @@ merge-request links.`,
 			if !service.Enabled() && !(remote && service.RemoteEnabled()) {
 				return fmt.Errorf("no Git roots configured; add git.roots or git.repos to %s", a.resolvedConfigPath())
 			}
-			query := strings.Join(args, " ")
 			if refresh && service.Enabled() {
 				if _, err := service.Refresh(cmd.Context()); err != nil {
 					return err
@@ -255,10 +263,100 @@ merge-request links.`,
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "JSON output")
+	cmd.Flags().BoolVar(&asTable, "table", false, "print a table instead of the TUI")
+	cmd.Flags().BoolVar(&asTUI, "tui", false, "open the interactive repository manager")
 	cmd.Flags().BoolVar(&refresh, "refresh", false, "rescan Git roots before searching")
 	cmd.Flags().BoolVar(&links, "links", false, "print repository, branch, commit and MR links")
 	cmd.Flags().BoolVarP(&remote, "remote", "r", false, "also search GitLab projects (providers.gitlab)")
 	return cmd
+}
+
+func (a *App) runReposTUI(initial string) error {
+	load := func() ([]tui.RepoItem, error) {
+		cfg, _, err := config.Load(a.resolvedConfigPath())
+		if err != nil {
+			return nil, err
+		}
+		service := repos.New(cfg)
+		if !service.Enabled() {
+			return nil, nil
+		}
+		hits, err := service.Search(context.Background(), "", 500)
+		if err != nil {
+			return nil, err
+		}
+		return repoItems(hits), nil
+	}
+	items, err := load()
+	if err != nil {
+		return err
+	}
+	model := tui.NewRepos(tui.RepoOptions{
+		Items:    items,
+		Initial:  initial,
+		OpenURL:  actions.OpenBrowser,
+		CopyText: actions.Copy,
+		OpenPath: openLocalPath,
+		Add: func(path string, root bool) error {
+			_, err := config.AddGitPath(a.resolvedConfigPath(), path, root)
+			return err
+		},
+		Remove: a.removeGitPath,
+		Reload: load,
+	})
+	_, err = tea.NewProgram(model, tea.WithAltScreen()).Run()
+	return err
+}
+
+func repoItems(hits []repos.Hit) []tui.RepoItem {
+	items := make([]tui.RepoItem, 0, len(hits))
+	for _, hit := range hits {
+		repo := hit.Repo
+		state := "clean"
+		if repo.Dirty {
+			state = fmt.Sprintf("%d changed", repo.Changed)
+		}
+		if repo.Ahead > 0 {
+			state += fmt.Sprintf(" +%d", repo.Ahead)
+		}
+		if repo.Behind > 0 {
+			state += fmt.Sprintf(" -%d", repo.Behind)
+		}
+		url := repo.WebURL
+		if url == "" {
+			url = repo.Links.Repo
+		}
+		items = append(items, tui.RepoItem{
+			Name:     repo.Name,
+			Path:     repo.Path,
+			Branch:   repo.Branch,
+			State:    state,
+			Commit:   repo.CommitShort,
+			Subject:  repo.Subject,
+			Provider: repo.Provider,
+			WebURL:   url,
+			Remote:   repo.Remote,
+		})
+	}
+	return items
+}
+
+func (a *App) removeGitPath(path string) error {
+	cfg, _, err := config.Load(a.resolvedConfigPath())
+	if err != nil {
+		return err
+	}
+	for _, repo := range cfg.Git.Repos {
+		if config.SamePath(repo, path) {
+			_, err := config.RemoveGitPath(a.resolvedConfigPath(), path, false)
+			return err
+		}
+	}
+	if root, ok := config.FindGitRoot(cfg.Git.Roots, path); ok {
+		_, err := config.RemoveGitPath(a.resolvedConfigPath(), root, true)
+		return err
+	}
+	return fmt.Errorf("%s is not configured in git.repos or git.roots", path)
 }
 
 func shortTimestamp(value string) string {
@@ -271,23 +369,29 @@ func shortTimestamp(value string) string {
 
 func (a *App) newPkgCommand() *cobra.Command {
 	var asJSON bool
+	var asTable bool
+	var asTUI bool
 	cmd := &cobra.Command{
 		Use:     "pkg [terms...]",
-		Aliases: []string{"packages", "registry"},
+		Aliases: []string{"packages", "package", "registry"},
 		Short:   "Search container images and packages",
 		Long: `Search container images in GHCR, GitLab and custom registries, plus images
 detected in your pods. Tags are fetched on demand.`,
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, _, err := config.Load(a.configPath)
+			cfg, _, err := config.Load(a.resolvedConfigPath())
 			if err != nil {
 				return err
 			}
 			if err := requireFeature(cfg, "packages", "packages"); err != nil {
 				return err
 			}
-			service := containerregistry.New(cfg)
 			query := strings.Join(args, " ")
+			interactive := term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd()))
+			if (asTUI || interactive) && !asJSON && !asTable {
+				return a.runPackagesTUI(query)
+			}
+			service := containerregistry.New(cfg)
 			hits, warnings, err := service.Search(cmd.Context(), query, 100)
 			if err != nil {
 				return err
@@ -316,5 +420,81 @@ detected in your pods. Tags are fetched on demand.`,
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "JSON output")
+	cmd.Flags().BoolVar(&asTable, "table", false, "print a table instead of the TUI")
+	cmd.Flags().BoolVar(&asTUI, "tui", false, "open the interactive package manager")
 	return cmd
+}
+
+func (a *App) runPackagesTUI(initial string) error {
+	loadConfig := func() (*config.Config, error) {
+		cfg, _, err := config.Load(a.resolvedConfigPath())
+		return cfg, err
+	}
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	service := containerregistry.New(cfg)
+	explicit := map[string]bool{}
+	for _, image := range cfg.Packages.Images {
+		explicit[strings.TrimSpace(image)] = true
+	}
+	items, _, err := service.SearchLocal("", 200)
+	if err != nil {
+		return err
+	}
+	load := func() ([]tui.PackageItem, error) {
+		cfg, err := loadConfig()
+		if err != nil {
+			return nil, err
+		}
+		service := containerregistry.New(cfg)
+		hits, _, err := service.Search(context.Background(), "", 200)
+		if err != nil {
+			return nil, err
+		}
+		explicit := map[string]bool{}
+		for _, image := range cfg.Packages.Images {
+			explicit[strings.TrimSpace(image)] = true
+		}
+		return packageItems(hits, explicit), nil
+	}
+	model := tui.NewPackages(tui.PackageOptions{
+		Items:    packageItems(items, explicit),
+		Initial:  initial,
+		OpenURL:  actions.OpenBrowser,
+		CopyText: actions.Copy,
+		Add: func(image string) error {
+			_, err := config.AddPackageImage(a.resolvedConfigPath(), image)
+			return err
+		},
+		Remove: func(image string) error {
+			_, err := config.RemovePackageImage(a.resolvedConfigPath(), image)
+			return err
+		},
+		Reload: load,
+	})
+	_, err = tea.NewProgram(model, tea.WithAltScreen()).Run()
+	return err
+}
+
+func packageItems(hits []containerregistry.Hit, explicit map[string]bool) []tui.PackageItem {
+	items := make([]tui.PackageItem, 0, len(hits))
+	for _, hit := range hits {
+		image := hit.Image
+		url := image.WebURL
+		if url == "" {
+			url = image.Links.Web
+		}
+		items = append(items, tui.PackageItem{
+			Image:    image.Reference,
+			Registry: image.Registry,
+			Provider: image.Provider,
+			Tags:     strings.Join(image.Tags, ", "),
+			Pull:     image.Pull,
+			WebURL:   url,
+			Explicit: explicit[strings.TrimSpace(image.Reference)],
+		})
+	}
+	return items
 }

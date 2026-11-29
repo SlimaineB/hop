@@ -189,6 +189,132 @@ func (s *ContextSet) ContextPath(name string) (string, error) {
 	return filepath.Join(s.Dir, name+contextYAMLExt), nil
 }
 
+// Create writes a new hop context config file and adds it to the set.
+func (s *ContextSet) Create(name string) (Context, error) {
+	name = strings.TrimSpace(name)
+	if s == nil {
+		return Context{}, fmt.Errorf("hop contexts are not configured")
+	}
+	if _, ok := s.Find(name); ok {
+		return Context{}, fmt.Errorf("hop context %q already exists", name)
+	}
+	path, err := s.ContextPath(name)
+	if err != nil {
+		return Context{}, err
+	}
+	if _, err := os.Stat(path); err == nil {
+		return Context{}, fmt.Errorf("hop context file already exists: %s", path)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return Context{}, fmt.Errorf("check hop context %s: %w", path, err)
+	}
+	created, err := Init(path)
+	if err != nil {
+		return Context{}, err
+	}
+	ctx := Context{Name: name, Path: created}
+	s.Contexts = append(s.Contexts, ctx)
+	sort.Slice(s.Contexts, func(i, j int) bool { return s.Contexts[i].Name < s.Contexts[j].Name })
+	if s.DefaultName == "" {
+		if err := s.SetDefault(name); err != nil {
+			return ctx, err
+		}
+	}
+	return ctx, nil
+}
+
+// Rename renames a hop context config file. The base "default" context cannot
+// be renamed because it is the base config file itself.
+func (s *ContextSet) Rename(oldName, newName string) (Context, error) {
+	oldName = strings.TrimSpace(oldName)
+	newName = strings.TrimSpace(newName)
+	if s == nil {
+		return Context{}, fmt.Errorf("hop contexts are not configured")
+	}
+	if oldName == "default" {
+		return Context{}, fmt.Errorf("the default context is the base config and cannot be renamed")
+	}
+	ctx, ok := s.Find(oldName)
+	if !ok {
+		return Context{}, fmt.Errorf("unknown hop context %q", oldName)
+	}
+	if oldName == newName {
+		return ctx, nil
+	}
+	if !ValidContextName(newName) {
+		return Context{}, fmt.Errorf("invalid hop context name %q: use letters, digits, dot, dash or underscore", newName)
+	}
+	if _, ok := s.Find(newName); ok {
+		return Context{}, fmt.Errorf("hop context %q already exists", newName)
+	}
+	newPath, err := s.ContextPath(newName)
+	if err != nil {
+		return Context{}, err
+	}
+	if _, err := os.Stat(newPath); err == nil {
+		return Context{}, fmt.Errorf("hop context file already exists: %s", newPath)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return Context{}, fmt.Errorf("check hop context %s: %w", newPath, err)
+	}
+	if err := os.Rename(ctx.Path, newPath); err != nil {
+		return Context{}, fmt.Errorf("rename hop context %s: %w", ctx.Path, err)
+	}
+	renamed := Context{Name: newName, Path: newPath}
+	for i := range s.Contexts {
+		if s.Contexts[i].Name == oldName {
+			s.Contexts[i] = renamed
+			break
+		}
+	}
+	sort.Slice(s.Contexts, func(i, j int) bool { return s.Contexts[i].Name < s.Contexts[j].Name })
+	if s.DefaultName == oldName {
+		if err := s.SetDefault(newName); err != nil {
+			return renamed, err
+		}
+	}
+	return renamed, nil
+}
+
+// Delete removes a hop context config file. The base "default" context cannot
+// be deleted because it is the base config file itself.
+func (s *ContextSet) Delete(name string) error {
+	name = strings.TrimSpace(name)
+	if s == nil {
+		return fmt.Errorf("hop contexts are not configured")
+	}
+	if name == "default" {
+		return fmt.Errorf("the default context is the base config; remove %s manually", s.BasePath)
+	}
+	ctx, ok := s.Find(name)
+	if !ok {
+		return fmt.Errorf("unknown hop context %q", name)
+	}
+	if err := os.Remove(ctx.Path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("delete hop context %s: %w", ctx.Path, err)
+	}
+	kept := s.Contexts[:0]
+	for _, item := range s.Contexts {
+		if item.Name != name {
+			kept = append(kept, item)
+		}
+	}
+	s.Contexts = kept
+	if s.DefaultName != name {
+		return nil
+	}
+	if len(s.Contexts) == 0 {
+		s.DefaultName = ""
+		if err := os.Remove(s.StatePath); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("clear hop context state %s: %w", s.StatePath, err)
+		}
+		return nil
+	}
+	fallback := s.Contexts[0].Name
+	if _, ok := s.Find("default"); ok {
+		fallback = "default"
+	}
+	return s.SetDefault(fallback)
+}
+
 func readActiveContext(path string) string {
 	data, err := os.ReadFile(path)
 	if err != nil {

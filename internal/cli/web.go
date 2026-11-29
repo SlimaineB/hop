@@ -233,7 +233,7 @@ the selected/default context and shows a context selector in the header.`,
 			if a.multiContexts() {
 				return a.serveWebMulti(cmd, query)
 			}
-			cfg, _, err := config.Load(a.configPath)
+			cfg, _, err := config.Load(a.resolvedConfigPath())
 			if err != nil {
 				return err
 			}

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -8,15 +9,18 @@ import (
 	"strings"
 	"text/tabwriter"
 
+	tea "github.com/charmbracelet/bubbletea"
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 
+	"github.com/SlimaineB/hop/internal/actions"
 	"github.com/SlimaineB/hop/internal/config"
 	"github.com/SlimaineB/hop/internal/containers"
+	"github.com/SlimaineB/hop/internal/tui"
 )
 
 func (a *App) loadContainerService() (*containers.Service, error) {
-	cfg, _, err := config.Load(a.configPath)
+	cfg, _, err := config.Load(a.resolvedConfigPath())
 	if err != nil {
 		return nil, err
 	}
@@ -33,6 +37,8 @@ func (a *App) loadContainerService() (*containers.Service, error) {
 func (a *App) newContainersCommand() *cobra.Command {
 	var (
 		asJSON  bool
+		asTable bool
+		asTUI   bool
 		engine  string
 		refresh bool
 		running bool
@@ -48,6 +54,10 @@ Use name:, image:, status:, label:, owner: (compose project) and env:
 (engine) filters. Actions are available as subcommands.`,
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			interactive := term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd()))
+			if (asTUI || interactive) && !asJSON && !asTable && engine == "" && !running {
+				return a.runContainersTUI(strings.Join(args, " "))
+			}
 			service, err := a.loadContainerService()
 			if err != nil {
 				return err
@@ -105,6 +115,8 @@ Use name:, image:, status:, label:, owner: (compose project) and env:
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "JSON output")
+	cmd.Flags().BoolVar(&asTable, "table", false, "print a table instead of the TUI")
+	cmd.Flags().BoolVar(&asTUI, "tui", false, "open the interactive container manager")
 	cmd.Flags().StringVar(&engine, "engine", "", "filter by engine (docker or podman)")
 	cmd.Flags().BoolVar(&refresh, "refresh", false, "refresh the container list")
 	cmd.Flags().BoolVar(&running, "running", false, "only running containers")
@@ -115,6 +127,96 @@ Use name:, image:, status:, label:, owner: (compose project) and env:
 		a.newContainerStatsCommand(),
 	)
 	return cmd
+}
+
+func (a *App) runContainersTUI(initial string) error {
+	load := func() ([]tui.ContainerItem, error) {
+		cfg, _, err := config.Load(a.resolvedConfigPath())
+		if err != nil {
+			return nil, err
+		}
+		if err := requireFeature(cfg, "containers", "containers"); err != nil {
+			return nil, err
+		}
+		service := containers.New(cfg)
+		if !service.Enabled() {
+			return nil, nil
+		}
+		hits, _, err := service.Search(context.Background(), "", 200)
+		if err != nil {
+			return nil, err
+		}
+		return containerItems(hits), nil
+	}
+	items, loadErr := load()
+	cfg, _, err := config.Load(a.resolvedConfigPath())
+	if err != nil {
+		return err
+	}
+	service := containers.New(cfg)
+	hint := ""
+	if loadErr != nil {
+		hint = loadErr.Error()
+	} else if !service.Enabled() {
+		hint = "no Docker or Podman engine found; install one or configure containers.engines"
+	}
+	find := func(item tui.ContainerItem) (containers.Container, error) {
+		return service.Find(context.Background(), item.Engine, item.Name)
+	}
+	model := tui.NewContainers(tui.ContainerOptions{
+		Items:     items,
+		Initial:   initial,
+		EmptyHint: hint,
+		Reload:    load,
+		Logs: func(item tui.ContainerItem, follow bool) (*exec.Cmd, error) {
+			container, err := find(item)
+			if err != nil {
+				return nil, err
+			}
+			return service.LogsCommand(context.Background(), container, follow, 200)
+		},
+		Shell: func(item tui.ContainerItem) (*exec.Cmd, error) {
+			container, err := find(item)
+			if err != nil {
+				return nil, err
+			}
+			return service.ShellCommand(context.Background(), container, true, nil)
+		},
+		Inspect: func(item tui.ContainerItem) (*exec.Cmd, error) {
+			container, err := find(item)
+			if err != nil {
+				return nil, err
+			}
+			return service.CommandContext(context.Background(), container, "inspect", container.ID)
+		},
+		Stats: func(item tui.ContainerItem) (*exec.Cmd, error) {
+			container, err := find(item)
+			if err != nil {
+				return nil, err
+			}
+			return service.StatsCommand(context.Background(), container, false)
+		},
+		CopyText: actions.Copy,
+	})
+	_, err = tea.NewProgram(model, tea.WithAltScreen()).Run()
+	return err
+}
+
+func containerItems(hits []containers.Hit) []tui.ContainerItem {
+	items := make([]tui.ContainerItem, 0, len(hits))
+	for _, hit := range hits {
+		item := hit.Container
+		items = append(items, tui.ContainerItem{
+			Engine:  item.Engine,
+			Name:    item.Name,
+			Image:   item.Image,
+			State:   item.State,
+			Status:  item.Status,
+			Ports:   item.Ports,
+			Project: item.Project,
+		})
+	}
+	return items
 }
 
 func (a *App) newContainerLogsCommand() *cobra.Command {

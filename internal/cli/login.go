@@ -33,7 +33,7 @@ func (a *App) newLoginCommand() *cobra.Command {
 			"the box and can be overridden in login.services.",
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, _, err := config.Load(a.configPath)
+			cfg, _, err := config.Load(a.resolvedConfigPath())
 			if err != nil {
 				return err
 			}
@@ -92,7 +92,7 @@ func (a *App) runLoginTUI(configured []config.LoginConfig) error {
 				return err
 			},
 			Reload: func() ([]config.LoginConfig, map[string]bool, error) {
-				cfg, _, err := config.Load(a.configPath)
+				cfg, _, err := config.Load(a.resolvedConfigPath())
 				if err != nil {
 					return nil, nil, err
 				}

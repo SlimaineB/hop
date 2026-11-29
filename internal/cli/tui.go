@@ -33,7 +33,7 @@ func (a *App) runTUI(service *app.Service, cfg *config.Config, query string) err
 				return err
 			}
 		}
-		nextCfg, _, err := config.Load(a.configPath)
+		nextCfg, _, err := config.Load(a.resolvedConfigPath())
 		if err != nil {
 			return err
 		}

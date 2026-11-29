@@ -156,7 +156,7 @@ Examples:
 			if len(args) == 0 && a.multiContexts() {
 				return a.serveWebMulti(cmd, "")
 			}
-			cfg, path, err := config.Load(a.configPath)
+			cfg, path, err := config.Load(a.resolvedConfigPath())
 			if err != nil {
 				return err
 			}

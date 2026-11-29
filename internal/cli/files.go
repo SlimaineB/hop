@@ -39,7 +39,7 @@ type fileCommandSpec struct {
 }
 
 func (a *App) loadFileService() (*files.Service, error) {
-	cfg, _, err := config.Load(a.configPath)
+	cfg, _, err := config.Load(a.resolvedConfigPath())
 	if err != nil {
 		return nil, err
 	}
@@ -50,7 +50,7 @@ func (a *App) loadFileService() (*files.Service, error) {
 }
 
 func (a *App) loadS3Service() (*files.Service, error) {
-	cfg, _, err := config.Load(a.configPath)
+	cfg, _, err := config.Load(a.resolvedConfigPath())
 	if err != nil {
 		return nil, err
 	}
@@ -88,7 +88,7 @@ Examples:
 func (a *App) newS3Command() *cobra.Command {
 	cmd := a.newFileLikeCommand(fileCommandSpec{
 		use:     "s3 [SOURCE[:BUCKET[/PREFIX]]]",
-		aliases: []string{"buckets"},
+		aliases: []string{"buckets", "bucket"},
 		short:   "List, copy and serve S3 buckets",
 		long: `List S3 buckets and objects, then drill down with SOURCE:BUCKET/PREFIX. With
 no target in a terminal, an interactive browser opens. With no 's3.sources',

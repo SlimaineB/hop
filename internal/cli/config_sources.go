@@ -30,7 +30,7 @@ func (a *App) newConfigSourcesCommand() *cobra.Command {
 		Aliases: []string{"plugins", "options", "status"},
 		Short:   "List search sources and their enabled state",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, path, err := config.Load(a.configPath)
+			cfg, path, err := config.Load(a.resolvedConfigPath())
 			if err != nil {
 				return err
 			}
@@ -97,7 +97,7 @@ Examples:
 }
 
 func (a *App) toggleSources(cmd *cobra.Command, args []string, enabled bool) error {
-	cfg, path, err := config.Load(a.configPath)
+	cfg, path, err := config.Load(a.resolvedConfigPath())
 	if err != nil {
 		return err
 	}

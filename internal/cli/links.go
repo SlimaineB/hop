@@ -34,7 +34,7 @@ shortcuts, or --print to output the URL.
 TUI keys: enter/o open, y copy the URL, e edit, a add, d delete.`,
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, configPath, err := config.Load(a.configPath)
+			cfg, configPath, err := config.Load(a.resolvedConfigPath())
 			if err != nil {
 				return err
 			}

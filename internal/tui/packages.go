@@ -1,0 +1,538 @@
+package tui
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/charmbracelet/bubbles/textinput"
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+)
+
+// PackageItem is one container image shown by the package manager.
+type PackageItem struct {
+	Image    string
+	Registry string
+	Provider string
+	Tags     string
+	Pull     string
+	WebURL   string
+	Explicit bool
+}
+
+// PackageOptions wires the package manager to the CLI.
+type PackageOptions struct {
+	Items    []PackageItem
+	Initial  string
+	OpenURL  func(url string) error
+	CopyText func(value string) error
+	Add      func(image string) error
+	Remove   func(image string) error
+	Reload   func() ([]PackageItem, error)
+}
+
+type packageForm struct {
+	input textinput.Model
+	err   string
+}
+
+func newPackageForm() *packageForm {
+	input := textinput.New()
+	input.Placeholder = "ex: ghcr.io/org/app:latest"
+	input.CharLimit = 500
+	input.Width = 64
+	input.Focus()
+	input.CursorEnd()
+	return &packageForm{input: input}
+}
+
+func (f *packageForm) resize(width int) {
+	f.input.Width = max(24, min(90, width-24))
+}
+
+// PackagesModel is the interactive package manager.
+type PackagesModel struct {
+	opts PackageOptions
+
+	all   []PackageItem
+	hits  []PackageItem
+	query string
+	input textinput.Model
+
+	width  int
+	height int
+
+	cursor int
+	offset int
+
+	editing       bool
+	help          bool
+	form          *packageForm
+	confirmDelete bool
+	status        string
+}
+
+func NewPackages(opts PackageOptions) PackagesModel {
+	input := textinput.New()
+	input.Placeholder = "filter packages"
+	input.Prompt = "› "
+	input.CharLimit = 200
+	input.Width = 64
+
+	model := PackagesModel{
+		opts:   opts,
+		all:    append([]PackageItem(nil), opts.Items...),
+		query:  strings.TrimSpace(opts.Initial),
+		input:  input,
+		width:  110,
+		height: 30,
+	}
+	model.input.SetValue(model.query)
+	model.input.CursorEnd()
+	model.applyFilter("")
+	return model
+}
+
+func (m PackagesModel) Init() tea.Cmd { return nil }
+
+func (m PackagesModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		m.width = msg.Width
+		m.height = msg.Height
+		m.input.Width = max(24, min(80, m.width-16))
+		if m.form != nil {
+			m.form.resize(m.width)
+		}
+		m.ensureVisible()
+		return m, nil
+	case tea.KeyMsg:
+		return m.handleKey(msg)
+	case statusMsg:
+		if msg.err != nil {
+			m.status = msg.text + ": " + msg.err.Error()
+		} else {
+			m.status = msg.text
+		}
+		return m, nil
+	}
+	return m, nil
+}
+
+func (m PackagesModel) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	key := msg.String()
+	if key == "ctrl+c" {
+		return m, tea.Quit
+	}
+	if m.form != nil {
+		return m.handleFormKey(msg)
+	}
+	if m.help {
+		switch key {
+		case "esc", "?", "q", "enter":
+			m.help = false
+		}
+		return m, nil
+	}
+	if m.confirmDelete {
+		switch key {
+		case "y", "enter":
+			return m.deleteSelected()
+		case "n", "esc":
+			m.confirmDelete = false
+			m.status = ""
+		}
+		return m, nil
+	}
+	if m.editing {
+		switch key {
+		case "enter", "tab":
+			m.editing = false
+			m.input.Blur()
+			m.query = strings.TrimSpace(m.input.Value())
+			m.input.SetValue(m.query)
+			m.applyFilter("")
+			return m, nil
+		case "esc":
+			m.editing = false
+			m.input.Blur()
+			m.input.SetValue(m.query)
+			m.applyFilter("")
+			return m, nil
+		}
+		before := m.input.Value()
+		focus := m.selectedImage()
+		var cmd tea.Cmd
+		m.input, cmd = m.input.Update(msg)
+		if m.input.Value() != before {
+			m.query = strings.TrimSpace(m.input.Value())
+			m.applyFilter(focus)
+		}
+		return m, cmd
+	}
+
+	switch key {
+	case "q":
+		return m, tea.Quit
+	case "?":
+		m.help = true
+	case "/", "i":
+		m.editing = true
+		m.input.Focus()
+		m.input.SetValue(m.query)
+		m.input.CursorEnd()
+	case "up", "k":
+		m.moveCursor(-1)
+	case "down", "j":
+		m.moveCursor(1)
+	case "pgup":
+		m.moveCursor(-m.visibleRows())
+	case "pgdown":
+		m.moveCursor(m.visibleRows())
+	case "g":
+		m.cursor = 0
+		m.ensureVisible()
+	case "G":
+		m.cursor = max(0, len(m.hits)-1)
+		m.ensureVisible()
+	case "enter", "o":
+		return m, m.openCmd()
+	case "y":
+		return m, m.copyCmd()
+	case "a":
+		m.form = newPackageForm()
+		m.form.resize(m.width)
+		m.status = ""
+	case "d":
+		if item, ok := m.selected(); ok && item.Explicit {
+			m.confirmDelete = true
+			m.status = ""
+		} else if ok {
+			m.status = "only packages.images entries can be removed"
+		}
+	case "r":
+		m.reload(m.selectedImage())
+	case "esc":
+		m.status = ""
+	}
+	return m, nil
+}
+
+func (m PackagesModel) handleFormKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	switch msg.String() {
+	case "esc":
+		m.form = nil
+		m.status = ""
+		return m, nil
+	case "enter":
+		return m.saveForm()
+	}
+	var cmd tea.Cmd
+	m.form.input, cmd = m.form.input.Update(msg)
+	m.form.err = ""
+	return m, cmd
+}
+
+func (m PackagesModel) saveForm() (tea.Model, tea.Cmd) {
+	form := m.form
+	image := strings.TrimSpace(form.input.Value())
+	if image == "" {
+		form.err = "image is required"
+		return m, nil
+	}
+	if m.opts.Add == nil {
+		form.err = "adding packages is not available"
+		return m, nil
+	}
+	if err := m.opts.Add(image); err != nil {
+		form.err = err.Error()
+		return m, nil
+	}
+	m.form = nil
+	m.status = "added package " + image
+	m.reload(image)
+	return m, nil
+}
+
+func (m PackagesModel) deleteSelected() (tea.Model, tea.Cmd) {
+	item, ok := m.selected()
+	m.confirmDelete = false
+	if !ok {
+		return m, nil
+	}
+	if m.opts.Remove == nil {
+		m.status = "remove is not available"
+		return m, nil
+	}
+	if err := m.opts.Remove(item.Image); err != nil {
+		m.status = "remove: " + err.Error()
+		return m, nil
+	}
+	m.status = "removed " + item.Image
+	m.reload("")
+	return m, nil
+}
+
+func (m PackagesModel) openCmd() tea.Cmd {
+	item, ok := m.selected()
+	if !ok || item.WebURL == "" || m.opts.OpenURL == nil {
+		return nil
+	}
+	open := m.opts.OpenURL
+	url := item.WebURL
+	return func() tea.Msg {
+		if err := open(url); err != nil {
+			return statusMsg{text: "open " + item.Image, err: err}
+		}
+		return statusMsg{text: "opened " + item.Image}
+	}
+}
+
+func (m PackagesModel) copyCmd() tea.Cmd {
+	item, ok := m.selected()
+	if !ok {
+		return nil
+	}
+	value := item.Pull
+	if value == "" {
+		value = item.Image
+	}
+	copyText := m.opts.CopyText
+	return func() tea.Msg {
+		if copyText == nil {
+			return statusMsg{text: "copy " + value, err: fmt.Errorf("copy is not available")}
+		}
+		if err := copyText(value); err != nil {
+			return statusMsg{text: "copy " + value, err: err}
+		}
+		return statusMsg{text: "copied " + value}
+	}
+}
+
+func (m *PackagesModel) reload(focus string) {
+	if m.opts.Reload == nil {
+		m.applyFilter(focus)
+		return
+	}
+	items, err := m.opts.Reload()
+	if err != nil {
+		m.status = "reload: " + err.Error()
+		m.applyFilter(focus)
+		return
+	}
+	m.all = items
+	m.applyFilter(focus)
+}
+
+func (m *PackagesModel) applyFilter(focus string) {
+	terms := strings.Fields(strings.ToLower(m.query))
+	m.hits = m.hits[:0]
+	for _, item := range m.all {
+		if matchesPackage(item, terms) {
+			m.hits = append(m.hits, item)
+		}
+	}
+	if focus != "" {
+		for i, item := range m.hits {
+			if item.Image == focus {
+				m.cursor = i
+				break
+			}
+		}
+	}
+	if m.cursor >= len(m.hits) {
+		m.cursor = max(0, len(m.hits)-1)
+	}
+	if m.cursor < 0 {
+		m.cursor = 0
+	}
+	m.ensureVisible()
+}
+
+func matchesPackage(item PackageItem, terms []string) bool {
+	if len(terms) == 0 {
+		return true
+	}
+	haystack := strings.ToLower(strings.Join([]string{
+		item.Image, item.Registry, item.Provider, item.Tags, item.Pull,
+	}, " "))
+	for _, term := range terms {
+		if !strings.Contains(haystack, term) {
+			return false
+		}
+	}
+	return true
+}
+
+func (m PackagesModel) selected() (PackageItem, bool) {
+	if m.cursor < 0 || m.cursor >= len(m.hits) {
+		return PackageItem{}, false
+	}
+	return m.hits[m.cursor], true
+}
+
+func (m PackagesModel) selectedImage() string {
+	item, ok := m.selected()
+	if !ok {
+		return ""
+	}
+	return item.Image
+}
+
+func (m *PackagesModel) moveCursor(delta int) {
+	if len(m.hits) == 0 {
+		return
+	}
+	next := m.cursor + delta
+	if next < 0 {
+		next = 0
+	}
+	if next >= len(m.hits) {
+		next = len(m.hits) - 1
+	}
+	m.cursor = next
+	m.ensureVisible()
+}
+
+func (m *PackagesModel) ensureVisible() {
+	rows := max(1, m.visibleRows())
+	if m.cursor < m.offset {
+		m.offset = m.cursor
+	}
+	if m.cursor >= m.offset+rows {
+		m.offset = m.cursor - rows + 1
+	}
+	if m.offset < 0 {
+		m.offset = 0
+	}
+}
+
+func (m PackagesModel) visibleRows() int { return max(4, max(16, m.height)-8) }
+
+func (m PackagesModel) View() string {
+	if m.form != nil {
+		return m.formView()
+	}
+	if m.help {
+		return m.helpView()
+	}
+	width := max(60, m.width)
+	height := max(18, m.height)
+	header := m.headerView(width)
+	footer := m.footerView(width)
+	bodyHeight := height - lipgloss.Height(header) - lipgloss.Height(footer) - 2
+	if bodyHeight < 5 {
+		bodyHeight = 5
+	}
+	body := m.listView(width, bodyHeight)
+	return styleBox.Width(max(56, width-2)).Render(header + "\n" + body + "\n" + footer)
+}
+
+func (m PackagesModel) headerView(width int) string {
+	line := styleTitle.Render("hop · packages") + "  " + styleChip.Render(fmt.Sprintf("%d found", len(m.all)))
+	filter := styleMuted.Render("type to filter")
+	if m.editing {
+		filter = m.input.View()
+	} else if m.query != "" {
+		filter = styleQuery.Render("› " + m.query)
+	}
+	return clip(line, width) + "\n" + filter
+}
+
+func (m PackagesModel) listView(width, height int) string {
+	content := make([]string, 0, height)
+	if len(m.hits) == 0 {
+		content = append(content, styleMuted.Render("  no packages found"))
+		content = append(content, styleDim.Render("  press a to add an image, r to search registries"))
+	}
+	start := m.offset
+	if start > len(m.hits)-1 {
+		start = max(0, len(m.hits)-1)
+	}
+	end := min(len(m.hits), start+height)
+	for i := start; i < end; i++ {
+		item := m.hits[i]
+		marker := "  "
+		if i == m.cursor {
+			marker = styleCursor.Render("› ")
+		}
+		name := item.Image
+		if i == m.cursor {
+			name = styleSelected.Render(" " + name + " ")
+		}
+		line := marker + name
+		if item.Explicit {
+			line += " " + styleChipInfo.Render("config")
+		}
+		content = append(content, clip(line, width))
+		meta := []string{}
+		if item.Registry != "" {
+			meta = append(meta, item.Registry)
+		}
+		if item.Provider != "" {
+			meta = append(meta, item.Provider)
+		}
+		if item.Tags != "" {
+			meta = append(meta, item.Tags)
+		}
+		if len(meta) > 0 {
+			content = append(content, "  "+styleDim.Render(clip(strings.Join(meta, " · "), width-2)))
+		}
+	}
+	for len(content) < height {
+		content = append(content, "")
+	}
+	if len(content) > height {
+		content = content[:height]
+	}
+	return strings.Join(content, "\n")
+}
+
+func (m PackagesModel) footerView(width int) string {
+	keys := [][2]string{
+		{"enter", "open"}, {"y", "copy pull"}, {"a", "add image"}, {"d", "remove"},
+		{"/", "filter"}, {"r", "search"}, {"?", "help"}, {"q", "quit"},
+	}
+	parts := make([]string, 0, len(keys))
+	for _, key := range keys {
+		parts = append(parts, styleHelpKey.Render(key[0])+" "+styleDim.Render(key[1]))
+	}
+	footer := styleDim.Render(strings.Repeat("─", max(1, width))) + "\n" + clip(strings.Join(parts, "  "), width)
+	if m.status != "" {
+		footer += "\n" + clip(styleMuted.Render(m.status), width)
+	} else if m.confirmDelete {
+		if item, ok := m.selected(); ok {
+			footer += "\n" + clip(styleWarn.Render("remove "+item.Image+" from config? y/enter confirm · n/esc cancel"), width)
+		}
+	}
+	return footer
+}
+
+func (m PackagesModel) formView() string {
+	width := max(56, m.width)
+	lines := []string{styleTitle.Render("hop · add package"), ""}
+	lines = append(lines, styleLabel.Render("image"))
+	lines = append(lines, m.form.input.View())
+	lines = append(lines, "", styleDim.Render("added to packages.images in your hop config"))
+	if m.form.err != "" {
+		lines = append(lines, "", styleErr.Render(m.form.err))
+	}
+	lines = append(lines, "", styleDim.Render("enter save · esc cancel"))
+	return styleBoxActive.Width(max(48, width-2)).Render(strings.Join(lines, "\n"))
+}
+
+func (m PackagesModel) helpView() string {
+	lines := []string{
+		styleTitle.Render("hop · packages"),
+		"",
+		styleHelpKey.Render("↑↓ / j k") + styleDim.Render("     move selection"),
+		styleHelpKey.Render("enter / o") + styleDim.Render("   open the registry page"),
+		styleHelpKey.Render("y") + styleDim.Render("           copy the docker pull command"),
+		styleHelpKey.Render("a") + styleDim.Render("           add an image to packages.images"),
+		styleHelpKey.Render("d") + styleDim.Render("           remove a configured image"),
+		styleHelpKey.Render("/ or i") + styleDim.Render("      filter packages"),
+		styleHelpKey.Render("r") + styleDim.Render("           search registries again"),
+		styleHelpKey.Render("q") + styleDim.Render("           quit"),
+	}
+	return styleBox.Width(max(60, m.width-2)).Render(strings.Join(lines, "\n"))
+}

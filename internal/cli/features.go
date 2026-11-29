@@ -2,11 +2,15 @@ package cli
 
 import (
 	"fmt"
+	"os"
 	"strings"
 
+	tea "github.com/charmbracelet/bubbletea"
 	"github.com/spf13/cobra"
+	"golang.org/x/term"
 
 	"github.com/SlimaineB/hop/internal/config"
+	"github.com/SlimaineB/hop/internal/tui"
 )
 
 var featureAliases = map[string]string{
@@ -35,11 +39,16 @@ func requireFeature(cfg *config.Config, id, label string) error {
 
 func (a *App) newFeaturesCommand() *cobra.Command {
 	var asJSON bool
+	var asTable bool
+	var asTUI bool
 	cmd := &cobra.Command{
 		Use:     "features [enable|disable|list] [FEATURE...]",
 		Aliases: []string{"feature", "sources"},
 		Short:   "List, enable or disable optional features",
 		Long: `List, enable or disable optional features without deleting their configuration.
+
+In a terminal this opens the feature manager: toggle sources with space or enter.
+Otherwise it prints a table.
 
 Features: pods (Kubernetes), servers (VMs/SSH), files (local/SSH), s3
 (buckets), containers, repos (Git), packages, tickets (Jira/GitLab) and
@@ -51,20 +60,29 @@ Examples:
   hop features enable pods
   hop features disable jira`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, path, err := config.Load(a.configPath)
+			cfg, path, err := config.Load(a.resolvedConfigPath())
 			if err != nil {
 				return err
 			}
-			return writeSourceRows(cmd, cfg, path, asJSON)
+			if asJSON {
+				return writeSourceRows(cmd, cfg, path, true)
+			}
+			interactive := term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd()))
+			if asTUI || (interactive && !asTable) {
+				return a.runFeaturesTUI(cfg, path)
+			}
+			return writeSourceRows(cmd, cfg, path, false)
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "JSON output")
+	cmd.Flags().BoolVar(&asTable, "table", false, "print the table instead of the TUI")
+	cmd.Flags().BoolVar(&asTUI, "tui", false, "open the interactive feature manager")
 	var listJSON bool
 	list := &cobra.Command{
 		Use:   "list",
 		Short: "List optional features and their enabled state",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, path, err := config.Load(a.configPath)
+			cfg, path, err := config.Load(a.resolvedConfigPath())
 			if err != nil {
 				return err
 			}
@@ -101,4 +119,41 @@ func (a *App) newFeaturesToggleCommand(enabled bool) *cobra.Command {
 			return a.toggleSources(cmd, canonical, enabled)
 		},
 	}
+}
+
+func featureItems(rows []sourceRow) []tui.FeatureItem {
+	items := make([]tui.FeatureItem, 0, len(rows))
+	for _, row := range rows {
+		items = append(items, tui.FeatureItem{
+			ID:        row.ID,
+			Title:     row.Title,
+			Detail:    row.Detail,
+			Selectors: row.Selectors,
+			Enabled:   row.Enabled,
+			Builtin:   row.Builtin,
+		})
+	}
+	return items
+}
+
+func (a *App) runFeaturesTUI(cfg *config.Config, path string) error {
+	program := tea.NewProgram(
+		tui.NewFeatures(tui.FeatureOptions{
+			Items: featureItems(sourceRows(cfg)),
+			Save: func(id string, enabled bool) error {
+				_, err := config.UpdateSourceEnabled(path, id, enabled)
+				return err
+			},
+			Reload: func() ([]tui.FeatureItem, error) {
+				next, _, err := config.Load(path)
+				if err != nil {
+					return nil, err
+				}
+				return featureItems(sourceRows(next)), nil
+			},
+		}),
+		tea.WithAltScreen(),
+	)
+	_, err := program.Run()
+	return err
 }

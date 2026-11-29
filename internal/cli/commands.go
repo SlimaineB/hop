@@ -10,76 +10,188 @@ import (
 	"strings"
 	"text/tabwriter"
 
+	tea "github.com/charmbracelet/bubbletea"
 	"github.com/spf13/cobra"
+	"golang.org/x/term"
 	"gopkg.in/yaml.v3"
 
 	"github.com/SlimaineB/hop/internal/app"
 	"github.com/SlimaineB/hop/internal/config"
 	"github.com/SlimaineB/hop/internal/diag"
 	"github.com/SlimaineB/hop/internal/servers"
+	"github.com/SlimaineB/hop/internal/tui"
 	"github.com/SlimaineB/hop/internal/version"
 )
 
 func (a *App) newContextsCommand() *cobra.Command {
 	var asJSON bool
+	var asTable bool
+	var asTUI bool
 	cmd := &cobra.Command{
 		Use:     "contexts",
-		Aliases: []string{"ctx"},
-		Short:   "List discovered Kubernetes contexts",
-		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, _, err := config.Load(a.configPath)
-			if err != nil {
-				return err
-			}
-			if err := requireFeature(cfg, "pods", "Kubernetes pods"); err != nil {
-				return err
-			}
-			applyRuntimeOverrides(cfg, a.flags)
-			service, err := app.New(cfg)
-			if err != nil {
-				return err
-			}
-			defer service.Close()
+		Aliases: []string{"ctx", "context"},
+		Short:   "Manage hop contexts",
+		Long: `Manage hop contexts. A hop context is a named config file next to the base
+config (the base config itself is the "default" context).
 
-			contexts, err := service.Contexts(cmd.Context())
-			if err != nil && len(contexts) == 0 {
+In a terminal this opens the context manager: use, add, rename, edit and delete
+hop contexts. Otherwise it prints a table. Kubernetes contexts are managed from
+the pod TUI (press c) or the web Config page, not here.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			set, err := a.loadHopContexts()
+			if err != nil {
 				return err
+			}
+			active := a.contextName
+			if active == "" {
+				active = set.DefaultName
 			}
 			if asJSON {
-				return json.NewEncoder(cmd.OutOrStdout()).Encode(map[string]any{
-					"contexts": contexts,
-					"error":    errorString(err),
-				})
+				return writeHopContextsJSON(cmd, set, active)
 			}
-			writer := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
-			fmt.Fprintln(writer, "NAME\tENV\tCLUSTER\tDISPLAY\tWORKSPACE")
-			for _, context := range contexts {
-				workspace := context.Workspace
-				if workspace == "" {
-					workspace = "-"
-				}
-				display := context.Display
-				if display == "" {
-					display = "-"
-				}
-				env := context.Env
-				if env == "" {
-					env = "-"
-				}
-				fmt.Fprintf(writer, "%s\t%s\t%s\t%s\t%s\n",
-					context.Name, env, context.Cluster, display, workspace)
+			interactive := term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd()))
+			if asTUI || (interactive && !asTable) {
+				return a.runHopContextsTUI(set, active)
 			}
-			if err := writer.Flush(); err != nil {
-				return err
-			}
-			if err != nil {
-				fmt.Fprintf(cmd.ErrOrStderr(), "warning: %v\n", err)
-			}
-			return nil
+			return writeHopContextsTable(cmd, set, active)
 		},
 	}
-	cmd.Flags().BoolVar(&asJSON, "json", false, "sortie JSON")
+	cmd.Flags().BoolVar(&asJSON, "json", false, "JSON output")
+	cmd.Flags().BoolVar(&asTable, "table", false, "print the table instead of the TUI")
+	cmd.Flags().BoolVar(&asTUI, "tui", false, "open the interactive context manager")
 	return cmd
+}
+
+type hopContextRow struct {
+	Name    string `json:"name"`
+	Path    string `json:"path"`
+	Default bool   `json:"default"`
+	Active  bool   `json:"active"`
+}
+
+func hopContextRows(set *config.ContextSet, active string) []hopContextRow {
+	rows := make([]hopContextRow, 0, len(set.Contexts))
+	for _, ctx := range set.Contexts {
+		rows = append(rows, hopContextRow{
+			Name:    ctx.Name,
+			Path:    ctx.Path,
+			Default: ctx.Name == set.DefaultName,
+			Active:  ctx.Name == active,
+		})
+	}
+	return rows
+}
+
+func writeHopContextsJSON(cmd *cobra.Command, set *config.ContextSet, active string) error {
+	return json.NewEncoder(cmd.OutOrStdout()).Encode(map[string]any{
+		"default":  set.DefaultName,
+		"active":   active,
+		"contexts": hopContextRows(set, active),
+	})
+}
+
+func writeHopContextsTable(cmd *cobra.Command, set *config.ContextSet, active string) error {
+	if len(set.Contexts) == 0 {
+		fmt.Fprintln(cmd.OutOrStdout(), "no hop contexts configured")
+		return nil
+	}
+	writer := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
+	fmt.Fprintln(writer, "NAME\tDEFAULT\tACTIVE\tPATH")
+	for _, row := range hopContextRows(set, active) {
+		def := ""
+		if row.Default {
+			def = "*"
+		}
+		act := ""
+		if row.Active {
+			act = "*"
+		}
+		fmt.Fprintf(writer, "%s\t%s\t%s\t%s\n", row.Name, def, act, row.Path)
+	}
+	return writer.Flush()
+}
+
+func hopContextItems(set *config.ContextSet, active string) []tui.HopContextItem {
+	items := make([]tui.HopContextItem, 0, len(set.Contexts))
+	for _, ctx := range set.Contexts {
+		items = append(items, tui.HopContextItem{
+			Name:    ctx.Name,
+			Path:    ctx.Path,
+			Default: ctx.Name == set.DefaultName,
+			Active:  ctx.Name == active,
+		})
+	}
+	return items
+}
+
+func (a *App) runHopContextsTUI(set *config.ContextSet, active string) error {
+	activeName := active
+	withSet := func(fn func(*config.ContextSet) error) error {
+		fresh, err := config.LoadContexts(config.DefaultPath())
+		if err != nil {
+			return err
+		}
+		if err := fn(fresh); err != nil {
+			return err
+		}
+		a.contexts = fresh
+		return nil
+	}
+	program := tea.NewProgram(
+		tui.NewHopContexts(tui.HopContextOptions{
+			Items:   hopContextItems(set, activeName),
+			Default: set.DefaultName,
+			Active:  activeName,
+			Use: func(name string) error {
+				err := withSet(func(fresh *config.ContextSet) error { return fresh.SetDefault(name) })
+				if err == nil {
+					activeName = name
+					a.contextName = name
+				}
+				return err
+			},
+			Create: func(name string) error {
+				return withSet(func(fresh *config.ContextSet) error {
+					_, err := fresh.Create(name)
+					return err
+				})
+			},
+			Rename: func(oldName, newName string) error {
+				err := withSet(func(fresh *config.ContextSet) error {
+					_, err := fresh.Rename(oldName, newName)
+					return err
+				})
+				if err == nil && activeName == oldName {
+					activeName = newName
+					a.contextName = newName
+				}
+				return err
+			},
+			Delete: func(name string) error {
+				err := withSet(func(fresh *config.ContextSet) error { return fresh.Delete(name) })
+				if err == nil && activeName == name {
+					activeName = ""
+				}
+				return err
+			},
+			Reload: func() ([]tui.HopContextItem, string, string, error) {
+				fresh, err := config.LoadContexts(config.DefaultPath())
+				if err != nil {
+					return nil, "", "", err
+				}
+				a.contexts = fresh
+				if _, ok := fresh.Find(activeName); !ok {
+					activeName = fresh.DefaultName
+				}
+				a.contextName = activeName
+				return hopContextItems(fresh, activeName), fresh.DefaultName, activeName, nil
+			},
+		}),
+		tea.WithAltScreen(),
+	)
+	_, err := program.Run()
+	return err
 }
 
 func (a *App) newConfigCommand() *cobra.Command {
@@ -123,7 +235,7 @@ func (a *App) newConfigCommand() *cobra.Command {
 			Use:   "show",
 			Short: "Print the resolved configuration",
 			RunE: func(cmd *cobra.Command, args []string) error {
-				cfg, _, err := config.Load(a.configPath)
+				cfg, _, err := config.Load(a.resolvedConfigPath())
 				if err != nil {
 					return err
 				}
@@ -148,7 +260,7 @@ func (a *App) newConfigCommand() *cobra.Command {
 			Use:   "check",
 			Short: "Validate the configuration and kubeconfigs",
 			RunE: func(cmd *cobra.Command, args []string) error {
-				cfg, path, err := config.Load(a.configPath)
+				cfg, path, err := config.Load(a.resolvedConfigPath())
 				if err != nil {
 					return err
 				}
@@ -298,7 +410,7 @@ func (a *App) newConfigServerCommand() *cobra.Command {
 		Use:   "list",
 		Short: "List discovered VMs/servers",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, _, err := config.Load(a.configPath)
+			cfg, _, err := config.Load(a.resolvedConfigPath())
 			if err != nil {
 				return err
 			}
@@ -440,7 +552,7 @@ func (a *App) newConfigAppCommand() *cobra.Command {
 		Use:   "list",
 		Short: "List configured applications",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, _, err := config.Load(a.configPath)
+			cfg, _, err := config.Load(a.resolvedConfigPath())
 			if err != nil {
 				return err
 			}
@@ -535,7 +647,7 @@ func (a *App) newConfigLoginCommand() *cobra.Command {
 		Use:   "list",
 		Short: "List login providers (builtins and configured)",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, _, err := config.Load(a.configPath)
+			cfg, _, err := config.Load(a.resolvedConfigPath())
 			if err != nil {
 				return err
 			}
@@ -617,7 +729,7 @@ func (a *App) newConfigShortcutCommand() *cobra.Command {
 		Use:   "list",
 		Short: "List configured browser shortcuts",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, _, err := config.Load(a.configPath)
+			cfg, _, err := config.Load(a.resolvedConfigPath())
 			if err != nil {
 				return err
 			}
@@ -652,7 +764,7 @@ func (a *App) newCacheCommand() *cobra.Command {
 			Use:   "clear",
 			Short: "Delete cached snapshots",
 			RunE: func(cmd *cobra.Command, args []string) error {
-				cfg, _, err := config.Load(a.configPath)
+				cfg, _, err := config.Load(a.resolvedConfigPath())
 				if err != nil {
 					return err
 				}
@@ -673,7 +785,7 @@ func (a *App) newCacheCommand() *cobra.Command {
 			Use:   "dir",
 			Short: "Print the cache directory",
 			RunE: func(cmd *cobra.Command, args []string) error {
-				cfg, _, err := config.Load(a.configPath)
+				cfg, _, err := config.Load(a.resolvedConfigPath())
 				if err != nil {
 					return err
 				}

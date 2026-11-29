@@ -19,7 +19,7 @@ import (
 )
 
 func (a *App) loadServerService() (*servers.Service, *config.Config, error) {
-	cfg, _, err := config.Load(a.configPath)
+	cfg, _, err := config.Load(a.resolvedConfigPath())
 	if err != nil {
 		return nil, nil, err
 	}

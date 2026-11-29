@@ -63,15 +63,14 @@
       </div>
     </header>
 
-    <nav class="cx-rail cx-rail-left" data-dock data-axis="y" aria-label="Build and develop">
-      <span class="cx-rail-label"><i></i>build</span>
+    <nav class="cx-rail cx-rail-left" data-dock data-axis="y" aria-label="Develop">
+      <span class="cx-rail-label"><i></i>develop</span>
       <div class="cx-rail-well">
         <button class="cx-rail-item is-active" type="button" data-view="orbit" data-label="Orbit" aria-label="Orbit"><svg class="dock-ic"><use href="#ic-orbit"></use></svg><span>Orbit</span></button>
-        <a class="cx-rail-item" href="/dashboard?embed=1" data-view="overview" data-label="Overview" data-href="/dashboard?embed=1" aria-label="Overview"><svg class="dock-ic"><use href="#ic-home"></use></svg><span>Overview</span></a>
-        <a class="cx-rail-item" href="/kubernetes?embed=1" data-view="kubernetes" data-label="Kubernetes" data-href="/kubernetes?embed=1" aria-label="Kubernetes"><svg class="dock-ic"><use href="#ic-kube"></use></svg><span>Kubernetes</span></a>
         <a class="cx-rail-item" href="/git?embed=1" data-view="repos" data-label="Repositories" data-href="/git?embed=1" aria-label="Repositories"><svg class="dock-ic"><use href="#ic-git"></use></svg><span>Repositories</span></a>
         <a class="cx-rail-item" href="/packages?embed=1" data-view="packages" data-label="Packages" data-href="/packages?embed=1" aria-label="Packages"><svg class="dock-ic"><use href="#ic-package"></use></svg><span>Packages</span></a>
         <a class="cx-rail-item" href="/tickets?embed=1" data-view="tickets" data-label="Tickets" data-href="/tickets?embed=1" aria-label="Tickets"><svg class="dock-ic"><use href="#ic-ticket"></use></svg><span>Tickets</span></a>
+        <a class="cx-rail-item" href="/config?embed=1" data-view="config" data-label="Config" data-href="/config?embed=1" aria-label="Config"><svg class="dock-ic"><use href="#ic-config"></use></svg><span>Config</span></a>
       </div>
       <span class="cx-rail-meta" id="dev-meta">— dev</span>
     </nav>
@@ -79,13 +78,11 @@
     <nav class="cx-rail cx-rail-right" data-dock data-axis="y" aria-label="Operate">
       <span class="cx-rail-label"><i></i>operate</span>
       <div class="cx-rail-well">
+        <a class="cx-rail-item" href="/dashboard?embed=1" data-view="overview" data-label="Monitoring" data-href="/dashboard?embed=1" aria-label="Monitoring"><svg class="dock-ic"><use href="#ic-home"></use></svg><span>Monitoring</span></a>
         <a class="cx-rail-item" href="/servers?embed=1" data-view="servers" data-label="Servers" data-href="/servers?embed=1" aria-label="Servers"><svg class="dock-ic"><use href="#ic-server"></use></svg><span>Servers</span></a>
+        <a class="cx-rail-item" href="/kubernetes?embed=1" data-view="kubernetes" data-label="Kubernetes" data-href="/kubernetes?embed=1" aria-label="Kubernetes"><svg class="dock-ic"><use href="#ic-kube"></use></svg><span>Kubernetes</span></a>
         <a class="cx-rail-item" href="/containers?embed=1" data-view="containers" data-label="Containers" data-href="/containers?embed=1" aria-label="Containers"><svg class="dock-ic"><use href="#ic-container"></use></svg><span>Containers</span></a>
         <a class="cx-rail-item" href="/diagnostics?embed=1" data-view="diagnostics" data-label="Diagnostics" data-href="/diagnostics?embed=1" aria-label="Diagnostics"><svg class="dock-ic"><use href="#ic-radar"></use></svg><span>Diagnostics</span></a>
-        <a class="cx-rail-item" href="/config?embed=1" data-view="config" data-label="Config" data-href="/config?embed=1" aria-label="Config"><svg class="dock-ic"><use href="#ic-config"></use></svg><span>Config</span></a>
-        <a class="cx-rail-item" href="/search?embed=1" data-view="search" data-label="Search" data-href="/search?embed=1" aria-label="Search"><svg class="dock-ic"><use href="#ic-search"></use></svg><span>Search</span></a>
-        <button class="cx-rail-item" id="scan-btn" type="button" data-action="scan" aria-label="Scan configured apps"><svg class="dock-ic"><use href="#ic-scan"></use></svg><span>Scan apps</span></button>
-        <button class="cx-rail-item" id="refresh-btn" type="button" data-action="refresh" aria-label="Refresh current view"><svg class="dock-ic"><use href="#ic-refresh"></use></svg><span>Refresh</span></button>
       </div>
       <span class="cx-rail-meta" id="ops-meta">— ops</span>
     </nav>
@@ -120,8 +117,8 @@
           <div class="cx-tooltip" id="tooltip" hidden></div>
           <div class="cx-empty" id="empty" hidden>
             <span class="cx-empty-orb" aria-hidden="true"></span>
-            <strong>No applications in orbit</strong>
-            <em>Check your Kubernetes contexts or filter.</em>
+            <strong>No menus in orbit</strong>
+            <em>Clear the filter to see every workspace menu.</em>
           </div>
           <div class="cx-stage-hint" id="stage-hint">drag to pan · scroll to zoom · <kbd>f</kbd> to filter</div>
         </div>
@@ -148,7 +145,7 @@
             <div><span>namespaces</span><b id="inspect-namespaces">—</b></div>
           </div>
           <div class="cx-inspector-envs" id="inspect-envs"></div>
-          <a class="cx-inspector-link" id="inspect-link" href="/kubernetes">open pods <svg class="dock-ic"><use href="#ic-arrow"></use></svg></a>
+          <a class="cx-inspector-link" id="inspect-link" href="/kubernetes"><span id="inspect-link-label">open pods</span> <svg class="dock-ic"><use href="#ic-arrow"></use></svg></a>
         </aside>
       </section>
 

@@ -14,6 +14,7 @@ import (
 	"text/tabwriter"
 	"time"
 
+	tea "github.com/charmbracelet/bubbletea"
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 
@@ -23,15 +24,19 @@ import (
 	"github.com/SlimaineB/hop/internal/providers"
 	"github.com/SlimaineB/hop/internal/providers/builtin"
 	"github.com/SlimaineB/hop/internal/servers"
+	"github.com/SlimaineB/hop/internal/tui"
 )
 
 var regexpTicketKey = regexp.MustCompile(`^[A-Z][A-Z0-9_]+-[0-9]+$`)
 
 func (a *App) newIssueCommand() *cobra.Command {
 	var printURL bool
+	var asTable bool
+	var asTUI bool
 	cmd := &cobra.Command{
-		Use:   "issue [key|terms...]",
-		Short: "Open, search or create tickets",
+		Use:     "issue [key|terms...]",
+		Aliases: []string{"ticket", "tickets", "issues"},
+		Short:   "Open, search or create tickets",
 		Long: `Open, search or create tickets in configured providers.
 
 A ticket key opens directly:
@@ -47,7 +52,7 @@ aliases also work without a flag:
   hop jira new "Pod api crashloop"`,
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, _, err := config.Load(a.configPath)
+			cfg, _, err := config.Load(a.resolvedConfigPath())
 			if err != nil {
 				return err
 			}
@@ -55,9 +60,15 @@ aliases also work without a flag:
 			if err != nil {
 				return err
 			}
+			interactive := term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd()))
+			if len(args) == 0 && (asTUI || interactive) && !printURL && !asTable {
+				return a.runTicketsTUI(cfg, set)
+			}
 			return a.runIssue(cmd, cfg, set, "", args, printURL)
 		},
 	}
+	cmd.Flags().BoolVar(&asTable, "table", false, "print a table instead of the TUI")
+	cmd.Flags().BoolVar(&asTUI, "tui", false, "open the interactive ticket manager")
 	cmd.PersistentFlags().BoolVar(&printURL, "print", false, "print the URL instead of opening the browser")
 	cmd.AddCommand(
 		a.newIssueSearchCommand(),
@@ -75,7 +86,7 @@ func (a *App) newIssueSearchCommand() *cobra.Command {
 		Short: "Search tickets across providers",
 		Args:  cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, _, err := config.Load(a.configPath)
+			cfg, _, err := config.Load(a.resolvedConfigPath())
 			if err != nil {
 				return err
 			}
@@ -97,7 +108,7 @@ func (a *App) newIssueOpenCommand() *cobra.Command {
 		Short: "Open one ticket",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, _, err := config.Load(a.configPath)
+			cfg, _, err := config.Load(a.resolvedConfigPath())
 			if err != nil {
 				return err
 			}
@@ -128,7 +139,7 @@ func (a *App) newIssueNewCommand() *cobra.Command {
 		Short: "Create a ticket",
 		Args:  cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, _, err := config.Load(a.configPath)
+			cfg, _, err := config.Load(a.resolvedConfigPath())
 			if err != nil {
 				return err
 			}
@@ -190,13 +201,131 @@ func (a *App) newIssueProvidersCommand() *cobra.Command {
 		Short: "List configured issue providers",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, _, err := config.Load(a.configPath)
+			cfg, _, err := config.Load(a.resolvedConfigPath())
 			if err != nil {
 				return err
 			}
 			return printProviders(cmd, cfg)
 		},
 	}
+}
+
+func (a *App) runTicketsTUI(cfg *config.Config, set *providers.Set) error {
+	ids := set.IDs()
+	sort.Strings(ids)
+	model := tui.NewTickets(tui.TicketOptions{
+		Providers:       ids,
+		DefaultProvider: cfg.Issues.DefaultProvider,
+		Search: func(query string) ([]tui.TicketItem, error) {
+			return searchTicketItems(context.Background(), set, query)
+		},
+		Create: func(providerID, title, body, project, issueType string) (tui.TicketItem, error) {
+			provider, err := ticketProviderForCreate(set, cfg, providerID)
+			if err != nil {
+				return tui.TicketItem{}, err
+			}
+			fields := map[string]string{}
+			if project != "" {
+				fields["project"] = project
+			}
+			if issueType != "" {
+				fields["type"] = issueType
+			}
+			ticket, err := provider.Create(context.Background(), providers.TicketDraft{
+				Title:  title,
+				Body:   body,
+				Fields: fields,
+			})
+			if err != nil {
+				return tui.TicketItem{}, err
+			}
+			url := ticket.URL
+			if url == "" {
+				url = provider.URL(ticket.Key)
+			}
+			return tui.TicketItem{
+				Provider: ticket.Provider,
+				Key:      ticket.Key,
+				Title:    ticket.Title,
+				Status:   ticket.Status,
+				URL:      url,
+				Updated:  ticket.Updated,
+			}, nil
+		},
+		OpenURL:  actions.OpenBrowser,
+		CopyText: actions.Copy,
+	})
+	_, err := tea.NewProgram(model, tea.WithAltScreen()).Run()
+	return err
+}
+
+func ticketProviderForCreate(set *providers.Set, cfg *config.Config, id string) (providers.TicketProvider, error) {
+	if id != "" {
+		provider, ok := set.Get(id)
+		if !ok {
+			return nil, fmt.Errorf("provider %q is not configured", id)
+		}
+		return provider, nil
+	}
+	if cfg.Issues.DefaultProvider != "" {
+		provider, ok := set.Get(cfg.Issues.DefaultProvider)
+		if !ok {
+			return nil, fmt.Errorf("default provider %q is not configured", cfg.Issues.DefaultProvider)
+		}
+		return provider, nil
+	}
+	all := set.All()
+	switch len(all) {
+	case 0:
+		return nil, fmt.Errorf("no issue providers configured")
+	case 1:
+		return all[0], nil
+	}
+	ids := set.IDs()
+	sort.Strings(ids)
+	return nil, fmt.Errorf("provider is required; configured: %s", strings.Join(ids, ", "))
+}
+
+func searchTicketItems(ctx context.Context, set *providers.Set, query string) ([]tui.TicketItem, error) {
+	query = strings.TrimSpace(query)
+	if query == "" {
+		return nil, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	var items []tui.TicketItem
+	var failures []string
+	for _, provider := range set.All() {
+		found, err := provider.Search(ctx, query, 10)
+		if err != nil {
+			failures = append(failures, fmt.Sprintf("%s: %v", provider.ID(), err))
+			continue
+		}
+		for _, ticket := range found {
+			url := ticket.URL
+			if url == "" {
+				url = provider.URL(ticket.Key)
+			}
+			items = append(items, tui.TicketItem{
+				Provider: ticket.Provider,
+				Key:      ticket.Key,
+				Title:    ticket.Title,
+				Status:   ticket.Status,
+				URL:      url,
+				Updated:  ticket.Updated,
+			})
+		}
+	}
+	if len(items) == 0 && len(failures) > 0 {
+		return nil, fmt.Errorf("%s", strings.Join(failures, "; "))
+	}
+	sort.SliceStable(items, func(i, j int) bool {
+		if items[i].Provider != items[j].Provider {
+			return items[i].Provider < items[j].Provider
+		}
+		return items[i].Key < items[j].Key
+	})
+	return items, nil
 }
 
 func (a *App) runIssue(cmd *cobra.Command, cfg *config.Config, set *providers.Set, forced string, args []string, printURL bool) error {

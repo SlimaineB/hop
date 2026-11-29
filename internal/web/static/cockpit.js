@@ -9,7 +9,7 @@
   const GOLDEN = 2.399963229728653;
 
   const ROUTES = [
-    { match: /^\/dashboard$|^\/$/, view: "overview", label: "Overview" },
+    { match: /^\/dashboard$|^\/$/, view: "overview", label: "Monitoring" },
     { match: /^\/kubernetes$|^\/pod$|^\/pods$/, view: "kubernetes", label: "Kubernetes" },
     { match: /^\/git$/, view: "repos", label: "Repositories" },
     { match: /^\/packages$/, view: "packages", label: "Packages" },
@@ -21,9 +21,22 @@
     { match: /^\/search$/, view: "search", label: "Search" }
   ];
 
+  const MENU_ITEMS = [
+    { key: "repos", title: "Repositories", short: "RE", side: "dev", view: "repos", href: "/git?embed=1", description: "Browse and manage Git repositories" },
+    { key: "packages", title: "Packages", short: "PK", side: "dev", view: "packages", href: "/packages?embed=1", description: "Search and manage container images" },
+    { key: "tickets", title: "Tickets", short: "TI", side: "dev", view: "tickets", href: "/tickets?embed=1", description: "Search, open and create tickets" },
+    { key: "config", title: "Config", short: "CF", side: "dev", view: "config", href: "/config?embed=1", description: "Edit contexts, providers and sources" },
+    { key: "overview", title: "Monitoring", short: "MO", side: "ops", view: "overview", href: "/dashboard?embed=1", description: "Fleet health, activity and attention" },
+    { key: "servers", title: "Servers", short: "SV", side: "ops", view: "servers", href: "/servers?embed=1", description: "Inspect VMs and remote hosts" },
+    { key: "kubernetes", title: "Kubernetes", short: "K8", side: "ops", view: "kubernetes", href: "/kubernetes?embed=1", description: "Pods, logs, metrics and shells" },
+    { key: "containers", title: "Containers", short: "CT", side: "ops", view: "containers", href: "/containers?embed=1", description: "Docker and Podman containers" },
+    { key: "diagnostics", title: "Diagnostics", short: "DX", side: "ops", view: "diagnostics", href: "/diagnostics?embed=1", description: "Run health checks and scans" }
+  ];
+
   const state = {
     overview: null,
     apps: [],
+    menus: [],
     selected: null,
     filter: "",
     side: "all",
@@ -164,6 +177,39 @@
     return "mixed";
   }
 
+  function buildMenus() {
+    return MENU_ITEMS.map(function (item) {
+      return {
+        key: item.key,
+        title: item.title,
+        short: item.short,
+        side: item.side,
+        status: "ok",
+        hue: hueFor(item.key, item.side),
+        envs: [],
+        envCounts: {},
+        pods: 0,
+        ready: 0,
+        notReady: 0,
+        failed: 0,
+        running: 0,
+        pending: 0,
+        restarts: 0,
+        contexts: 0,
+        namespaces: 0,
+        cpu: 0,
+        memory: 0,
+        x: 0,
+        y: 0,
+        el: null,
+        menu: true,
+        summary: item.description,
+        href: item.href,
+        view: item.view
+      };
+    });
+  }
+
   function buildApps(overview) {
     const buckets = (overview.groups && overview.groups.app) || [];
     return buckets.map(function (bucket) {
@@ -223,6 +269,7 @@
   }
 
   function nodeSize(app) {
+    if (app.menu) return 56;
     const base = 38 + Math.min(18, Math.sqrt(Math.max(1, app.pods)) * 7);
     const penalty = state.apps.length > 80 ? 0.9 : 1;
     return Math.round(base * penalty);
@@ -234,6 +281,7 @@
     if (!needle) return true;
     if (app.key.toLowerCase().indexOf(needle) >= 0) return true;
     if (app.title.toLowerCase().indexOf(needle) >= 0) return true;
+    if (String(app.summary || "").toLowerCase().indexOf(needle) >= 0) return true;
     return app.envs.some(function (env) { return env.toLowerCase().indexOf(needle) >= 0; });
   }
 
@@ -245,7 +293,7 @@
 
     const sigil = document.createElement("span");
     sigil.className = "app-sigil";
-    sigil.textContent = initials(app.title);
+    sigil.textContent = app.short || initials(app.title);
     button.appendChild(sigil);
 
     const label = document.createElement("span");
@@ -260,6 +308,10 @@
     button.addEventListener("blur", hideTooltip);
     button.addEventListener("click", function (event) {
       event.stopPropagation();
+      if (app.menu) {
+        showView(app.view, app.href, app.title);
+        return;
+      }
       selectApp(app.key);
     });
 
@@ -292,7 +344,7 @@
 
   function renderApps() {
     const seen = new Set();
-    state.apps.forEach(function (app) {
+    state.menus.forEach(function (app) {
       seen.add(app.key);
       let button = nodes.get(app.key);
       if (!button) {
@@ -309,23 +361,23 @@
       button.remove();
       nodes.delete(key);
     });
-    empty.hidden = state.apps.length > 0;
+    empty.hidden = state.menus.length > 0;
     applyFilter();
-    if (state.selected && !state.apps.some(function (app) { return app.key === state.selected; })) {
+    if (state.selected && !state.menus.some(function (app) { return app.key === state.selected; })) {
       closeInspector();
     } else if (state.selected) {
-      const app = state.apps.find(function (item) { return item.key === state.selected; });
+      const app = state.menus.find(function (item) { return item.key === state.selected; });
       if (app) renderInspector(app);
     }
   }
 
   function applyFilter() {
-    state.apps.forEach(function (app) {
+    state.menus.forEach(function (app) {
       if (!app.el) return;
       app.el.classList.toggle("is-dim", !matchesFilter(app));
     });
     if (state.selected) {
-      const app = state.apps.find(function (item) { return item.key === state.selected; });
+      const app = state.menus.find(function (item) { return item.key === state.selected; });
       if (app) renderInspector(app);
     }
   }
@@ -336,7 +388,7 @@
     const name = document.createElement("b");
     name.textContent = app.title;
     const meta = document.createElement("span");
-    meta.textContent = sideLabel(app.side) + " · " + effectiveStatus(app) + " · " + (diag ? diag.summary : app.summary);
+    meta.textContent = app.menu ? sideLabel(app.side) + " · " + app.summary : sideLabel(app.side) + " · " + effectiveStatus(app) + " · " + (diag ? diag.summary : app.summary);
     tooltip.appendChild(name);
     tooltip.appendChild(meta);
     tooltip.hidden = false;
@@ -357,7 +409,7 @@
     const name = document.createElement("b");
     name.textContent = app.title;
     const meta = document.createElement("span");
-    meta.textContent = sideLabel(app.side) + " · " + effectiveStatus(app) + " · " + (diag ? diag.summary : app.summary);
+    meta.textContent = app.menu ? sideLabel(app.side) + " · " + app.summary : sideLabel(app.side) + " · " + effectiveStatus(app) + " · " + (diag ? diag.summary : app.summary);
     tooltip.appendChild(name);
     tooltip.appendChild(meta);
     tooltip.hidden = false;
@@ -371,9 +423,9 @@
 
   function selectApp(key) {
     state.selected = key;
-    const app = state.apps.find(function (item) { return item.key === key; });
+    const app = state.menus.find(function (item) { return item.key === key; });
     if (!app) return;
-    state.apps.forEach(function (item) {
+    state.menus.forEach(function (item) {
       if (item.el) item.el.classList.toggle("is-selected", item.key === key);
     });
     renderInspector(app);
@@ -386,19 +438,24 @@
     const diag = diagFor(app.key);
     box.hidden = false;
     box.style.setProperty("--inspect-hue", String(app.hue));
-    el("inspect-sigil").textContent = initials(app.title);
+    el("inspect-sigil").textContent = app.short || initials(app.title);
     el("inspect-name").textContent = app.title;
-    el("inspect-side").textContent = sideLabel(app.side) + " application";
-    el("inspect-summary").textContent = diag ? diag.summary + " · " + app.summary : app.summary;
-    el("inspect-pods").textContent = fmtNum(app.pods);
-    el("inspect-ready").textContent = fmtNum(app.ready);
-    el("inspect-restarts").textContent = fmtNum(app.restarts);
-    el("inspect-cpu").textContent = fmtCPU(app.cpu);
-    el("inspect-memory").textContent = fmtBytes(app.memory);
-    el("inspect-namespaces").textContent = fmtNum(app.namespaces);
+    el("inspect-side").textContent = sideLabel(app.side) + (app.menu ? " menu" : " application");
+    el("inspect-summary").textContent = app.menu ? app.summary : (diag ? diag.summary + " · " + app.summary : app.summary);
+    el("inspect-pods").textContent = app.menu ? "—" : fmtNum(app.pods);
+    el("inspect-ready").textContent = app.menu ? "—" : fmtNum(app.ready);
+    el("inspect-restarts").textContent = app.menu ? "—" : fmtNum(app.restarts);
+    el("inspect-cpu").textContent = app.menu ? "—" : fmtCPU(app.cpu);
+    el("inspect-memory").textContent = app.menu ? "—" : fmtBytes(app.memory);
+    el("inspect-namespaces").textContent = app.menu ? "—" : fmtNum(app.namespaces);
     const envBox = el("inspect-envs");
     envBox.textContent = "";
-    if (!app.envs.length) {
+    if (app.menu) {
+      const chip = document.createElement("span");
+      chip.className = "cx-env-chip";
+      chip.textContent = app.side;
+      envBox.appendChild(chip);
+    } else if (!app.envs.length) {
       const chip = document.createElement("span");
       chip.className = "cx-env-chip";
       chip.textContent = "env unmapped";
@@ -413,16 +470,27 @@
         envBox.appendChild(chip);
       });
     }
+    const link = el("inspect-link");
+    if (app.menu) {
+      link.href = app.href;
+      link.dataset.view = app.view;
+      link.dataset.label = app.title;
+      el("inspect-link-label").textContent = "open " + app.title.toLowerCase();
+      return;
+    }
     const target = new URL("/kubernetes", window.location.origin);
     target.searchParams.set("embed", "1");
     target.searchParams.set("q", app.key);
-    el("inspect-link").href = target.pathname + target.search;
+    link.href = target.pathname + target.search;
+    link.dataset.view = "kubernetes";
+    link.dataset.label = "Kubernetes";
+    el("inspect-link-label").textContent = "open pods";
   }
 
   function closeInspector() {
     state.selected = null;
     el("inspector").hidden = true;
-    state.apps.forEach(function (app) {
+    state.menus.forEach(function (app) {
       if (app.el) app.el.classList.remove("is-selected");
     });
   }
@@ -431,9 +499,12 @@
     const overview = state.overview;
     const totals = (overview && overview.totals) || {};
     const apps = state.apps;
-    const dev = apps.filter(function (app) { return app.side === "dev"; }).length;
-    const ops = apps.filter(function (app) { return app.side === "ops"; }).length;
-    const bridge = apps.filter(function (app) { return app.side === "bridge"; }).length;
+    const menus = state.menus;
+    const dev = menus.filter(function (item) { return item.side === "dev"; }).length;
+    const ops = menus.filter(function (item) { return item.side === "ops"; }).length;
+    const appDev = apps.filter(function (app) { return app.side === "dev"; }).length;
+    const appOps = apps.filter(function (app) { return app.side === "ops"; }).length;
+    const appBridge = apps.filter(function (app) { return app.side === "bridge"; }).length;
     const pods = Number(totals.pods || 0);
     const ready = Number(totals.ready || 0);
     const attention = Number(totals.failed || 0) + Number(totals.not_ready || 0);
@@ -444,11 +515,11 @@
     el("stat-attention").textContent = fmtNum(attention);
     el("stat-attention-sub").textContent = fmtNum(overview ? overview.issue_total || 0 : 0) + " triage";
     el("stat-apps").textContent = fmtNum(apps.length);
-    el("stat-apps-sub").textContent = dev + " dev · " + ops + " ops" + (bridge ? " · " + bridge + " mixed" : "");
+    el("stat-apps-sub").textContent = appDev + " dev · " + appOps + " ops" + (appBridge ? " · " + appBridge + " mixed" : "");
     el("stat-servers").textContent = fmtNum(totals.servers || 0);
     el("stat-servers-sub").textContent = fmtNum(totals.servers_down || 0) + " down · " + fmtNum(totals.servers_warn || 0) + " warn";
-    el("dev-meta").textContent = dev + (bridge ? " + " + bridge : "") + " dev";
-    el("ops-meta").textContent = ops + (bridge ? " + " + bridge : "") + " ops";
+    el("dev-meta").textContent = dev + " dev";
+    el("ops-meta").textContent = ops + " ops";
     renderPulse();
   }
 
@@ -564,47 +635,6 @@
     box.hidden = false;
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { box.hidden = true; }, 4200);
-  }
-
-  function scanApps() {
-    if (state.scanning) return;
-    state.scanning = true;
-    const button = el("scan-btn");
-    button.classList.add("is-busy");
-    button.disabled = true;
-    toast("scanning configured applications…");
-    const controller = new AbortController();
-    const timer = setTimeout(function () { controller.abort(); }, 60000);
-    fetch("/api/diagnostics/apps", { headers: { Accept: "application/json" }, signal: controller.signal })
-      .then(function (response) {
-        if (!response.ok) throw new Error("diagnostics request failed (" + response.status + ")");
-        return response.json();
-      })
-      .then(function (body) {
-        const reports = body.apps || [];
-        state.diagnostics = new Map();
-        reports.forEach(function (report) {
-          state.diagnostics.set(String(report.target || "").toLowerCase(), report);
-        });
-        state.diagAt = new Date();
-        renderApps();
-        if (reports.length) {
-          const critical = reports.filter(function (report) { return report.verdict === "critical"; }).length;
-          const warning = reports.filter(function (report) { return report.verdict === "warning"; }).length;
-          toast(reports.length + " apps scanned · " + critical + " critical · " + warning + " warning", critical > 0);
-        } else {
-          toast("No apps configured for diagnostics.");
-        }
-      })
-      .catch(function (error) {
-        toast(error.name === "AbortError" ? "App scan timed out." : error.message, true);
-      })
-      .finally(function () {
-        clearTimeout(timer);
-        state.scanning = false;
-        button.classList.remove("is-busy");
-        button.disabled = false;
-      });
   }
 
   function setLive(value) {
@@ -818,8 +848,6 @@
   }
 
   function refreshCurrent() {
-    const button = el("refresh-btn");
-    button.classList.add("is-busy");
     if (state.view === "orbit") {
       loadOverview(true);
     } else {
@@ -829,7 +857,6 @@
         frame.src = frame.src;
       }
     }
-    setTimeout(function () { button.classList.remove("is-busy"); }, 900);
   }
 
   function globalSearch(query) {
@@ -941,8 +968,6 @@
       });
     });
 
-    el("scan-btn").addEventListener("click", scanApps);
-    el("refresh-btn").addEventListener("click", refreshCurrent);
     el("live-btn").addEventListener("click", function () { setLive(!state.live); });
     el("theme-btn").addEventListener("click", toggleTheme);
     el("labels-btn").addEventListener("click", function () { setLabels(!state.labels); });
@@ -953,7 +978,10 @@
     el("inspector-close").addEventListener("click", closeInspector);
     el("inspect-link").addEventListener("click", function (event) {
       event.preventDefault();
-      showView("kubernetes", event.currentTarget.getAttribute("href"), "Kubernetes");
+      const target = event.currentTarget;
+      const href = target.getAttribute("href");
+      if (!href) return;
+      showView(target.dataset.view || "kubernetes", href, target.dataset.label || "Kubernetes");
     });
 
     el("zoom-in").addEventListener("click", function () { zoomBy(1.18, null, null); markInteracted(); });
@@ -1045,6 +1073,9 @@
     bindStage();
     bindControls();
     bindKeys();
+    state.menus = buildMenus();
+    layoutApps(state.menus);
+    renderApps();
     setLive(true);
     loadOverview(false);
     restoreViewState();

@@ -21,8 +21,9 @@ import (
 
 func (a *App) newDiagCommand() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "diag",
-		Short: "Diagnose pods, VMs and applications",
+		Use:     "diag",
+		Aliases: []string{"diagnostic", "diagnostics"},
+		Short:   "Diagnose pods, VMs and applications",
 		Long: `Run local diagnostics on a pod, a VM/server, or configured applications.
 
 Diagnostics are deterministic checks over the data hop already collects. App
@@ -42,7 +43,7 @@ func (a *App) newDiagPodCommand() *cobra.Command {
 		Short: "Diagnose a Kubernetes pod",
 		Args:  cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, _, err := config.Load(a.configPath)
+			cfg, _, err := config.Load(a.resolvedConfigPath())
 			if err != nil {
 				return err
 			}
@@ -143,7 +144,7 @@ func (a *App) newDiagAppCommand() *cobra.Command {
 		Short: "Diagnose one configured application",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, _, err := config.Load(a.configPath)
+			cfg, _, err := config.Load(a.resolvedConfigPath())
 			if err != nil {
 				return err
 			}
@@ -184,7 +185,7 @@ func (a *App) newDiagAppsCommand() *cobra.Command {
 		Short:   "Run every configured application probe",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, _, err := config.Load(a.configPath)
+			cfg, _, err := config.Load(a.resolvedConfigPath())
 			if err != nil {
 				return err
 			}

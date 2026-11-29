@@ -91,7 +91,7 @@ func TestTemplatesRender(t *testing.T) {
 		if cockpitPage.Code != http.StatusOK {
 			t.Fatalf("cockpit %s status = %d, body=%s", path, cockpitPage.Code, cockpitPage.Body.String())
 		}
-		for _, needle := range []string{"cx-app-field", "cockpit.js", "cockpit.css", "cx-rail-left", "cx-rail-right", "scan-btn", "side-switch", "frame-view"} {
+		for _, needle := range []string{"cx-app-field", "cockpit.js", "cockpit.css", "cx-rail-left", "cx-rail-right", "Monitoring", "Kubernetes", "Diagnostics", "side-switch", "frame-view"} {
 			if !strings.Contains(cockpitPage.Body.String(), needle) {
 				t.Fatalf("cockpit %s body missing %q", path, needle)
 			}

@@ -40,7 +40,7 @@ func runManagedAppsTUI(a *App, engine *diag.Engine, apps []config.AppConfig) err
 				return err
 			},
 			Reload: func() ([]config.AppConfig, error) {
-				cfg, _, err := config.Load(a.configPath)
+				cfg, _, err := config.Load(a.resolvedConfigPath())
 				if err != nil {
 					return nil, err
 				}

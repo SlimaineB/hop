@@ -600,3 +600,15 @@
   border-color: #ff6b6b;
   color: #ff6b6b;
 }
+
+[data-theme="light"] .config-context-item,
+[data-theme="light"] .config-login-form input,
+[data-theme="light"] .config-visual-form,
+[data-theme="light"] .config-visual-field input {
+  background: #ffffff;
+}
+
+[data-theme="light"] .config-login-form input::placeholder,
+[data-theme="light"] .config-visual-field input::placeholder {
+  color: #64748b;
+}

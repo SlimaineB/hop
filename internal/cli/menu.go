@@ -15,22 +15,22 @@ func terminalInteractive() bool {
 
 func menuEntries() []tui.MenuEntry {
 	return []tui.MenuEntry{
-		{Key: "1", Label: "VMs & servers", Desc: "search, inspect, SSH", Args: []string{"vm"}},
-		{Key: "2", Label: "Kubernetes pods", Desc: "search pods, logs, metrics, shell", Args: []string{"pod"}},
-		{Key: "3", Label: "Applications", Desc: "probe apps, add or edit them", Args: []string{"app"}},
-		{Key: "4", Label: "Links", Desc: "open configured browser shortcuts", Args: []string{"link"}},
-		{Key: "5", Label: "Files", Desc: "browse local and SSH files", Args: []string{"file"}},
-		{Key: "6", Label: "S3 buckets", Desc: "browse buckets and objects", Args: []string{"s3"}},
-		{Key: "7", Label: "Logins", Desc: "run cloud and provider logins", Args: []string{"login"}},
-		{Key: "8", Label: "Diagnostics", Desc: "live application probes", Args: []string{"diag", "apps"}},
-		{Key: "9", Label: "Containers", Desc: "search Docker and Podman", Args: []string{"containers"}},
-		{Label: "Repositories", Desc: "search local and GitLab repos", Args: []string{"git"}},
-		{Label: "Packages", Desc: "search container images", Args: []string{"pkg"}},
-		{Label: "Tickets", Desc: "open, search or create tickets", Args: []string{"issue"}},
+		{Key: "1", Label: "VM & server", Desc: "search, inspect, SSH", Args: []string{"vm"}},
+		{Key: "2", Label: "Kubernetes pod", Desc: "search pods, logs, metrics, shell", Args: []string{"pod"}},
+		{Key: "3", Label: "Application", Desc: "probe apps, add or edit them", Args: []string{"app"}},
+		{Key: "4", Label: "Link", Desc: "open configured browser shortcuts", Args: []string{"link"}},
+		{Key: "5", Label: "File", Desc: "browse local and SSH files", Args: []string{"file"}},
+		{Key: "6", Label: "S3 bucket", Desc: "browse buckets and objects", Args: []string{"s3"}},
+		{Key: "7", Label: "Login", Desc: "run cloud and provider logins", Args: []string{"login"}},
+		{Key: "8", Label: "Diagnostic", Desc: "live application probes", Args: []string{"diag", "apps"}},
+		{Key: "9", Label: "Container", Desc: "search, inspect, shell, logs", Args: []string{"containers"}},
+		{Label: "Repository", Desc: "search, add or remove repositories", Args: []string{"git"}},
+		{Label: "Package", Desc: "search, add or remove images", Args: []string{"pkg"}},
+		{Label: "Ticket", Desc: "search, open or create tickets", Args: []string{"issue"}},
 		{Label: "Web UI", Desc: "open the browser cockpit", Args: []string{"web"}},
-		{Label: "Contexts", Desc: "list and select hop contexts", Args: []string{"contexts"}},
-		{Label: "Features", Desc: "enable or disable optional sources", Args: []string{"features"}},
-		{Label: "Demo", Desc: "full local demo without Kubernetes", Args: []string{"demo"}},
+		{Label: "Context", Desc: "use, add, rename or delete hop contexts", Args: []string{"contexts"}},
+		{Label: "Feature", Desc: "enable or disable optional sources", Args: []string{"features"}},
+		{Label: "Demo", Desc: "full local demo without Kubernetes", Args: []string{"demo", "--tui"}},
 	}
 }
 

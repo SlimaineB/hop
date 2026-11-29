@@ -26,7 +26,7 @@ and log commands:
   12h 14h, -2h, from:2026-11-25T12:00 to:2026-11-25T14:00`,
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, _, err := config.Load(a.configPath)
+			cfg, _, err := config.Load(a.resolvedConfigPath())
 			if err != nil {
 				return err
 			}

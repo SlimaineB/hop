@@ -46,7 +46,7 @@ func (a *App) newAppCommand() *cobra.Command {
 	var table bool
 	cmd := &cobra.Command{
 		Use:     "app [NAME]",
-		Aliases: []string{"apps"},
+		Aliases: []string{"apps", "application", "applications"},
 		Short:   "Show application status, links and version",
 		Long: `Run the configured probes for one or every application and print a
 compact status with its configured links (UI, Swagger, repository…) and the
@@ -56,7 +56,7 @@ In a terminal, running 'hop app' with no argument opens a live TUI with the
 probe results for every app. Use --table to print the table instead.`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, _, err := config.Load(a.configPath)
+			cfg, _, err := config.Load(a.resolvedConfigPath())
 			if err != nil {
 				return err
 			}

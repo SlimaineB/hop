@@ -1721,6 +1721,18 @@ summary > span:first-child {
   color: #ffd1d9;
 }
 
+[data-theme="light"] .toast {
+  border-color: rgba(14, 116, 144, 0.35);
+  background: rgba(255, 255, 255, 0.97);
+  color: var(--text);
+  box-shadow: 0 16px 44px rgba(15, 23, 42, 0.18);
+}
+
+[data-theme="light"] .toast.error {
+  border-color: rgba(220, 38, 38, 0.42);
+  color: #b91c1c;
+}
+
 @keyframes shimmer {
   from { background-position: 180% 0; }
   to { background-position: -40% 0; }

@@ -22,7 +22,7 @@ Without terms, lists all pods. In a terminal this opens the pod TUI; otherwise
 it prints a table. Use --json or --plain for non-interactive output.`,
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, _, err := config.Load(a.configPath)
+			cfg, _, err := config.Load(a.resolvedConfigPath())
 			if err != nil {
 				return err
 			}

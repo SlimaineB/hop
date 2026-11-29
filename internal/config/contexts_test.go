@@ -177,3 +177,56 @@ func TestContextSetSetDefault(t *testing.T) {
 		t.Fatal("expected unknown context error")
 	}
 }
+
+func TestContextSetCreateRenameDelete(t *testing.T) {
+	dir := t.TempDir()
+	configPath := filepath.Join(dir, "config.yaml")
+	if err := os.WriteFile(configPath, []byte("ui:\n  theme: dark\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	set, err := LoadContexts(configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	created, err := set.Create("work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created.Name != "work" {
+		t.Fatalf("created = %+v", created)
+	}
+	if _, err := os.Stat(created.Path); err != nil {
+		t.Fatalf("context file: %v", err)
+	}
+	if _, err := set.Create("work"); err == nil {
+		t.Fatal("duplicate create should fail")
+	}
+
+	renamed, err := set.Rename("work", "lab")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if renamed.Name != "lab" {
+		t.Fatalf("renamed = %+v", renamed)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "contexts", "work.yaml")); !os.IsNotExist(err) {
+		t.Fatalf("old context still exists: %v", err)
+	}
+	if _, err := set.Rename("default", "base"); err == nil {
+		t.Fatal("renaming default should fail")
+	}
+
+	if err := set.SetDefault("lab"); err != nil {
+		t.Fatal(err)
+	}
+	if err := set.Delete("lab"); err != nil {
+		t.Fatal(err)
+	}
+	if set.DefaultName != "default" {
+		t.Fatalf("default = %q, want default", set.DefaultName)
+	}
+	if err := set.Delete("default"); err == nil {
+		t.Fatal("deleting default should fail")
+	}
+}
