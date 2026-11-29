@@ -6,9 +6,22 @@ bucket() {
     || awslocal s3api create-bucket --bucket "$1" >/dev/null
 }
 
-bucket artifacts
-bucket backups
-bucket empty
+buckets=(artifacts backups empty)
+
+# A larger inventory for testing S3 search in the UI. Each service gets four
+# bucket kinds per environment, for 60 buckets on top of the three above.
+for env in dev staging prod; do
+  for service in checkout billing search auth notifications; do
+    for kind in logs backups artifacts events; do
+      buckets+=("lab-$env-$service-$kind")
+    done
+  done
+done
+
+# Bucket creation is slow on LocalStack; create in parallel to keep lab startup
+# reasonable while staying idempotent.
+export -f bucket
+printf '%s\n' "${buckets[@]}" | xargs -P 8 -n 1 bash -c 'set -e; bucket "$1"' _
 
 cat > /tmp/README.txt <<'EOF'
 hop S3 lab
@@ -64,4 +77,4 @@ for file in /tmp/bulk/*.txt; do
 done
 awslocal s3 cp /tmp/db.sql s3://backups/db-2026-11-29.sql >/dev/null
 
-echo "s3 lab seeded"
+echo "s3 lab seeded (63 buckets)"

@@ -123,6 +123,14 @@ func TestResolveAndListAll(t *testing.T) {
 	if len(entries) != 2 {
 		t.Fatalf("entries = %+v", entries)
 	}
+	localEntries, errs := service.ListAllType(context.Background(), "local")
+	if len(errs) != 0 || len(localEntries) != 2 {
+		t.Fatalf("local entries = %+v, errors = %v", localEntries, errs)
+	}
+	s3Entries, errs := service.ListAllType(context.Background(), "s3")
+	if len(errs) != 0 || len(s3Entries) != 0 {
+		t.Fatalf("s3 entries = %+v, errors = %v", s3Entries, errs)
+	}
 	source, rel, err := service.Resolve("first:a.txt")
 	if err != nil {
 		t.Fatal(err)

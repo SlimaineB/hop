@@ -804,10 +804,13 @@ nothing needs to be mounted. `hop files serve` adds directory indexes, parent
 links and streamed downloads.
 
 The web UI exposes the same sources at `/files`: a single browser pane with
-backend tabs (Local, SCP, S3), a searchable source/bucket picker, breadcrumbs,
+backend tabs (Local, SCP, S3), a source picker, breadcrumbs,
 file-type tabs (All, Folders, Images, Documents, Archives, Audio, Video, Other)
 and a search box, plus a side inspector for the selected entry. Large S3
 inventories are filtered as you type instead of being dumped into a dropdown.
+Search accepts several space-separated terms (all must match); press **Enter** or
+**Search** to apply them. At the S3 root the search covers buckets from every S3
+profile; inside a bucket it searches objects.
 Double-click or press `Enter` to open a folder; `Backspace` goes up and `↑`/`↓`
 move the selection. Click **Copy** to reveal the source and target panes, then
 select an entry and use **Copy here** or drag it onto the other pane to transfer
@@ -1637,7 +1640,8 @@ and S3 without external services:
 - GitLab mock on `127.0.0.1:8082`;
 - OpenSSH server on `127.0.0.1:2222` (key-only user `hop`);
 - LocalStack S3 on `127.0.0.1:4566`, seeded with `artifacts`, `backups`, and
-  `empty` buckets, including a 64 MiB `large.bin` and a `bulk/` prefix for
+  `empty`, plus 60 `lab-{dev,staging,prod}-{service}-{kind}` buckets for testing
+  S3 search in the UI, including a 64 MiB `large.bin` and a `bulk/` prefix for
   multipart and recursive transfer tests;
 - generated `files.sources` with `local` (the lab directory) and `vm` (the
   OpenSSH container), so bucket-to-VM copies work out of the box.
@@ -1655,6 +1659,7 @@ hop server lab-ssh --check
 hop ctr --running
 
 hop s3
+hop s3 ls lab:                    # 63 buckets
 hop s3 ls lab:artifacts
 hop s3 ls lab:artifacts/2026
 hop s3 cat lab:artifacts/README.txt
@@ -1676,7 +1681,8 @@ ignored by Git. Mock and S3 state is in memory and resets when the containers
 restart. The lab tokens are fake (`JIRA_TOKEN` and `GITLAB_TOKEN` are set to
 `lab-token`); S3 uses the LocalStack defaults (`test` / `test`) and the
 `lab`/`backup` sources from `hop.yaml`, plus `local` and `vm` file sources for
-cross-backend copies and the `/files` page.
+cross-backend copies and the `/files` page. `lab` is the S3 source that lists
+every bucket; `backup` is a separate S3 source pinned to the `backups` bucket.
 
 ## Limitations
 

@@ -218,13 +218,25 @@ func (s *Service) Resolve(raw string) (Source, string, error) {
 // ListAll lists every source in parallel so buckets and directories appear at
 // once. A slow or broken backend does not block the others.
 func (s *Service) ListAll(ctx context.Context) ([]Entry, []error) {
+	return s.ListAllType(ctx, "")
+}
+
+// ListAllType lists every source of the given backend type in parallel. An
+// empty sourceType lists all configured sources.
+func (s *Service) ListAllType(ctx context.Context, sourceType string) ([]Entry, []error) {
+	sources := make([]Source, 0, len(s.sources))
+	for _, source := range s.sources {
+		if sourceType == "" || source.Type() == sourceType {
+			sources = append(sources, source)
+		}
+	}
 	type result struct {
 		entries []Entry
 		err     error
 	}
-	results := make([]result, len(s.sources))
+	results := make([]result, len(sources))
 	var wg sync.WaitGroup
-	for index, source := range s.sources {
+	for index, source := range sources {
 		wg.Add(1)
 		go func(index int, source Source) {
 			defer wg.Done()

@@ -45,7 +45,7 @@ func TestFilesPageAndAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, needle := range []string{"Files", "files.js", "Browse one backend at a time", "files-types", "files-copy-mode", "files-backends", "files-source-search", "files-source-list", "current-source-a", "Search sources or buckets", "Search files and folders", "files-filter-input", "files-copy-here", "files-drop-overlay", "files-workbench", "detail-delete", "files-copy-modal", "files-delete-modal", "files-confirm-copy", "Don't ask again"} {
+	for _, needle := range []string{"Files", "files.js", "Browse one backend at a time", "files-types", "files-copy-mode", "files-backends", "files-source-list", "current-source-a", "Search files and folders", "files-filter-input", "files-copy-here", "files-drop-overlay", "files-workbench", "detail-delete", "files-copy-modal", "files-delete-modal", "files-confirm-copy", "Don't ask again"} {
 		if !strings.Contains(string(body), needle) {
 			t.Fatalf("files page missing %q", needle)
 		}
@@ -80,6 +80,32 @@ func TestFilesPageAndAPI(t *testing.T) {
 	}
 	if listing.Source != "work" || len(listing.Entries) != 1 || listing.Entries[0].Name != "hello.txt" {
 		t.Fatalf("listing = %+v", listing)
+	}
+
+	response, err = http.Get(httpServer.URL + "/api/files/list?type=s3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	listing = filesListData{}
+	if err := json.NewDecoder(response.Body).Decode(&listing); err != nil {
+		t.Fatal(err)
+	}
+	if len(listing.Entries) != 0 {
+		t.Fatalf("s3 listing = %+v", listing)
+	}
+
+	response, err = http.Get(httpServer.URL + "/api/files/list?type=local")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	listing = filesListData{}
+	if err := json.NewDecoder(response.Body).Decode(&listing); err != nil {
+		t.Fatal(err)
+	}
+	if len(listing.Entries) != 1 || listing.Entries[0].Name != "hello.txt" {
+		t.Fatalf("local listing = %+v", listing)
 	}
 
 	response, err = http.Get(httpServer.URL + "/api/files/stat?target=work:hello.txt")

@@ -190,44 +190,6 @@ body:not(.files-copy-mode) .files-copy-only {
   color: var(--accent, #67e8f9);
 }
 
-.files-source-search {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex: 1 1 180px;
-  min-width: 140px;
-  max-width: 300px;
-  padding: 0 9px;
-  border: 1px solid var(--border-strong);
-  border-radius: 8px;
-  background: var(--panel);
-  color: var(--muted);
-}
-
-.files-source-search[hidden] {
-  display: none;
-}
-
-.files-source-search-input {
-  width: 100%;
-  min-width: 0;
-  padding: 6px 0;
-  border: 0;
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  font-size: 12px;
-}
-
-.files-source-search-input:focus {
-  outline: 0;
-}
-
-.files-source-search:focus-within {
-  border-color: rgba(103, 232, 249, 0.55);
-  box-shadow: 0 0 0 3px rgba(103, 232, 249, 0.1);
-}
-
 .files-source-list {
   display: flex;
   flex-wrap: wrap;
@@ -265,13 +227,6 @@ body:not(.files-copy-mode) .files-copy-only {
   color: var(--text);
   border-color: rgba(103, 232, 249, 0.55);
   background: rgba(103, 232, 249, 0.1);
-}
-
-.files-source-more,
-.files-source-empty {
-  align-self: center;
-  color: var(--muted-2);
-  font-size: 11px;
 }
 
 .files-more {
@@ -409,6 +364,13 @@ body:not(.files-copy-mode) .files-copy-only {
   outline: 0;
   border-color: rgba(103, 232, 249, 0.55);
   box-shadow: 0 0 0 3px rgba(103, 232, 249, 0.1);
+}
+
+.files-search-btn {
+  flex: 0 0 auto;
+  padding: 5px 11px;
+  border-radius: 7px;
+  font-size: 12px;
 }
 
 .files-drop {
@@ -966,11 +928,6 @@ body.files-modal-open {
   .files-backend {
     flex: 1 1 auto;
     justify-content: center;
-  }
-
-  .files-source-search {
-    max-width: none;
-    width: 100%;
   }
 
   .files-current-source {

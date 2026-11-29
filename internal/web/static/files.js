@@ -27,7 +27,6 @@
     return acc;
   }, {});
   const BACKEND_ORDER = ["local", "scp", "s3"];
-  const SOURCE_LIMIT = 24;
   const ENTRY_LIMIT = 300;
 
   const state = {
@@ -43,6 +42,10 @@
     statToken: 0,
     confirmCopies: true,
     copyMode: false,
+    s3Buckets: [],
+    s3BucketsLoaded: false,
+    s3BucketsLoading: false,
+    s3BucketsError: "",
     pendingCopy: null,
     modalFocus: null,
     pendingDelete: null,
@@ -53,7 +56,6 @@
     return {
       source: "",
       backend: "",
-      sourceFilter: "",
       target: "",
       path: "",
       entries: [],
@@ -127,19 +129,17 @@
     return state.sources.filter(function (source) { return source.type === type; });
   }
 
-  function visibleSources(zone) {
-    const st = state.zones[zone];
-    const query = (st.sourceFilter || "").trim().toLowerCase();
-    const sources = sourcesForBackend(st.backend);
-    if (!query) return sources;
-    return sources.filter(function (source) {
-      return String(source.name || "").toLowerCase().indexOf(query) !== -1 ||
-        String(source.bucket || "").toLowerCase().indexOf(query) !== -1;
-    });
+  function searchTerms(query) {
+    return String(query || "").trim().toLowerCase().split(/\s+/).filter(Boolean);
+  }
+
+  function matchesTerms(haystack, terms) {
+    const value = String(haystack || "").toLowerCase();
+    return terms.every(function (term) { return value.indexOf(term) !== -1; });
   }
 
   function sourceTitle(source) {
-    const parts = [source.name, typeLabel(source.type)];
+    const parts = [source.name, typeLabel(source.type) + " source"];
     if (source.bucket) parts.push("bucket " + source.bucket);
     return parts.join(" · ");
   }
@@ -168,15 +168,8 @@
     }
 
     const all = sourcesForBackend(st.backend);
-    const searchWrap = el("source-search-wrap-" + zone);
-    const input = el("source-search-" + zone);
     const list = el("sources-" + zone);
     const showPicker = all.length > 1;
-    if (searchWrap) searchWrap.hidden = !showPicker;
-    if (input) {
-      if (input.value !== (st.sourceFilter || "")) input.value = st.sourceFilter || "";
-      input.disabled = !showPicker;
-    }
     if (!list) return;
     list.hidden = !showPicker;
     if (!showPicker) {
@@ -184,26 +177,19 @@
       return;
     }
 
-    let visible = visibleSources(zone);
+    let visible = all;
     if (st.source) {
       const index = visible.findIndex(function (source) { return source.name === st.source; });
       if (index > 0) {
         visible = [visible[index]].concat(visible.slice(0, index), visible.slice(index + 1));
       }
     }
-    if (!visible.length) {
-      list.innerHTML = '<span class="files-source-empty">No sources match “' + h(st.sourceFilter) + '”.</span>';
-      return;
-    }
-    const shown = visible.slice(0, SOURCE_LIMIT);
-    list.innerHTML = shown.map(function (source) {
+    list.innerHTML = visible.map(function (source) {
       const active = source.name === st.source;
       return '<button class="files-source-chip' + (active ? " is-active" : "") + '" type="button"' +
         ' data-source="' + h(source.name) + '" role="option" aria-selected="' + (active ? "true" : "false") + '"' +
         ' title="' + h(sourceTitle(source)) + '">' + h(source.name) + "</button>";
-    }).join("") + (visible.length > SOURCE_LIMIT
-      ? '<span class="files-source-more">+' + (visible.length - SOURCE_LIMIT) + " more — refine search</span>"
-      : "");
+    }).join("");
   }
 
   function resetSource(zone) {
@@ -225,7 +211,6 @@
     const st = state.zones[zone];
     if (!type || st.backend === type) return;
     st.backend = type;
-    st.sourceFilter = "";
     const sources = sourcesForBackend(type);
     if (sources.length === 1) {
       selectSource(zone, sources[0]);
@@ -252,7 +237,6 @@
     const st = state.zones[zone];
     st.backend = source.type;
     st.source = source.name;
-    st.sourceFilter = "";
     st.target = source.name + ":";
     st.path = "";
     st.entries = [];
@@ -306,6 +290,37 @@
     return !path || path === "." || path === "/";
   }
 
+  function isS3BucketEntry(entry) {
+    return Boolean(entry) && entry.type === "s3" && entry.is_dir &&
+      Boolean(entry.bucket) && entry.name === entry.bucket;
+  }
+
+  function isGlobalS3Search(zone) {
+    const st = state.zones[zone];
+    if (st.backend !== "s3" || !isRoot(zone) || !searchTerms(st.filter).length) return false;
+    const info = sourceInfo(st.source);
+    return !(info && info.bucket);
+  }
+
+  function loadS3Buckets() {
+    if (state.s3BucketsLoaded || state.s3BucketsLoading) return;
+    state.s3BucketsLoading = true;
+    state.s3BucketsError = "";
+    api("/api/files/list?type=s3").then(function (data) {
+      state.s3Buckets = (data.entries || []).filter(isS3BucketEntry);
+      if (data.errors && data.errors.length) state.s3BucketsError = data.errors[0];
+    }).catch(function (error) {
+      state.s3Buckets = [];
+      state.s3BucketsError = error.message || "Unable to search S3 buckets";
+    }).then(function () {
+      state.s3BucketsLoading = false;
+      state.s3BucketsLoaded = true;
+      ZONES.forEach(function (zone) {
+        if (isGlobalS3Search(zone)) renderZone(zone);
+      });
+    });
+  }
+
   function parentTarget(zone) {
     const st = state.zones[zone];
     const base = st.source + ":";
@@ -329,10 +344,15 @@
 
   function searchEntries(zone) {
     const st = state.zones[zone];
-    const query = (st.filter || "").trim().toLowerCase();
-    if (!query) return st.entries;
+    const terms = searchTerms(st.filter);
+    if (isGlobalS3Search(zone)) {
+      return state.s3Buckets.filter(function (entry) {
+        return matchesTerms((entry.name || entry.path) + " " + entry.source, terms);
+      });
+    }
+    if (!terms.length) return st.entries;
     return st.entries.filter(function (entry) {
-      return String(entry.name || entry.path || "").toLowerCase().indexOf(query) !== -1;
+      return matchesTerms(entry.name || entry.path, terms);
     });
   }
 
@@ -394,7 +414,7 @@
 
   function entryForRow(zone, row) {
     const target = row.dataset.target;
-    return state.zones[zone].entries.find(function (entry) {
+    return searchEntries(zone).find(function (entry) {
       return entryTarget(entry) === target;
     }) || null;
   }
@@ -480,9 +500,16 @@
     updateFilterPlaceholder(zone);
 
     const visible = visibleEntries(zone);
+    const globalSearch = isGlobalS3Search(zone);
     const list = el("list-" + zone);
     if (!st.source) {
       list.innerHTML = '<div class="files-empty"><strong>Choose a source</strong>Pick a backend and a source above, or search for a bucket.</div>';
+    } else if (globalSearch && state.s3BucketsLoading) {
+      list.innerHTML = '<div class="dash-loading">Searching all S3 buckets…</div>';
+    } else if (globalSearch && state.s3BucketsError && !state.s3Buckets.length) {
+      list.innerHTML = '<div class="files-empty"><strong>Cannot search S3 buckets</strong>' + h(state.s3BucketsError) + "</div>";
+    } else if (globalSearch && !visible.length) {
+      list.innerHTML = '<div class="files-empty"><strong>No matches</strong>No S3 bucket matches “' + h(st.filter) + '”.</div>';
     } else if (st.loading) {
       list.innerHTML = '<div class="dash-loading">Loading ' + h(st.target || "sources") + "…</div>";
     } else if (st.errors.length && !st.entries.length) {
@@ -503,14 +530,16 @@
     }
 
     let count = "—";
-    if (st.source && !st.loading) {
+    if (globalSearch && state.s3BucketsLoaded && !state.s3BucketsLoading) {
+      count = visible.length + (visible.length === 1 ? " bucket" : " buckets");
+    } else if (st.source && !st.loading) {
       const filtered = Boolean(st.filter) || (st.type && st.type !== "all");
       if (filtered) count = visible.length + " of " + st.entries.length;
       else count = st.entries.length + (st.entries.length === 1 ? " entry" : " entries");
     }
     el("count-" + zone).textContent = count;
-    el("path-" + zone).textContent = st.target || "—";
-    el("path-" + zone).title = st.target || "";
+    el("path-" + zone).textContent = globalSearch ? "all S3 buckets" : st.target || "—";
+    el("path-" + zone).title = globalSearch ? "Searching every S3 bucket across all profiles" : st.target || "";
     el("drop-" + zone).classList.toggle("is-busy", !st.source || st.loading || state.busy);
 
     const up = document.querySelector('.files-up[data-zone="' + zone + '"]');
@@ -552,6 +581,7 @@
     const dir = Boolean(entry.is_dir);
     const name = entry.name || entry.path || "—";
     const meta = [typeLabel(entry.type), dir ? "folder" : typeTabLabel(fileType(entry))];
+    if (entry.bucket && entry.name === entry.bucket && isGlobalS3Search(zone)) meta.push(entry.source);
     if (entry.bucket) meta.push("bucket " + entry.bucket);
     return '<div class="files-row ' + (dir ? "is-dir " : "") + (selected ? "is-selected" : "") + '"' +
       ' draggable="' + (state.copyMode ? "true" : "false") + '" data-zone="' + zone + '" data-target="' + h(target) + '" role="option"' +
@@ -660,6 +690,12 @@
 
   function openEntry(zone, entry) {
     if (!entry || !entry.is_dir) return;
+    const st = state.zones[zone];
+    if (entry.source && entry.source !== st.source) {
+      st.source = entry.source;
+      const info = sourceInfo(entry.source);
+      if (info) st.backend = info.type;
+    }
     navigate(zone, entryTarget(entry));
   }
 
@@ -978,9 +1014,9 @@
     const types = el("types-" + zone);
     const drop = el("drop-" + zone);
     const backends = el("backends-" + zone);
-    const sourceSearch = el("source-search-" + zone);
     const sourceList = el("sources-" + zone);
     const filter = el("filter-" + zone);
+    const filterForm = el("filter-form-" + zone);
 
     drop.addEventListener("mousedown", function () { setActiveZone(zone); });
 
@@ -1051,29 +1087,20 @@
       });
     }
 
-    if (sourceSearch) {
-      sourceSearch.addEventListener("focus", function () { setActiveZone(zone); });
-      sourceSearch.addEventListener("input", function (event) {
-        state.zones[zone].sourceFilter = event.target.value;
-        setActiveZone(zone);
-        renderSourcePicker(zone);
-      });
-      sourceSearch.addEventListener("keydown", function (event) {
-        if (event.key !== "Escape") return;
-        event.preventDefault();
-        event.target.value = "";
-        state.zones[zone].sourceFilter = "";
-        renderSourcePicker(zone);
-        event.target.blur();
-      });
-    }
-
     if (sourceList) {
       sourceList.addEventListener("click", function (event) {
         const button = event.target.closest(".files-source-chip");
         if (!button) return;
         const info = sourceInfo(button.dataset.source);
         if (info) selectSource(zone, info);
+      });
+    }
+
+    if (filterForm) {
+      filterForm.addEventListener("submit", function (event) {
+        event.preventDefault();
+        setFilter(zone, filter.value);
+        filter.blur();
       });
     }
 
@@ -1097,6 +1124,10 @@
     });
 
     document.querySelector('.files-refresh-zone[data-zone="' + zone + '"]').addEventListener("click", function () {
+      if (isGlobalS3Search(zone)) {
+        state.s3BucketsLoaded = false;
+        loadS3Buckets();
+      }
       loadZone(zone);
     });
 
@@ -1121,6 +1152,7 @@
       }
     }
     setActiveZone(zone);
+    if (isGlobalS3Search(zone)) loadS3Buckets();
     renderZone(zone);
     renderDetail();
     updateCopyButtons();
@@ -1140,7 +1172,7 @@
     const info = sourceInfo(st.source);
     let placeholder = "Search files and folders…  /";
     if (info && info.type === "s3") {
-      placeholder = info.bucket || !isRoot(zone) ? "Search objects…  /" : "Search buckets…  /";
+      placeholder = info.bucket || !isRoot(zone) ? "Search objects…  /" : "Search all S3 buckets…  /";
     }
     input.placeholder = placeholder;
     input.disabled = !st.source;
@@ -1213,15 +1245,13 @@
   function swapZones() {
     const a = state.zones.a;
     const b = state.zones.b;
-    const tmp = { source: a.source, backend: a.backend, sourceFilter: a.sourceFilter, target: a.target, path: a.path };
+    const tmp = { source: a.source, backend: a.backend, target: a.target, path: a.path };
     a.source = b.source;
     a.backend = b.backend;
-    a.sourceFilter = b.sourceFilter;
     a.target = b.target;
     a.path = b.path;
     b.source = tmp.source;
     b.backend = tmp.backend;
-    b.sourceFilter = tmp.sourceFilter;
     b.target = tmp.target;
     b.path = tmp.path;
     a.selected = null;

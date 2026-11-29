@@ -101,7 +101,7 @@ func (s *Server) handleAPIFilesList(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 
 	if target == "" {
-		entries, errs := s.options.Files.ListAll(ctx)
+		entries, errs := s.options.Files.ListAllType(ctx, strings.TrimSpace(r.URL.Query().Get("type")))
 		payload := filesListData{Entries: entries}
 		for _, err := range errs {
 			payload.Errors = append(payload.Errors, err.Error())

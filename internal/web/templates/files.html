@@ -11,6 +11,7 @@
       <span><kbd>⌫</kbd> up</span>
       <span><kbd>↑</kbd><kbd>↓</kbd> select</span>
       <span><kbd>/</kbd> search</span>
+      <span><kbd>Space</kbd> separates search terms</span>
       <span><kbd>Esc</kbd> close details / clear</span>
     </div>
   </div>
@@ -46,18 +47,15 @@
     </header>
     <div class="files-source-bar">
       <nav class="files-backends" id="backends-a" aria-label="Source types"></nav>
-      <label class="files-source-search" id="source-search-wrap-a" hidden>
-        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
-        <input class="files-source-search-input" id="source-search-a" data-zone="a" type="search" placeholder="Search sources or buckets…" autocomplete="off" spellcheck="false" aria-label="Search sources">
-      </label>
       <div class="files-source-list" id="sources-a" role="listbox" aria-label="Sources"></div>
     </div>
     <nav class="files-crumbs" id="crumbs-a" aria-label="Source path"></nav>
     <nav class="files-types" id="types-a" aria-label="Source file types"></nav>
-    <label class="files-filter">
+    <form class="files-filter" id="filter-form-a" role="search">
       <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
       <input class="files-filter-input" id="filter-a" data-zone="a" type="search" placeholder="Search files and folders…  /" autocomplete="off" spellcheck="false" aria-label="Search source files">
-    </label>
+      <button class="ghost files-search-btn" type="submit" title="Search (space separates terms)">Search</button>
+    </form>
     <div class="files-drop" id="drop-a">
       <div class="files-drop-overlay" id="overlay-a" hidden><strong>Drop to copy here</strong><span id="overlay-target-a"></span></div>
       <div class="files-list" id="list-a" role="listbox" aria-label="Source files">
@@ -85,18 +83,15 @@
     </header>
     <div class="files-source-bar">
       <nav class="files-backends" id="backends-b" aria-label="Source types"></nav>
-      <label class="files-source-search" id="source-search-wrap-b" hidden>
-        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
-        <input class="files-source-search-input" id="source-search-b" data-zone="b" type="search" placeholder="Search sources or buckets…" autocomplete="off" spellcheck="false" aria-label="Search sources">
-      </label>
       <div class="files-source-list" id="sources-b" role="listbox" aria-label="Sources"></div>
     </div>
     <nav class="files-crumbs" id="crumbs-b" aria-label="Target path"></nav>
     <nav class="files-types" id="types-b" aria-label="Target file types"></nav>
-    <label class="files-filter">
+    <form class="files-filter" id="filter-form-b" role="search">
       <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
       <input class="files-filter-input" id="filter-b" data-zone="b" type="search" placeholder="Search files and folders…  /" autocomplete="off" spellcheck="false" aria-label="Search target files">
-    </label>
+      <button class="ghost files-search-btn" type="submit" title="Search (space separates terms)">Search</button>
+    </form>
     <div class="files-drop" id="drop-b">
       <div class="files-drop-overlay" id="overlay-b" hidden><strong>Drop to copy here</strong><span id="overlay-target-b"></span></div>
       <div class="files-list" id="list-b" role="listbox" aria-label="Target files">
