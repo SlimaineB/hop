@@ -104,7 +104,7 @@ func TestTemplatesRender(t *testing.T) {
 		t.Fatalf("search status = %d, body=%s", searchPage.Code, searchPage.Body.String())
 	}
 	searchBody := searchPage.Body.String()
-	for _, needle := range []string{"Search everything", "Kubernetes", "Repositories", "data-palette-open", "sidebar-toggle"} {
+	for _, needle := range []string{"Search everything", "Kubernetes", "Git", "data-palette-open", "sidebar-toggle"} {
 		if !strings.Contains(searchBody, needle) {
 			t.Fatalf("search body missing %q", needle)
 		}
@@ -115,7 +115,7 @@ func TestTemplatesRender(t *testing.T) {
 	if domainPage.Code != http.StatusOK {
 		t.Fatalf("domain status = %d, body=%s", domainPage.Code, domainPage.Body.String())
 	}
-	for _, needle := range []string{"Repositories", `data-sources="repos"`, "index.js", `data-view="list"`, `data-view="cards"`} {
+	for _, needle := range []string{"Git", `data-sources="repos"`, "index.js", `data-view="list"`, `data-view="cards"`} {
 		if !strings.Contains(domainPage.Body.String(), needle) {
 			t.Fatalf("domain body missing %q", needle)
 		}

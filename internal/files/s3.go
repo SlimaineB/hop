@@ -14,6 +14,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 	smithy "github.com/aws/smithy-go"
 	smithyhttp "github.com/aws/smithy-go/transport/http"
 
@@ -80,6 +81,10 @@ func NewS3(cfg *config.Config) (*Service, error) {
 func (s *S3) Name() string { return s.name }
 func (s *S3) Type() string { return "s3" }
 
+// Bucket returns the pinned bucket, or an empty string when the source lists
+// every bucket in the account.
+func (s *S3) Bucket() string { return s.bucket }
+
 func (s *S3) Join(base, name string) string { return joinPath(base, name) }
 
 func (s *S3) getClient() (*s3.Client, error) {
@@ -115,7 +120,11 @@ func (s *S3) buildClient() (*s3.Client, error) {
 	}
 	cfg.RequestChecksumCalculation = aws.RequestChecksumCalculationWhenRequired
 	cfg.ResponseChecksumValidation = aws.ResponseChecksumValidationWhenSupported
-	var s3Opts []func(*s3.Options)
+	s3Opts := []func(*s3.Options){
+		func(o *s3.Options) {
+			o.DisableLogOutputChecksumValidationSkipped = true
+		},
+	}
 	if s.endpoint != "" {
 		cfg.BaseEndpoint = aws.String(s.endpoint)
 		s3Opts = append(s3Opts, func(o *s3.Options) {
@@ -318,6 +327,85 @@ func (s *S3) Open(ctx context.Context, rel string) (io.ReadCloser, error) {
 		return nil, fmt.Errorf("%s: %w", s.name, err)
 	}
 	return out.Body, nil
+}
+
+func (s *S3) Delete(ctx context.Context, rel string, recursive bool) error {
+	bucket, key, hasBucket := s.split(rel)
+	if !hasBucket || bucket == "" {
+		return fmt.Errorf("%s: bucket is required", s.name)
+	}
+	if key == "" {
+		return fmt.Errorf("%s: refusing to delete a bucket; open it and delete its objects instead", s.name)
+	}
+	client, err := s.getClient()
+	if err != nil {
+		return err
+	}
+	if !recursive {
+		if _, err := client.DeleteObject(ctx, &s3.DeleteObjectInput{
+			Bucket: aws.String(bucket),
+			Key:    aws.String(key),
+		}); err != nil {
+			return fmt.Errorf("%s: %w", s.name, err)
+		}
+		return nil
+	}
+
+	prefix := strings.TrimSuffix(key, "/") + "/"
+	paginator := s3.NewListObjectsV2Paginator(client, &s3.ListObjectsV2Input{
+		Bucket: aws.String(bucket),
+		Prefix: aws.String(prefix),
+	})
+	ids := make([]types.ObjectIdentifier, 0, 1000)
+	var errs []error
+	flush := func() error {
+		if len(ids) == 0 {
+			return nil
+		}
+		out, err := client.DeleteObjects(ctx, &s3.DeleteObjectsInput{
+			Bucket: aws.String(bucket),
+			Delete: &types.Delete{Objects: ids, Quiet: aws.Bool(true)},
+		})
+		if err != nil {
+			return err
+		}
+		for _, item := range out.Errors {
+			errs = append(errs, fmt.Errorf("%s: delete %s: %s", s.name, aws.ToString(item.Key), aws.ToString(item.Message)))
+		}
+		ids = ids[:0]
+		return nil
+	}
+	for paginator.HasMorePages() {
+		page, err := paginator.NextPage(ctx)
+		if err != nil {
+			return fmt.Errorf("%s: %w", s.name, err)
+		}
+		for _, object := range page.Contents {
+			objectKey := aws.ToString(object.Key)
+			if objectKey == "" {
+				continue
+			}
+			ids = append(ids, types.ObjectIdentifier{Key: aws.String(objectKey)})
+			if len(ids) >= 1000 {
+				if err := flush(); err != nil {
+					return fmt.Errorf("%s: %w", s.name, err)
+				}
+			}
+		}
+	}
+	if err := flush(); err != nil {
+		return fmt.Errorf("%s: %w", s.name, err)
+	}
+	if _, err := client.DeleteObject(ctx, &s3.DeleteObjectInput{
+		Bucket: aws.String(bucket),
+		Key:    aws.String(key),
+	}); err != nil {
+		errs = append(errs, fmt.Errorf("%s: delete %s: %w", s.name, key, err))
+	}
+	if len(errs) > 0 {
+		return errors.Join(errs...)
+	}
+	return nil
 }
 
 func (s *S3) Create(ctx context.Context, rel string) (io.WriteCloser, error) {

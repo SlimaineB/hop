@@ -54,3 +54,21 @@ services:
       interval: 2s
       timeout: 2s
       retries: 30
+
+  s3:
+    image: localstack/localstack:3.8
+    environment:
+      SERVICES: s3
+      DEBUG: "0"
+      PERSISTENCE: "0"
+      AWS_DEFAULT_REGION: us-east-1
+    ports:
+      - "4566:4566"
+    volumes:
+      - ./seed:/seed:ro
+      - ./seed/init-s3.sh:/etc/localstack/init/ready.d/init-s3.sh:ro
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:4566/_localstack/health')"]
+      interval: 2s
+      timeout: 2s
+      retries: 60

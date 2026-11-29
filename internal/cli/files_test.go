@@ -65,8 +65,17 @@ func TestWriteFileEntriesJSON(t *testing.T) {
 func TestNewFileCommandIncludesSubcommands(t *testing.T) {
 	app := &App{}
 	cmd := app.newFileCommand()
-	if cmd.Use != "file [SOURCE[:PATH]]" {
+	if cmd.Use != "files [SOURCE[:PATH]]" {
 		t.Fatalf("use = %q", cmd.Use)
+	}
+	aliases := map[string]bool{}
+	for _, alias := range cmd.Aliases {
+		aliases[alias] = true
+	}
+	for _, want := range []string{"file", "fs"} {
+		if !aliases[want] {
+			t.Fatalf("missing alias %q: %v", want, cmd.Aliases)
+		}
 	}
 	names := map[string]bool{}
 	for _, sub := range cmd.Commands() {

@@ -402,9 +402,11 @@ pre {
 }
 
 .primary,
-.button {
+.button,
+.ghost {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 8px;
   border: 1px solid transparent;
   border-radius: 12px;
@@ -415,6 +417,14 @@ pre {
   cursor: pointer;
   white-space: nowrap;
   transition: transform 0.12s ease, background 0.12s ease, border-color 0.12s ease;
+}
+
+.primary:disabled,
+.button:disabled,
+.ghost:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  transform: none;
 }
 
 .primary {
@@ -1696,41 +1706,51 @@ summary > span:first-child {
 
 .toast {
   position: fixed;
-  left: 50%;
+  left: 0;
+  right: 0;
   bottom: 26px;
-  z-index: 100;
-  transform: translate(-50%, 16px);
+  z-index: 1000;
+  width: fit-content;
+  max-width: min(560px, calc(100vw - 32px));
+  margin: 0 auto;
   padding: 10px 16px;
   border: 1px solid rgba(103, 232, 249, 0.45);
-  border-radius: 999px;
-  background: rgba(8, 14, 24, 0.96);
-  color: #d5fbff;
+  border-radius: 12px;
+  background: #0b1220;
+  color: #e7eefb;
   font-size: 13px;
-  box-shadow: var(--shadow);
+  line-height: 1.4;
+  text-align: center;
+  overflow-wrap: anywhere;
+  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.5);
   opacity: 0;
+  transform: translateY(16px);
   transition: opacity 0.16s ease, transform 0.16s ease;
+  pointer-events: none;
 }
 
 .toast.show {
   opacity: 1;
-  transform: translate(-50%, 0);
+  transform: translateY(0);
 }
 
 .toast.error {
-  border-color: rgba(251, 113, 133, 0.5);
+  border-color: rgba(251, 113, 133, 0.55);
+  background: #2a0d14;
   color: #ffd1d9;
 }
 
 [data-theme="light"] .toast {
-  border-color: rgba(14, 116, 144, 0.35);
-  background: rgba(255, 255, 255, 0.97);
-  color: var(--text);
+  border-color: rgba(14, 116, 144, 0.4);
+  background: #ffffff;
+  color: #0f172a;
   box-shadow: 0 16px 44px rgba(15, 23, 42, 0.18);
 }
 
 [data-theme="light"] .toast.error {
-  border-color: rgba(220, 38, 38, 0.42);
-  color: #b91c1c;
+  border-color: rgba(220, 38, 38, 0.45);
+  background: #fff1f2;
+  color: #991b1b;
 }
 
 @keyframes shimmer {

@@ -24,7 +24,7 @@ func menuEntries() []tui.MenuEntry {
 		{Key: "7", Label: "Login", Desc: "run cloud and provider logins", Args: []string{"login"}},
 		{Key: "8", Label: "Diagnostic", Desc: "live application probes", Args: []string{"diag", "apps"}},
 		{Key: "9", Label: "Container", Desc: "search, inspect, shell, logs", Args: []string{"containers"}},
-		{Label: "Repository", Desc: "search, add or remove repositories", Args: []string{"git"}},
+		{Label: "Git", Desc: "search, add or remove Git repos", Args: []string{"git"}},
 		{Label: "Package", Desc: "search, add or remove images", Args: []string{"pkg"}},
 		{Label: "Ticket", Desc: "search, open or create tickets", Args: []string{"issue"}},
 		{Label: "Web UI", Desc: "open the browser cockpit", Args: []string{"web"}},

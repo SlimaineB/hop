@@ -67,21 +67,57 @@ providers:
     keywords: [gitlab, lab]
     defaults:
       project: lab/hop
+
+s3:
+  timeout: 8s
+  sources:
+    - name: lab
+      region: us-east-1
+      endpoint: http://127.0.0.1:4566
+    - name: backup
+      region: us-east-1
+      endpoint: http://127.0.0.1:4566
+      bucket: backups
+
+files:
+  timeout: 8s
+  sources:
+    - name: local
+      type: local
+      root: $LAB
+    - name: vm
+      type: scp
+      server: lab-ssh
+      root: /home/hop
 EOF
 
 cat > "$LAB/env.sh" <<EOF
 export HOP_CONFIG="$LAB/hop.yaml"
 export JIRA_TOKEN=lab-token
 export GITLAB_TOKEN=lab-token
+export AWS_ACCESS_KEY_ID=test
+export AWS_SECRET_ACCESS_KEY=test
+export AWS_REGION=us-east-1
+export AWS_DEFAULT_REGION=us-east-1
+export AWS_EC2_METADATA_DISABLED=true
 EOF
 chmod 0600 "$LAB/env.sh"
 
 "${COMPOSE[@]}" -f "$LAB/docker-compose.yml" up -d --build
 
-for _ in $(seq 1 30); do
+for _ in $(seq 1 60); do
   if timeout 1 bash -c "</dev/tcp/127.0.0.1/8081" 2>/dev/null \
     && timeout 1 bash -c "</dev/tcp/127.0.0.1/8082" 2>/dev/null \
-    && timeout 1 bash -c "</dev/tcp/127.0.0.1/2222" 2>/dev/null; then
+    && timeout 1 bash -c "</dev/tcp/127.0.0.1/2222" 2>/dev/null \
+    && timeout 1 bash -c "</dev/tcp/127.0.0.1/4566" 2>/dev/null; then
+    break
+  fi
+  sleep 1
+done
+
+for _ in $(seq 1 60); do
+  if "${COMPOSE[@]}" -f "$LAB/docker-compose.yml" exec -T s3 \
+    awslocal s3api head-object --bucket backups --key db-2026-11-29.sql >/dev/null 2>&1; then
     break
   fi
   sleep 1
@@ -102,6 +138,19 @@ echo "  hop server lab-ssh --check"
 echo "  hop ssh lab-ssh uptime"
 echo "  hop ctr --running"
 echo
+echo "  hop s3"
+echo "  hop s3 ls lab:artifacts"
+echo "  hop s3 ls lab:artifacts/2026"
+echo "  hop s3 cat lab:artifacts/README.txt"
+echo "  hop s3 cp lab:artifacts/README.txt backup:README.txt"
+echo "  hop s3 cp lab:artifacts/README.txt vm:README.txt"
+echo "  hop s3 cp vm:README.txt lab:artifacts/from-vm.txt"
+echo "  hop s3 cp lab:artifacts/large.bin ./large.bin --part-concurrency 16"
+echo "  hop s3 cp -r lab:artifacts/bulk ./bulk --concurrency 16"
+echo "  hop s3 serve lab:artifacts"
+echo "  hop web                          # /files: drag between lab, vm and local"
+echo
 echo "Config: $LAB/hop.yaml"
 echo "SSH:    ssh -F $LAB/ssh_config lab-ssh"
+echo "S3:     http://127.0.0.1:4566 (LocalStack, buckets: artifacts, backups, empty)"
 echo "Stop:   $LAB/down.sh"

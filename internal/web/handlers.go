@@ -178,12 +178,12 @@ var domainPages = map[string]struct {
 	},
 	"/git": {
 		Source:      "repos",
-		Title:       "Repositories",
+		Title:       "Git",
 		Eyebrow:     "Git",
-		Heading:     "Repositories",
+		Heading:     "Git",
 		Lede:        "Local checkouts with branch, commit and remote status.",
 		Placeholder: "Filter repositories, branches or commits…",
-		EmptyHint:   "No repository matches this filter.",
+		EmptyHint:   "No Git repo matches this filter.",
 	},
 	"/packages": {
 		Source:      "packages",

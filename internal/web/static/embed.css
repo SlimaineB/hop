@@ -43,7 +43,6 @@ html.embed-mode .dash-topline {
 }
 
 html.embed-mode .toast {
-  position: sticky;
   bottom: 12px;
 }
 

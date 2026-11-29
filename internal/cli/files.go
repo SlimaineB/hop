@@ -35,6 +35,7 @@ type fileCommandSpec struct {
 	short        string
 	long         string
 	load         fileServiceLoader
+	copyLoad     fileServiceLoader
 	serveDefault serveDefault
 }
 
@@ -60,27 +61,65 @@ func (a *App) loadS3Service() (*files.Service, error) {
 	return files.NewS3(cfg)
 }
 
+// loadUnifiedFileService exposes local, SSH and S3 sources in one namespace.
+// Buckets are simply the first path segment under an S3 source.
+func (a *App) loadUnifiedFileService() (*files.Service, error) {
+	cfg, _, err := config.Load(a.resolvedConfigPath())
+	if err != nil {
+		return nil, err
+	}
+	if cfg.SourceDisabled("files") && cfg.SourceDisabled("s3") {
+		return nil, fmt.Errorf("files and s3 are disabled; enable one with 'hop features enable files' or 'hop features enable s3'")
+	}
+	return files.NewCombined(cfg, servers.New(cfg)), nil
+}
+
+// loadTransferService loads the primary backend for a copy command and merges
+// the other enabled sources, so buckets, local paths and SSH hosts can all be
+// used in the same SOURCE:PATH namespace.
+func (a *App) loadTransferService(kind string) (*files.Service, error) {
+	cfg, _, err := config.Load(a.resolvedConfigPath())
+	if err != nil {
+		return nil, err
+	}
+	if kind == "s3" {
+		if err := requireFeature(cfg, "s3", "S3"); err != nil {
+			return nil, err
+		}
+	} else if err := requireFeature(cfg, "files", "Files"); err != nil {
+		return nil, err
+	}
+	service := files.NewCombined(cfg, servers.New(cfg))
+	if kind == "s3" {
+		service.AddSource(files.NewLocal("local", "."))
+	}
+	return service, nil
+}
+
 func (a *App) newFileCommand() *cobra.Command {
 	return a.newFileLikeCommand(fileCommandSpec{
-		use:     "file [SOURCE[:PATH]]",
-		aliases: []string{"files", "fs"},
-		short:   "List, copy and serve local or SSH files",
-		long: `List files from every configured local or SSH source in parallel, then
-drill down with SOURCE:PATH. With no target in a terminal, an interactive
-browser opens (enter opens, backspace goes up, / filters, y copies the target).
-Sources live under 'files.sources':
+		use:     "files [SOURCE[:PATH]]",
+		aliases: []string{"file", "fs"},
+		short:   "Browse, copy and serve local, SSH and S3 files",
+		long: `Browse local, SSH and S3 sources in one SOURCE:PATH namespace. With no target
+in a terminal, an interactive browser opens: enter opens, backspace goes up,
+/ filters, c marks, p pastes, y copies the target. Sources live under
+'files.sources' and 's3.sources':
 
   - local: a directory root (default: current directory)
   - scp:   a remote directory over SSH (server: NAME reuses 'hop vm' entries)
+  - s3:    a bucket source; buckets appear as directories at the source root
 
 Examples:
-  hop file                          list every local/SSH source
-  hop file ls logs:nginx            list a remote directory
-  hop file cat local:README.md      stream a file to stdout
-  hop file cp local:build.tgz logs:build.tgz
-  hop file serve ./site --open      serve a directory over HTTP
-  hop file serve logs:nginx         serve a remote directory over HTTP`,
-		load:         a.loadFileService,
+  hop files                         browse every local, SSH and S3 source
+  hop files ls logs:nginx           list a remote directory
+  hop files ls lab:artifacts        list a bucket
+  hop files cat local:README.md     stream a file to stdout
+  hop files cp lab:artifacts/a.tgz vm:a.tgz
+  hop files serve ./site --open     serve a directory over HTTP
+  hop files serve lab:artifacts     serve a bucket over HTTP`,
+		load:         a.loadUnifiedFileService,
+		copyLoad:     a.loadUnifiedFileService,
 		serveDefault: localServeDefault,
 	})
 }
@@ -89,12 +128,12 @@ func (a *App) newS3Command() *cobra.Command {
 	cmd := a.newFileLikeCommand(fileCommandSpec{
 		use:     "s3 [SOURCE[:BUCKET[/PREFIX]]]",
 		aliases: []string{"buckets", "bucket"},
-		short:   "List, copy and serve S3 buckets",
-		long: `List S3 buckets and objects, then drill down with SOURCE:BUCKET/PREFIX. With
-no target in a terminal, an interactive browser opens. With no 's3.sources',
-hop discovers the profiles in
-~/.aws and queries all of them in parallel. Sources can pin a profile, region,
-endpoint or a single bucket.
+		short:   "S3-focused browse, copy and bucket administration",
+		long: `Browse S3 buckets and objects with SOURCE:BUCKET/PREFIX. For a unified
+browser over local, SSH and S3 sources, use 'hop files'; buckets appear there
+as directories. This command stays S3-focused and keeps 'profiles'. With no
+'s3.sources', hop discovers the profiles in ~/.aws and queries all of them in
+parallel. Sources can pin a profile, region, endpoint or a single bucket.
 
 Examples:
   hop s3                              list every profile and bucket
@@ -104,7 +143,10 @@ Examples:
   hop s3 cat aws:artifacts/build.tgz  stream an object
   hop s3 cp aws:artifacts/a.tgz backup:a.tgz
   hop s3 serve aws:artifacts --open   browse a bucket over HTTP`,
-		load:         a.loadS3Service,
+		load: a.loadS3Service,
+		copyLoad: func() (*files.Service, error) {
+			return a.loadTransferService("s3")
+		},
 		serveDefault: s3ServeDefault,
 	})
 	cmd.AddCommand(&cobra.Command{
@@ -158,10 +200,14 @@ func (a *App) newFileLikeCommand(spec fileCommandSpec) *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "JSON output")
 	cmd.Flags().BoolVar(&useTUI, "tui", false, "open the interactive browser (default with no target in a terminal)")
+	copyLoad := spec.copyLoad
+	if copyLoad == nil {
+		copyLoad = spec.load
+	}
 	cmd.AddCommand(
 		a.newFileListCommand(spec.load),
 		a.newFileCatCommand(spec.load),
-		a.newFileCopyCommand(spec.load),
+		a.newFileCopyCommand(copyLoad),
 		a.newFileServeCommand(spec.load, spec.serveDefault),
 	)
 	return cmd
@@ -173,6 +219,12 @@ func (a *App) runFileTUI(spec fileCommandSpec, service *files.Service, target st
 	if kind == "s3" {
 		title = "s3 buckets"
 	}
+	copyService := service
+	if kind == "s3" {
+		if combined, err := a.loadTransferService("s3"); err == nil {
+			copyService = combined
+		}
+	}
 	executable, err := os.Executable()
 	if err != nil || executable == "" {
 		executable = "hop"
@@ -183,9 +235,10 @@ func (a *App) runFileTUI(spec fileCommandSpec, service *files.Service, target st
 	}
 	program := tea.NewProgram(
 		tui.NewFiles(tui.FileOptions{
-			Service: service,
-			Title:   title,
-			Initial: target,
+			Service:     service,
+			CopyService: copyService,
+			Title:       title,
+			Initial:     target,
 			CatCmd: func(entry string) *exec.Cmd {
 				args := append(append([]string{}, prefix...), kind, "cat", entry)
 				return exec.Command(executable, args...)
@@ -257,24 +310,52 @@ func (a *App) newFileCatCommand(load fileServiceLoader) *cobra.Command {
 }
 
 func (a *App) newFileCopyCommand(load fileServiceLoader) *cobra.Command {
-	return &cobra.Command{
+	var recursive bool
+	var concurrency int
+	var partConcurrency int
+	var partSizeMiB int64
+	cmd := &cobra.Command{
 		Use:     "cp SRC DST",
 		Aliases: []string{"copy"},
-		Short:   "Copy a file between sources",
-		Args:    cobra.ExactArgs(2),
+		Short:   "Copy a file or prefix between sources",
+		Long: `Copy a file between sources. S3 sources use the AWS SDK v2 transfer
+manager: multipart uploads/downloads and concurrent parts. Copies between two
+sources on the same S3 endpoint use server-side copy so bytes never pass
+through hop. With '--recursive', every object under a prefix or directory is
+copied with several objects in flight.
+
+Copy commands can mix buckets, local paths and SSH hosts, for example
+'hop s3 cp lab:artifacts/build.tgz vm:build.tgz'.`,
+		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			service, err := load()
 			if err != nil {
 				return err
 			}
-			written, err := service.Copy(cmd.Context(), args[0], args[1])
-			if err != nil {
-				return err
+			opts := files.TransferOptions{
+				PartSize:        partSizeMiB << 20,
+				PartConcurrency: partConcurrency,
+				Concurrency:     concurrency,
+				Recursive:       recursive,
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "copied %s -> %s (%s)\n", args[0], args[1], files.FormatSize(written))
-			return nil
+			result, err := service.CopyWithOptions(cmd.Context(), args[0], args[1], opts)
+			if result.Objects > 0 || result.Bytes > 0 {
+				if recursive {
+					fmt.Fprintf(cmd.OutOrStdout(), "copied %d objects (%s) %s -> %s\n",
+						result.Objects, files.FormatSize(result.Bytes), args[0], args[1])
+				} else {
+					fmt.Fprintf(cmd.OutOrStdout(), "copied %s -> %s (%s)\n",
+						args[0], args[1], files.FormatSize(result.Bytes))
+				}
+			}
+			return err
 		},
 	}
+	cmd.Flags().BoolVarP(&recursive, "recursive", "r", false, "copy directories or prefixes recursively")
+	cmd.Flags().IntVar(&concurrency, "concurrency", 16, "number of objects copied in parallel")
+	cmd.Flags().IntVar(&partConcurrency, "part-concurrency", 8, "number of parts transferred in parallel per object")
+	cmd.Flags().Int64Var(&partSizeMiB, "part-size", 16, "multipart part size in MiB")
+	return cmd
 }
 
 func (a *App) newFileServeCommand(load fileServiceLoader, fallback serveDefault) *cobra.Command {

@@ -83,7 +83,7 @@ type ReposModel struct {
 
 func NewRepos(opts RepoOptions) ReposModel {
 	input := textinput.New()
-	input.Placeholder = "filter repositories"
+	input.Placeholder = "filter git repos"
 	input.Prompt = "› "
 	input.CharLimit = 200
 	input.Width = 64
@@ -259,7 +259,7 @@ func (m ReposModel) saveForm() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if m.opts.Add == nil {
-		form.err = "adding repositories is not available"
+		form.err = "adding git repos is not available"
 		return m, nil
 	}
 	if err := m.opts.Add(path, form.root); err != nil {
@@ -270,7 +270,7 @@ func (m ReposModel) saveForm() (tea.Model, tea.Cmd) {
 	if form.root {
 		m.status = "added root " + path
 	} else {
-		m.status = "added repository " + path
+		m.status = "added git repo " + path
 	}
 	m.reload(path)
 	return m, nil
@@ -472,7 +472,7 @@ func (m ReposModel) View() string {
 }
 
 func (m ReposModel) headerView(width int) string {
-	line := styleTitle.Render("hop · repositories")
+	line := styleTitle.Render("hop · git")
 	line += "  " + styleChip.Render(fmt.Sprintf("%d found", len(m.all)))
 	filter := styleMuted.Render("type to filter")
 	if m.editing {
@@ -486,8 +486,8 @@ func (m ReposModel) headerView(width int) string {
 func (m ReposModel) listView(width, height int) string {
 	content := make([]string, 0, height)
 	if len(m.hits) == 0 {
-		content = append(content, styleMuted.Render("  no repositories found"))
-		content = append(content, styleDim.Render("  press a to add a repository path, A to add a scan root"))
+		content = append(content, styleMuted.Render("  no git repos found"))
+		content = append(content, styleDim.Render("  press a to add a git repo path, A to add a scan root"))
 	}
 	start := m.offset
 	if start > len(m.hits)-1 {
@@ -538,7 +538,7 @@ func (m ReposModel) listView(width, height int) string {
 
 func (m ReposModel) footerView(width int) string {
 	keys := [][2]string{
-		{"enter", "open"}, {"y", "copy"}, {"a", "add repo"}, {"A", "add root"},
+		{"enter", "open"}, {"y", "copy"}, {"a", "add git"}, {"A", "add root"},
 		{"d", "remove"}, {"/", "filter"}, {"r", "reload"}, {"?", "help"}, {"q", "quit"},
 	}
 	parts := make([]string, 0, len(keys))
@@ -558,7 +558,7 @@ func (m ReposModel) footerView(width int) string {
 
 func (m ReposModel) formView() string {
 	width := max(56, m.width)
-	title := "add repository"
+	title := "add git repo"
 	if m.form.root {
 		title = "add scan root"
 	}
@@ -566,7 +566,7 @@ func (m ReposModel) formView() string {
 	lines = append(lines, styleLabel.Render("path"))
 	lines = append(lines, m.form.input.View())
 	if m.form.root {
-		lines = append(lines, "", styleDim.Render("hop scans this directory for Git repositories"))
+		lines = append(lines, "", styleDim.Render("hop scans this directory for Git repos"))
 	} else {
 		lines = append(lines, "", styleDim.Render("the directory must contain a .git entry"))
 	}
@@ -579,17 +579,17 @@ func (m ReposModel) formView() string {
 
 func (m ReposModel) helpView() string {
 	lines := []string{
-		styleTitle.Render("hop · repositories"),
+		styleTitle.Render("hop · git"),
 		"",
 		styleHelpKey.Render("↑↓ / j k") + styleDim.Render("     move selection"),
-		styleHelpKey.Render("enter / o") + styleDim.Render("   open the repository web page or folder"),
-		styleHelpKey.Render("O") + styleDim.Render("           open the repository folder"),
-		styleHelpKey.Render("y") + styleDim.Render("           copy the repository path"),
-		styleHelpKey.Render("a") + styleDim.Render("           add a repository path"),
+		styleHelpKey.Render("enter / o") + styleDim.Render("   open the git repo web page or folder"),
+		styleHelpKey.Render("O") + styleDim.Render("           open the git repo folder"),
+		styleHelpKey.Render("y") + styleDim.Render("           copy the git repo path"),
+		styleHelpKey.Render("a") + styleDim.Render("           add a git repo path"),
 		styleHelpKey.Render("A") + styleDim.Render("           add a scan root"),
-		styleHelpKey.Render("d") + styleDim.Render("           remove the selected repository or its root"),
-		styleHelpKey.Render("/ or i") + styleDim.Render("      filter repositories"),
-		styleHelpKey.Render("r") + styleDim.Render("           reload repositories"),
+		styleHelpKey.Render("d") + styleDim.Render("           remove the selected git repo or its root"),
+		styleHelpKey.Render("/ or i") + styleDim.Render("      filter git repos"),
+		styleHelpKey.Render("r") + styleDim.Render("           reload git repos"),
 		styleHelpKey.Render("q") + styleDim.Render("           quit"),
 	}
 	return styleBox.Width(max(60, m.width-2)).Render(strings.Join(lines, "\n"))

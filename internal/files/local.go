@@ -49,7 +49,7 @@ func (l *Local) List(ctx context.Context, rel string) ([]Entry, error) {
 		entry := Entry{
 			Source: l.name,
 			Type:   l.Type(),
-			Path:   joinPath(rel, item.Name()),
+			Path:   l.Join(rel, item.Name()),
 			Name:   item.Name(),
 			IsDir:  item.IsDir(),
 		}
@@ -94,4 +94,28 @@ func (l *Local) Create(ctx context.Context, rel string) (io.WriteCloser, error) 
 		return nil, err
 	}
 	return os.Create(target)
+}
+
+func (l *Local) Delete(ctx context.Context, rel string, recursive bool) error {
+	target := l.resolve(rel)
+	if target == "" || target == "." || target == string(filepath.Separator) || target == filepath.Clean(l.root) {
+		return fmt.Errorf("%s: refusing to delete the source root", l.name)
+	}
+	info, err := os.Lstat(target)
+	if err != nil {
+		return fmt.Errorf("%s: %w", l.name, err)
+	}
+	if info.IsDir() {
+		if !recursive {
+			return fmt.Errorf("%s: %s is a directory (recursive delete required)", l.name, rel)
+		}
+		if err := os.RemoveAll(target); err != nil {
+			return fmt.Errorf("%s: %w", l.name, err)
+		}
+		return nil
+	}
+	if err := os.Remove(target); err != nil {
+		return fmt.Errorf("%s: %w", l.name, err)
+	}
+	return nil
 }

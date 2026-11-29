@@ -538,7 +538,7 @@
   function repoList(items) {
     if (!items.length) return "";
     let html = '<div class="table-wrap"><table class="table"><thead><tr>' +
-      "<th>Repository</th><th>Branch</th><th class=\"hide-sm\">Changes</th>" +
+      "<th>Git</th><th>Branch</th><th class=\"hide-sm\">Changes</th>" +
       "<th class=\"hide-sm\">Commit</th><th class=\"hide-sm\">Updated</th><th></th>" +
       "</tr></thead><tbody>";
     items.forEach(function (item) {
@@ -561,7 +561,7 @@
         '<td class="hide-sm">' + (repo.committed_at ? helpers.fmtAge(repo.committed_at) + " ago" : "—") + "</td>" +
         '<td><div class="row-actions">' +
         actionLink(links.branch, "Branch") + actionLink(links.commit, "Commit") +
-        actionLink(links.merge_requests, "MRs") + copyButton(repo.path, "Copy repository path") +
+        actionLink(links.merge_requests, "MRs") + copyButton(repo.path, "Copy Git path") +
         "</div></td></tr>";
     });
     return html + "</tbody></table></div>";
@@ -770,7 +770,7 @@
         actionLink(links.commit, "Commit") +
         actionLink(links.merge_requests, "MRs") +
         actionLink(links.new_merge_request, "New MR") +
-        copyButton(repo.path, "Copy repository path") +
+        copyButton(repo.path, "Copy Git path") +
         "</div>";
       html += '<article class="card">' +
         '<div class="card-head">' + title +

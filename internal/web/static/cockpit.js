@@ -11,10 +11,11 @@
   const ROUTES = [
     { match: /^\/dashboard$|^\/$/, view: "overview", label: "Monitoring" },
     { match: /^\/kubernetes$|^\/pod$|^\/pods$/, view: "kubernetes", label: "Kubernetes" },
-    { match: /^\/git$/, view: "repos", label: "Repositories" },
+    { match: /^\/git$/, view: "repos", label: "Git" },
     { match: /^\/packages$/, view: "packages", label: "Packages" },
     { match: /^\/tickets$/, view: "tickets", label: "Tickets" },
     { match: /^\/servers$|^\/server$/, view: "servers", label: "Servers" },
+    { match: /^\/files$/, view: "files", label: "Files" },
     { match: /^\/containers$/, view: "containers", label: "Containers" },
     { match: /^\/diagnostics$/, view: "diagnostics", label: "Diagnostics" },
     { match: /^\/config$/, view: "config", label: "Config" },
@@ -22,12 +23,13 @@
   ];
 
   const MENU_ITEMS = [
-    { key: "repos", title: "Repositories", short: "RE", side: "dev", view: "repos", href: "/git?embed=1", description: "Browse and manage Git repositories" },
+    { key: "repos", title: "Git", short: "RE", side: "dev", view: "repos", href: "/git?embed=1", description: "Browse and manage Git repos" },
     { key: "packages", title: "Packages", short: "PK", side: "dev", view: "packages", href: "/packages?embed=1", description: "Search and manage container images" },
     { key: "tickets", title: "Tickets", short: "TI", side: "dev", view: "tickets", href: "/tickets?embed=1", description: "Search, open and create tickets" },
     { key: "config", title: "Config", short: "CF", side: "dev", view: "config", href: "/config?embed=1", description: "Edit contexts, providers and sources" },
     { key: "overview", title: "Monitoring", short: "MO", side: "ops", view: "overview", href: "/dashboard?embed=1", description: "Fleet health, activity and attention" },
     { key: "servers", title: "Servers", short: "SV", side: "ops", view: "servers", href: "/servers?embed=1", description: "Inspect VMs and remote hosts" },
+    { key: "files", title: "Files", short: "FL", side: "ops", view: "files", href: "/files?embed=1", description: "Browse and copy files, buckets and VMs" },
     { key: "kubernetes", title: "Kubernetes", short: "K8", side: "ops", view: "kubernetes", href: "/kubernetes?embed=1", description: "Pods, logs, metrics and shells" },
     { key: "containers", title: "Containers", short: "CT", side: "ops", view: "containers", href: "/containers?embed=1", description: "Docker and Podman containers" },
     { key: "diagnostics", title: "Diagnostics", short: "DX", side: "ops", view: "diagnostics", href: "/diagnostics?embed=1", description: "Run health checks and scans" }

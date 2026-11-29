@@ -8,7 +8,9 @@ import (
 	"os"
 	"os/exec"
 	"path"
+	"strconv"
 	"strings"
+	"time"
 )
 
 type SCP struct {
@@ -24,10 +26,25 @@ func NewSCP(name, root string, sshArgs []string) *SCP {
 func (s *SCP) Name() string { return s.name }
 func (s *SCP) Type() string { return "scp" }
 
-func (s *SCP) Join(base, name string) string { return joinPath(base, name) }
+func (s *SCP) Join(base, name string) string { return joinRemotePath(base, name) }
 
 func (s *SCP) remote(rel string) string {
-	return joinPath(s.root, rel)
+	return joinRemotePath(s.root, rel)
+}
+
+// joinRemotePath keeps absolute roots absolute. The S3 joinPath helper trims
+// slashes because object keys are relative, but SSH paths must preserve a
+// leading '/' or '~'.
+func joinRemotePath(base, name string) string {
+	base = strings.TrimSpace(base)
+	name = strings.TrimSpace(name)
+	if base == "" {
+		base = "."
+	}
+	if name == "" {
+		return base
+	}
+	return path.Join(base, name)
 }
 
 func (s *SCP) ssh(ctx context.Context, command string) *exec.Cmd {
@@ -75,6 +92,30 @@ func (s *SCP) Stat(ctx context.Context, rel string) (Entry, error) {
 	if rel == "" || rel == "." || rel == s.root {
 		return Entry{Source: s.name, Type: s.Type(), Name: s.name, IsDir: true}, nil
 	}
+	remote := s.remote(rel)
+	cmd := s.ssh(ctx, "stat -c '%F\t%s\t%Y' -- "+remoteQuote(remote))
+	if output, err := cmd.Output(); err == nil {
+		fields := strings.Split(strings.TrimSpace(string(output)), "\t")
+		if len(fields) >= 3 {
+			entry := Entry{
+				Source: s.name,
+				Type:   s.Type(),
+				Path:   rel,
+				Name:   path.Base(rel),
+				IsDir:  strings.Contains(strings.ToLower(fields[0]), "directory"),
+			}
+			if !entry.IsDir {
+				if size, parseErr := strconv.ParseInt(fields[1], 10, 64); parseErr == nil {
+					entry.Size = size
+				}
+			}
+			if seconds, parseErr := strconv.ParseInt(fields[2], 10, 64); parseErr == nil && seconds > 0 {
+				entry.ModTime = time.Unix(seconds, 0)
+			}
+			return entry, nil
+		}
+	}
+
 	parent := path.Dir(rel)
 	if parent == "." {
 		parent = ""
@@ -115,6 +156,26 @@ func remoteQuote(value string) string {
 		return "$HOME/" + shellQuote(strings.TrimPrefix(value, "~/"))
 	}
 	return shellQuote(value)
+}
+
+func (s *SCP) Delete(ctx context.Context, rel string, recursive bool) error {
+	if strings.TrimSpace(rel) == "" || rel == "." {
+		return fmt.Errorf("%s: refusing to delete the source root", s.name)
+	}
+	command := "rm -f -- " + remoteQuote(s.remote(rel))
+	if recursive {
+		command = "rm -rf -- " + remoteQuote(s.remote(rel))
+	}
+	cmd := s.ssh(ctx, command)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		if message := strings.TrimSpace(stderr.String()); message != "" {
+			return fmt.Errorf("%s: %s", s.name, message)
+		}
+		return fmt.Errorf("%s: %w", s.name, err)
+	}
+	return nil
 }
 
 func (s *SCP) Create(ctx context.Context, rel string) (io.WriteCloser, error) {

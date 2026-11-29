@@ -18,7 +18,7 @@ func TestReposEmptyViewAndAdd(t *testing.T) {
 	})
 	updated, _ := model.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	view := updated.View()
-	for _, needle := range []string{"hop · repositories", "no repositories found", "add a repository"} {
+	for _, needle := range []string{"hop · git", "no git repos found", "add a git repo path"} {
 		if !strings.Contains(view, needle) {
 			t.Fatalf("view missing %q: %q", needle, view)
 		}

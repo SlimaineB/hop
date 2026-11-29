@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"path"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -37,6 +37,7 @@ type Source interface {
 	Stat(ctx context.Context, path string) (Entry, error)
 	Open(ctx context.Context, path string) (io.ReadCloser, error)
 	Create(ctx context.Context, path string) (io.WriteCloser, error)
+	Delete(ctx context.Context, path string, recursive bool) error
 }
 
 // Service groups the configured sources and resolves SOURCE:PATH targets.
@@ -84,6 +85,53 @@ func NewFiles(cfg *config.Config, serverSvc *servers.Service) (*Service, error) 
 	return service, nil
 }
 
+// NewCombined builds a service over every enabled file and S3 source. It is
+// used by the web UI and by cross-backend copies, so a single target namespace
+// can address local files, SSH hosts and buckets.
+func NewCombined(cfg *config.Config, serverSvc *servers.Service) *Service {
+	if cfg == nil {
+		cfg = config.Default()
+	}
+	service := &Service{
+		byName:  map[string]Source{},
+		timeout: 8 * time.Second,
+	}
+	if cfg.SourceEnabled("files") {
+		if other, err := NewFiles(cfg, serverSvc); err == nil {
+			service.merge(other)
+		} else {
+			for _, source := range cfg.Files.Sources {
+				if source.Type == "local" {
+					service.AddSource(NewLocal(source.Name, source.Root))
+				}
+			}
+		}
+	}
+	if cfg.SourceEnabled("s3") {
+		if other, err := NewS3(cfg); err == nil {
+			service.merge(other)
+		}
+	}
+	if len(service.sources) == 0 {
+		local := NewLocal("local", ".")
+		service.sources = append(service.sources, local)
+		service.byName["local"] = local
+	}
+	return service
+}
+
+func (s *Service) merge(other *Service) {
+	if other == nil {
+		return
+	}
+	for _, source := range other.sources {
+		s.AddSource(source)
+	}
+	if other.timeout > s.timeout {
+		s.timeout = other.timeout
+	}
+}
+
 func scpArgs(source config.FileSourceConfig, serverSvc *servers.Service) ([]string, error) {
 	if source.Server != "" {
 		if serverSvc == nil {
@@ -121,6 +169,20 @@ func (s *Service) Names() []string {
 	return names
 }
 
+// AddSource registers an extra source, for example a local working directory
+// used by 'hop s3 cp' to upload and download objects.
+func (s *Service) AddSource(source Source) {
+	if source == nil {
+		return
+	}
+	name := strings.ToLower(source.Name())
+	if _, exists := s.byName[name]; exists {
+		return
+	}
+	s.sources = append(s.sources, source)
+	s.byName[name] = source
+}
+
 // Resolve parses SOURCE:PATH. A bare source name lists its root; a bare path
 // falls back to the local source so 'hop file .' and 'hop file serve /tmp'
 // work without a prefix.
@@ -132,6 +194,9 @@ func (s *Service) Resolve(raw string) (Source, string, error) {
 	if name, rest, ok := strings.Cut(raw, ":"); ok {
 		name = strings.TrimSpace(name)
 		if source, exists := s.byName[strings.ToLower(name)]; exists {
+			if _, isLocal := source.(*Local); isLocal {
+				return source, rest, nil
+			}
 			return source, strings.TrimLeft(rest, "/"), nil
 		}
 		if name != "" && !strings.ContainsAny(name, `/\`) {
@@ -206,44 +271,19 @@ func (s *Service) List(ctx context.Context, target string) ([]Entry, error) {
 	return entries, nil
 }
 
-// Copy streams a file between any two sources. When DST is a directory the
-// source base name is appended.
-func (s *Service) Copy(ctx context.Context, srcTarget, dstTarget string) (int64, error) {
-	src, srcPath, err := s.Resolve(srcTarget)
+func (s *Service) Delete(ctx context.Context, target string, recursive bool) error {
+	source, rel, err := s.Resolve(target)
 	if err != nil {
-		return 0, err
+		return err
 	}
-	if src == nil {
-		return 0, fmt.Errorf("copy source is required")
+	if source == nil {
+		return fmt.Errorf("target is required")
 	}
-	dst, dstPath, err := s.Resolve(dstTarget)
-	if err != nil {
-		return 0, err
+	rel = strings.TrimSpace(rel)
+	if rel == "" || rel == "." || rel == string(filepath.Separator) {
+		return fmt.Errorf("refusing to delete a source root")
 	}
-	if dst == nil {
-		return 0, fmt.Errorf("copy destination is required")
-	}
-	if entry, err := dst.Stat(ctx, dstPath); err == nil && entry.IsDir {
-		dstPath = joinPath(dstPath, path.Base(srcPath))
-	}
-	reader, err := src.Open(ctx, srcPath)
-	if err != nil {
-		return 0, err
-	}
-	defer reader.Close()
-	writer, err := dst.Create(ctx, dstPath)
-	if err != nil {
-		return 0, err
-	}
-	written, copyErr := io.Copy(writer, reader)
-	closeErr := writer.Close()
-	if copyErr != nil {
-		return written, copyErr
-	}
-	if closeErr != nil {
-		return written, closeErr
-	}
-	return written, nil
+	return source.Delete(ctx, rel, recursive)
 }
 
 func sortEntries(entries []Entry) {

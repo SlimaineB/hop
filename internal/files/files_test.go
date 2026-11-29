@@ -69,6 +69,33 @@ func TestLocalSourceAndCopy(t *testing.T) {
 	if string(data) != "hello" {
 		t.Fatalf("copied data = %q", data)
 	}
+
+	if err := service.Delete(context.Background(), "out:copied.txt", false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(other, "copied.txt")); !os.IsNotExist(err) {
+		t.Fatalf("copied.txt still exists after delete: %v", err)
+	}
+
+	tree := filepath.Join(dir, "tree")
+	if err := os.MkdirAll(tree, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tree, "nested.txt"), []byte("nested"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.Delete(context.Background(), "work:tree", false); err == nil {
+		t.Fatal("deleting a directory without recursive should fail")
+	}
+	if err := service.Delete(context.Background(), "work:tree", true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(tree); !os.IsNotExist(err) {
+		t.Fatalf("tree still exists after recursive delete: %v", err)
+	}
+	if err := service.Delete(context.Background(), "work:", true); err == nil {
+		t.Fatal("deleting a source root should fail")
+	}
 }
 
 func TestResolveAndListAll(t *testing.T) {
@@ -105,6 +132,28 @@ func TestResolveAndListAll(t *testing.T) {
 	}
 	if _, _, err := service.Resolve("missing:x"); err == nil {
 		t.Fatal("expected unknown source error")
+	}
+}
+
+func TestJoinRemotePath(t *testing.T) {
+	cases := []struct {
+		base string
+		name string
+		want string
+	}{
+		{"/home/hop", "README.txt", "/home/hop/README.txt"},
+		{"/var/log", "", "/var/log"},
+		{"~", "nginx", "~/nginx"},
+		{"", "foo", "foo"},
+		{"/home/hop", "dir/file.txt", "/home/hop/dir/file.txt"},
+	}
+	for _, tc := range cases {
+		if got := joinRemotePath(tc.base, tc.name); got != tc.want {
+			t.Fatalf("joinRemotePath(%q, %q) = %q, want %q", tc.base, tc.name, got, tc.want)
+		}
+	}
+	if got := NewSCP("vm", "/home/hop", nil).remote("README.txt"); got != "/home/hop/README.txt" {
+		t.Fatalf("SCP.remote = %q", got)
 	}
 }
 

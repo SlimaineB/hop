@@ -18,6 +18,7 @@ import (
 	"github.com/SlimaineB/hop/internal/config"
 	"github.com/SlimaineB/hop/internal/containers"
 	"github.com/SlimaineB/hop/internal/dashboard"
+	"github.com/SlimaineB/hop/internal/files"
 	"github.com/SlimaineB/hop/internal/kube"
 	"github.com/SlimaineB/hop/internal/plugin"
 	"github.com/SlimaineB/hop/internal/plugins"
@@ -34,6 +35,7 @@ type webLauncher struct {
 	configPath string
 	servers    *servers.Service
 	containers *containers.Service
+	files      *files.Service
 	providers  *providers.Set
 	plugins    *plugin.Registry
 	dashboard  *dashboard.Service
@@ -59,6 +61,7 @@ func newWebLauncher(service *app.Service, cfg *config.Config, configPath string)
 	}
 	launcher.servers = servers.New(cfg)
 	launcher.containers = containers.New(cfg)
+	launcher.files = files.NewCombined(cfg, launcher.servers)
 	if set, err := loadProviderSet(cfg); err == nil {
 		launcher.providers = set
 	}
@@ -110,6 +113,7 @@ func (l *webLauncher) newServer(contextName string, contexts []web.ContextInfo) 
 		ContextName: contextName,
 		Contexts:    contexts,
 		Servers:     l.servers,
+		Files:       l.files,
 		Shortcuts:   shortcutsOrNil(l.cfg),
 		LiveLimit:   l.cfg.Search.LiveLimit,
 		Registry:    l.plugins,

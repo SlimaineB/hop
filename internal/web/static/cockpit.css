@@ -1398,18 +1398,20 @@
 
 .cx-toast {
   position: fixed;
+  left: 0;
+  right: 0;
   bottom: 96px;
-  left: 50%;
   z-index: 75;
+  width: fit-content;
   max-width: min(420px, calc(100vw - 40px));
+  margin: 0 auto;
   padding: 10px 14px;
   border: 1px solid rgba(103, 232, 249, 0.22);
   border-radius: 12px;
-  background: rgba(5, 10, 20, 0.94);
+  background: #0b1220;
   box-shadow: 0 18px 50px rgba(0, 0, 0, 0.44);
-  color: var(--text);
+  color: #e7eefb;
   font: 500 11px/1.4 var(--font-mono);
-  transform: translateX(-50%);
   backdrop-filter: blur(14px);
   animation: cx-toast-in 0.2s ease;
 }
@@ -1570,7 +1572,8 @@
 
 [data-theme="light"] .cx-tooltip,
 [data-theme="light"] .cx-toast {
-  background: rgba(255, 255, 255, 0.96);
+  background: #ffffff;
+  color: #0f172a;
   box-shadow: 0 16px 40px rgba(15, 23, 42, 0.16);
 }
 
@@ -1664,8 +1667,8 @@
 }
 
 @keyframes cx-toast-in {
-  from { opacity: 0; transform: translate(-50%, 8px); }
-  to { opacity: 1; transform: translate(-50%, 0); }
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 @media (max-width: 1180px) {

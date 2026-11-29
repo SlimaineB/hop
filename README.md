@@ -159,9 +159,9 @@ hop ctr
 hop ctr --running
 hop ctr logs hop-lab-jira-1 -n 50
 
-# Files: local and SSH
-hop file
-hop file serve ./site --open
+# Files: local, SSH and S3
+hop files
+hop files serve ./site --open
 
 # S3 buckets: all AWS profiles by default
 hop s3
@@ -623,21 +623,21 @@ Plugin items are generic: `id`, `title`, `subtitle`, `description`, `badge`,
 `url`, `copy`, `score`, `percent`, and `meta`. Toggle an external plugin with
 `hop features disable my-tools`.
 
-## Git repositories
+## Git
 
 `hop git [terms...]` discovers Git repositories under `git.roots` (defaults:
 `~/dev`, `~/src`, `~/code`, `~/projects`) or explicit `git.repos`, with an
 optional `git.exclude` list. It reads the current branch, last commit, author,
 dirty files, ahead/behind state, and origin remote.
 
-In a terminal the command opens the repository manager, even when nothing is
-configured yet. Press `a` to add a repository path, `A` to add a scan root,
+In a terminal the command opens the Git manager, even when nothing is
+configured yet. Press `a` to add a Git repo path, `A` to add a scan root,
 `d` to remove the selected entry, `y` to copy the path, `enter` to open the
 web page or folder, `/` to filter, `r` to reload and `q` to quit. `--table`
 prints the old table, `--json` returns JSON and `--links` prints links.
 
 ```bash
-hop git                       # repository manager TUI
+hop git                       # Git manager TUI
 hop git hop                   # TUI pre-filtered on "hop"
 hop git --table hop
 hop git --links hop
@@ -758,10 +758,12 @@ containers:
 #      command: podman
 ```
 
-## Files and SSH
+## Files: local, SSH and S3
 
-`hop file` lists every configured local or SSH source in parallel, then drills
-down with `SOURCE:PATH`.
+`hop files` (alias `hop file`) lists every configured local, SSH and S3 source
+in one namespace, then drills down with `SOURCE:PATH`. Buckets are simply
+directories at the root of an S3 source, so the same browser and copy workflow
+works for files and objects.
 
 ```yaml
 files:
@@ -777,31 +779,49 @@ files:
 ```
 
 ```bash
-hop file                        # interactive browser in a terminal
-hop file --json                 # every local/SSH source as JSON
-hop file ls logs:nginx          # one remote directory
-hop file cat logs:nginx/error.log
-hop file cp local:build.tgz logs:build.tgz
-hop file serve ./site --open
-hop file serve logs:nginx --port 8080
+hop files                       # interactive browser in a terminal
+hop files --json                # every local, SSH and S3 source as JSON
+hop files ls logs:nginx         # one remote directory
+hop files ls lab:artifacts      # one bucket
+hop files cat logs:nginx/error.log
+hop files cp local:build.tgz logs:build.tgz
+hop files cp lab:artifacts/a.tgz vm:a.tgz
+hop files serve ./site --open
+hop files serve logs:nginx --port 8080
 ```
 
-In a terminal, bare `hop file` opens a browser: `enter` drills into a directory
-or streams a file, `backspace` goes up, `/` filters, `y` copies `SOURCE:PATH`,
-`r` refreshes. Use `ls`, `cat`, `--json` or a pipe when you want plain output.
+In a terminal, bare `hop files` opens a browser: `enter` drills into a
+directory or streams a file, `backspace` goes up, `/` filters, `r` refreshes.
+Press `c` to mark a file or folder, navigate to the destination, then `p` to
+copy it there; `esc` clears the mark. `y` copies the `SOURCE:PATH` reference to
+the clipboard. With several sources, the root shows one entry per source, so
+you can cross between local, SSH and S3 before pasting. Use `ls`, `cat`,
+`--json` or a pipe when you want plain output.
 
 A bare path uses the local source; a bare source lists its root. SCP uses SSH,
 including `server:` entries from `servers`, and streams through `ssh`, so
-nothing needs to be mounted. `hop file serve` adds directory indexes, parent
-links and streamed downloads. Disable the feature with
+nothing needs to be mounted. `hop files serve` adds directory indexes, parent
+links and streamed downloads.
+
+The web UI exposes the same sources at `/files`: two independent panes for
+source and target, breadcrumbs, a filter/search box per pane, and a side
+inspector for the selected entry. Double-click or press `Enter` to open a
+folder; `Backspace` goes up and `↑`/`↓` move the selection. Select an entry and
+use **Copy here** in the other pane, or drag a row onto the other pane, to
+transfer between local, SSH and S3 backends. The inspector also exposes
+download, copy and delete actions; deletes always ask for confirmation. Copies
+ask for confirmation by default; uncheck **Confirm copies** in the header (or
+**Don't ask again** in the dialog) to disable it. Disable the feature with
 `hop features disable files`.
 
 ## S3 buckets
 
-`hop s3` lists every configured S3 source in parallel. Each source talks to
-the S3 API directly through the AWS SDK for Go (no `aws` CLI binary needed) and
-can pin a profile, region, endpoint, or a single bucket. Credentials come from
-the standard AWS chain: `~/.aws/credentials`, `~/.aws/config`, environment
+`hop s3` is the S3-focused view: bucket discovery, bucket administration and
+`profiles`. For a unified browser over local, SSH and S3, use `hop files`;
+buckets appear there as directories. Each S3 source talks to the S3 API
+directly through the AWS SDK for Go (no `aws` CLI binary needed) and can pin a
+profile, region, endpoint, or a single bucket. Credentials come from the
+standard AWS chain: `~/.aws/credentials`, `~/.aws/config`, environment
 variables, SSO or instance roles.
 
  With no `s3.sources`, hop reads `~/.aws/config` and `~/.aws/credentials`,
@@ -817,13 +837,18 @@ hop s3 ls prod:artifacts        # one bucket
 hop s3 ls prod:artifacts/2026   # one prefix
 hop s3 cat prod:artifacts/build.tgz
 hop s3 cp prod:artifacts/a.tgz backup:a.tgz
+hop s3 cp ./build.tgz prod:artifacts/build.tgz
+hop s3 cp prod:artifacts/build.tgz ./build.tgz
+hop s3 cp -r prod:artifacts/2026 ./backup-2026
 hop s3 serve prod:artifacts --open
 ```
 
-In a terminal, bare `hop s3` opens the same browser as `hop file`: `enter`
-drills into a bucket or prefix (and streams an object), `backspace` goes up,
-`/` filters and `y` copies `SOURCE:BUCKET/KEY`. Use `ls`, `cat`, `--json` or a
-pipe for plain output.
+In a terminal, bare `hop s3` opens the same browser as `hop files`, restricted
+to S3 sources: `enter` drills into a bucket or prefix (and streams an object),
+`backspace` goes up, `/` filters, and `c` then `p` copies the marked object or
+prefix into the current bucket/prefix. Use `hop files` when the destination is
+a VM or local directory. `y` copies the `SOURCE:BUCKET/KEY` reference to the
+clipboard. Use `ls`, `cat`, `--json` or a pipe for plain output.
 
 To choose accounts explicitly, declare one source per profile. Explicit sources
 replace auto-discovery:
@@ -843,8 +868,25 @@ s3:
 ```
 
 With a bucket pinned, `hop s3` lists that bucket. `hop s3 cp` copies between
-configured S3 sources; use `aws s3 cp` (if you have the CLI) or `scp` for local
-transfers. Disable the feature with `hop features disable s3`.
+S3 sources, local files and SSH hosts. It uses the AWS SDK v2 transfer manager:
+multipart uploads and downloads with concurrent parts, plus concurrent objects
+with `--recursive`. When both sides use the same S3 endpoint, hop issues a
+server-side copy so object bytes never pass through the client; objects above
+5 GB use concurrent `UploadPartCopy`. Cross-endpoint copies are downloaded and
+uploaded with the same parallel engine.
+
+```bash
+hop s3 cp ./build.tgz prod:artifacts/build.tgz --part-size 32 --part-concurrency 16
+hop s3 cp prod:artifacts/build.tgz ./build.tgz --part-concurrency 16
+hop s3 cp -r prod:artifacts/2026 backup:archive/2026 --concurrency 32
+hop s3 cp prod:artifacts/build.tgz logs:build.tgz
+hop s3 cp logs:build.tgz prod:artifacts/build.tgz
+```
+
+`--part-size` is in MiB (minimum 5, default 16), `--part-concurrency` controls
+parts per object (default 8) and `--concurrency` controls objects copied in
+parallel for `--recursive` (default 16). Disable the feature with
+`hop features disable s3`.
 
 ## Logins
 
@@ -995,7 +1037,7 @@ The UI is split by domain instead of forcing every object type into one search:
 - `/` (and `/cockpit`) is the main integrated cockpit: the orbit bubbles are
   the workspace menus, split into **develop** on the left (repositories,
   packages, tickets, config) and **operate** on the right (monitoring, servers,
-  Kubernetes, containers, diagnostics). The sidebars mirror that split and the
+  files, Kubernetes, containers, diagnostics). The sidebars mirror that split and the
   embedded views open in the center. The live pill keeps the orbit current;
   `r` refreshes the current view;
 - `/dashboard` is the Kubernetes dashboard: pod readiness, restarts, CPU and
@@ -1009,6 +1051,9 @@ The UI is split by domain instead of forcing every object type into one search:
   pills;
 - `/servers` is the server dashboard: inventory, HTTP/SSH checks, ping/TCP
   network probes, CPU load, memory, disk, failed units, and a local filter;
+- `/files` is the multi-source file browser: local, SSH and S3 sources in two
+  panes, with breadcrumbs, file details, download, and drag-and-drop copy in
+  either direction;
 - `/diagnostics` runs configured application probes in parallel and shows a
   severity-ordered summary with HTTP, TCP, log and command probes;
 - `/containers`, `/git`, `/packages`, and `/tickets` are dedicated inventories
@@ -1039,6 +1084,9 @@ The UI also exposes:
 - `/api/pod/diag` for the pod diagnostic report;
 - `/api/pod/stats` for live pod/node CPU, memory, network and disk usage;
 - `/api/pod/logs` for a 500-line log tail across containers;
+- `/api/files/sources`, `/api/files/list`, `/api/files/stat`,
+  `/api/files/copy`, `/api/files/delete`, and `/api/files/download` for the
+  files page;
 - `/api/contexts` and `/api/stats`.
 
 The pod page is split into Overview, Diagnosis, Topology, Runtime, Logs, and
@@ -1058,18 +1106,18 @@ PVC, Node); click any node for facts and a copyable `kubectl` command.
 | `hop features enable FEATURE...` | Enable one or more features |
 | `hop features disable FEATURE...` | Disable one or more features |
 | `hop all [terms...]` | Unified cockpit TUI, aliases `cockpit`, `everything` |
-| `hop git [terms...]` | Repository manager TUI; `--table`, `--json`; aliases `repos`, `repo`, `repository`, `repositories` |
+| `hop git [terms...]` | Git manager TUI; `--table`, `--json`; aliases `repos`, `repo`, `repository`, `repositories` |
 | `hop pkg [terms...]` | Package manager TUI; `--table`, `--json`; aliases `packages`, `package`, `registry` |
 | `hop containers [terms...]` | Container manager TUI; `--table`, `--json`; aliases `container`, `ctr`, `docker`, `podman` |
-| `hop file [SOURCE[:PATH]]` | Browse local/SSH files (TUI in a terminal); aliases `files`, `fs`, `--json` |
-| `hop file ls [TARGET]` | List local/SSH sources or directories |
-| `hop file cat TARGET` | Stream a local/SSH file to stdout |
-| `hop file cp SRC DST` | Copy between local/SSH sources |
-| `hop file serve [TARGET]` | Serve a local/SSH directory over HTTP |
-| `hop s3 [SOURCE[:BUCKET[/PREFIX]]]` | Browse S3 buckets (TUI in a terminal); alias `buckets`, `--json` |
+| `hop files [SOURCE[:PATH]]` | Browse local, SSH and S3 sources (TUI in a terminal); aliases `file`, `fs`, `--json` |
+| `hop files ls [TARGET]` | List local, SSH and S3 sources or directories |
+| `hop files cat TARGET` | Stream a local, SSH or S3 file to stdout |
+| `hop files cp SRC DST` | Copy between local, SSH and S3 sources |
+| `hop files serve [TARGET]` | Serve a local, SSH or S3 directory over HTTP |
+| `hop s3 [SOURCE[:BUCKET[/PREFIX]]]` | S3-focused browser and bucket administration; alias `buckets`, `--json` |
 | `hop s3 ls [TARGET]` | List S3 buckets or objects |
 | `hop s3 cat TARGET` | Stream an S3 object to stdout |
-| `hop s3 cp SRC DST` | Copy between configured S3 sources |
+| `hop s3 cp [-r] SRC DST` | Copy between S3, local and SSH sources, with multipart concurrency |
 | `hop s3 serve [TARGET]` | Browse S3 buckets over HTTP |
 | `hop login [SERVICE] [args...]` | Interactive login menu; `--list` prints providers (aws, gh, gcloud, az, docker, vault, custom) |
 | `hop config login add/list/remove` | Manage custom login providers |
@@ -1572,12 +1620,17 @@ version in CI.
 
 ## Local lab
 
-`lab/` starts a lightweight local stack for trying tickets, SSH, and containers
-without external services:
+`lab/` starts a lightweight local stack for trying tickets, SSH, containers,
+and S3 without external services:
 
 - Jira mock on `127.0.0.1:8081`;
 - GitLab mock on `127.0.0.1:8082`;
-- OpenSSH server on `127.0.0.1:2222` (key-only user `hop`).
+- OpenSSH server on `127.0.0.1:2222` (key-only user `hop`);
+- LocalStack S3 on `127.0.0.1:4566`, seeded with `artifacts`, `backups`, and
+  `empty` buckets, including a 64 MiB `large.bin` and a `bulk/` prefix for
+  multipart and recursive transfer tests;
+- generated `files.sources` with `local` (the lab directory) and `vm` (the
+  OpenSSH container), so bucket-to-VM copies work out of the box.
 
 ```bash
 ./lab/up.sh
@@ -1591,13 +1644,29 @@ hop ssh lab-ssh uptime
 hop server lab-ssh --check
 hop ctr --running
 
+hop s3
+hop s3 ls lab:artifacts
+hop s3 ls lab:artifacts/2026
+hop s3 cat lab:artifacts/README.txt
+hop s3 cp lab:artifacts/README.txt backup:README.txt
+hop s3 cp lab:artifacts/README.txt vm:README.txt
+hop s3 cp vm:README.txt lab:artifacts/from-vm.txt
+hop s3 cp lab:artifacts/large.bin ./large.bin --part-concurrency 16
+hop s3 cp ./large.bin lab:artifacts/large-copy.bin --part-size 8 --part-concurrency 16
+hop s3 cp -r lab:artifacts/bulk ./bulk --concurrency 16
+hop s3 serve lab:artifacts
+hop web                          # /files: browse and drag between lab, vm and local
+
 ./lab/down.sh
 ```
 
 `up.sh` builds the images, generates `lab/keys/id_ed25519` and creates
 `lab/ssh_config`, `lab/hop.yaml`, and `lab/env.sh`. Generated files and keys are
-ignored by Git. Mock state is in memory and resets when the containers restart.
-The lab tokens are fake (`JIRA_TOKEN` and `GITLAB_TOKEN` are set to `lab-token`).
+ignored by Git. Mock and S3 state is in memory and resets when the containers
+restart. The lab tokens are fake (`JIRA_TOKEN` and `GITLAB_TOKEN` are set to
+`lab-token`); S3 uses the LocalStack defaults (`test` / `test`) and the
+`lab`/`backup` sources from `hop.yaml`, plus `local` and `vm` file sources for
+cross-backend copies and the `/files` page.
 
 ## Limitations
 
