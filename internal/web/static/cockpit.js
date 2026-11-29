@@ -772,6 +772,18 @@
 
   const VIEW_KEY = "hop-cockpit-view";
 
+  function hashViewState() {
+    const raw = window.location.hash.replace(/^#/, "");
+    if (raw.indexOf("view=") !== 0) return null;
+    const parts = raw.split("&");
+    const view = decodeURIComponent(parts[0].slice("view=".length));
+    let href = "";
+    for (let i = 1; i < parts.length; i++) {
+      if (parts[i].indexOf("href=") === 0) href = decodeURIComponent(parts[i].slice("href=".length));
+    }
+    return { view: view, href: href, label: view };
+  }
+
   function saveViewState() {
     try {
       sessionStorage.setItem(VIEW_KEY, JSON.stringify({
@@ -780,13 +792,28 @@
         label: state.viewLabel
       }));
     } catch (_) {}
+    try {
+      const hash = state.view === "orbit" ? "" :
+        "#view=" + encodeURIComponent(state.view) + "&href=" + encodeURIComponent(state.frameHref || "");
+      window.history.replaceState(null, "", window.location.pathname + window.location.search + hash);
+    } catch (_) {}
   }
 
   function restoreViewState() {
-    let saved = null;
-    try { saved = JSON.parse(sessionStorage.getItem(VIEW_KEY) || "null"); } catch (_) {}
+    let saved = hashViewState();
+    if (!saved) {
+      try { saved = JSON.parse(sessionStorage.getItem(VIEW_KEY) || "null"); } catch (_) {}
+    }
     if (!saved || !saved.view || saved.view === "orbit") return;
     if (!saved.href) return;
+    if (!saved.label || saved.label === saved.view) {
+      for (let i = 0; i < ROUTES.length; i++) {
+        if (ROUTES[i].view === saved.view) {
+          saved.label = ROUTES[i].label;
+          break;
+        }
+      }
+    }
     showView(saved.view, saved.href, saved.label);
   }
 
