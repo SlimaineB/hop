@@ -804,6 +804,39 @@ With a bucket pinned, `hop s3` lists that bucket. `hop s3 cp` copies between
 configured S3 sources; use `aws s3 cp` (if you have the CLI) or `scp` for local
 transfers. Disable the feature with `hop features disable s3`.
 
+## Logins
+
+`hop login` runs the login command for a service. Builtins cover the common
+tools and work without configuration:
+
+```bash
+hop login                 # list providers
+hop login aws             # aws sso login
+hop login gh              # gh auth login
+hop login aws --print -- --profile prod   # show the command instead of running it
+```
+
+Add your own providers from the CLI, the config file, or the web UI (`/config`):
+
+```bash
+hop config login add gitlab "glab auth login --hostname gitlab.example.com" --title GitLab
+hop config login list
+hop config login remove gitlab
+```
+
+```yaml
+login:
+  services:
+    - name: aws
+      title: AWS prod
+      command: aws sso login --profile prod
+    - name: gitlab
+      command: glab auth login --hostname gitlab.example.com
+```
+
+A configured service overrides the builtin with the same name. `hop login
+SERVICE args...` appends the extra arguments to the command.
+
 ## Time ranges
 
 Time tokens restrict Grafana / Loki / Mimir links and log commands. They can
@@ -969,6 +1002,8 @@ PVC, Node); click any node for facts and a copyable `kubectl` command.
 | `hop s3 cat TARGET` | Stream an S3 object to stdout |
 | `hop s3 cp SRC DST` | Copy between configured S3 sources |
 | `hop s3 serve [TARGET]` | Browse S3 buckets over HTTP |
+| `hop login [SERVICE] [args...]` | List or run a login provider (aws, gh, gcloud, az, docker, vault, custom) |
+| `hop config login add/list/remove` | Manage custom login providers |
 | `hop ctr logs NAME` | Show logs, `-f` follow, `-n` lines |
 | `hop ctr shell NAME [cmd...]` | Open a shell or exec a command |
 | `hop ctr inspect NAME` | Raw inspect JSON |

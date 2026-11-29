@@ -179,6 +179,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/diagnostics", s.handleDiagnostics)
 	s.mux.Handle("/static/", http.StripPrefix("/static/", staticHandler))
 	s.mux.HandleFunc("/api/config", s.handleAPIConfig)
+	s.mux.HandleFunc("/api/config/logins", s.handleAPIConfigLogins)
 	s.mux.HandleFunc("/api/dashboard", s.handleAPIDashboard)
 	s.mux.HandleFunc("/api/dashboard/servers", s.handleAPIDashboardServers)
 	s.mux.HandleFunc("/api/diagnostics/apps", s.handleAPIDiagnosticsApps)

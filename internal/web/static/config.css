@@ -449,3 +449,61 @@
   border-color: var(--accent);
   color: var(--accent);
 }
+
+.config-login-form {
+  display: grid;
+  grid-template-columns: 1fr 1fr 2fr 2fr auto;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.config-login-form input {
+  padding: 7px 9px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: rgba(8, 14, 26, 0.6);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.config-login-form input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.config-login-item {
+  cursor: default;
+  flex-wrap: wrap;
+}
+
+.config-login-item .config-login-command {
+  flex-basis: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
+.config-login-remove {
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--muted);
+  border-radius: 7px;
+  padding: 3px 7px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.config-login-remove:hover {
+  border-color: #ff6b6b;
+  color: #ff6b6b;
+}
+
+@media (max-width: 720px) {
+  .config-login-form {
+    grid-template-columns: 1fr;
+  }
+}

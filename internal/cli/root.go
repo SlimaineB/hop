@@ -216,6 +216,7 @@ Examples:
 		a.newAppCommand(),
 		a.newFileCommand(),
 		a.newS3Command(),
+		a.newLoginCommand(),
 		a.newSearchCommand(),
 		a.newWebCommand(),
 		a.newServersCommand(),

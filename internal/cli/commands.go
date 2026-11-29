@@ -90,6 +90,7 @@ func (a *App) newConfigCommand() *cobra.Command {
 	cmd.AddCommand(
 		a.newConfigContextCommand(),
 		a.newConfigAppCommand(),
+		a.newConfigLoginCommand(),
 		a.newConfigShortcutCommand(),
 		a.newConfigSourcesCommand(),
 		a.newConfigToggleCommand(true),
@@ -480,6 +481,89 @@ func (a *App) newConfigAppCommand() *cobra.Command {
 				return err
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "app removed: %s (%s)\n", args[0], path)
+			return nil
+		},
+	}
+
+	cmd.AddCommand(add, list, remove)
+	return cmd
+}
+
+func (a *App) newConfigLoginCommand() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "login",
+		Short: "Manage login providers",
+	}
+	var (
+		title       string
+		description string
+		tags        []string
+		asJSON      bool
+	)
+	add := &cobra.Command{
+		Use:   "add NAME COMMAND [args...]",
+		Short: "Add or update a login provider",
+		Args:  cobra.MinimumNArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			entry := config.LoginConfig{
+				Name:        strings.TrimSpace(args[0]),
+				Title:       strings.TrimSpace(title),
+				Command:     strings.Join(args[1:], " "),
+				Description: strings.TrimSpace(description),
+				Tags:        tags,
+			}
+			path, err := config.UpsertLogin(a.resolvedConfigPath(), entry)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "login saved: %s (%s)\n", entry.Name, path)
+			return nil
+		},
+	}
+	add.Flags().StringVar(&title, "title", "", "display title")
+	add.Flags().StringVar(&description, "description", "", "short description")
+	add.Flags().StringSliceVar(&tags, "tags", nil, "tags (comma separated or repeated)")
+
+	list := &cobra.Command{
+		Use:   "list",
+		Short: "List login providers (builtins and configured)",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cfg, _, err := config.Load(a.configPath)
+			if err != nil {
+				return err
+			}
+			configured := map[string]bool{}
+			for _, service := range cfg.Login.Services {
+				configured[strings.ToLower(service.Name)] = true
+			}
+			services := config.MergeLogins(cfg.Login.Services)
+			if asJSON {
+				return json.NewEncoder(cmd.OutOrStdout()).Encode(map[string]any{"services": services})
+			}
+			writer := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
+			fmt.Fprintln(writer, "NAME\tTITLE\tCOMMAND\tSOURCE")
+			for _, service := range services {
+				source := "builtin"
+				if configured[strings.ToLower(service.Name)] {
+					source = "config"
+				}
+				fmt.Fprintf(writer, "%s\t%s\t%s\t%s\n", service.Name, service.Title, service.Command, source)
+			}
+			return writer.Flush()
+		},
+	}
+	list.Flags().BoolVar(&asJSON, "json", false, "JSON output")
+
+	remove := &cobra.Command{
+		Use:   "remove NAME",
+		Short: "Remove a configured login provider",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			path, err := config.RemoveLogin(a.resolvedConfigPath(), args[0])
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "login removed: %s (%s)\n", args[0], path)
 			return nil
 		},
 	}

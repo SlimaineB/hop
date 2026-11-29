@@ -42,6 +42,22 @@
   </aside>
 
   <section class="config-editor">
+    <section class="config-contexts" id="config-logins" hidden>
+      <div class="config-contexts-head">
+        <div>
+          <span class="config-kicker">login providers</span>
+          <p class="config-contexts-note" id="config-logins-note">Builtins (aws, gh, gcloud, az, docker, vault) are always available. Add your own command below.</p>
+        </div>
+      </div>
+      <div class="config-contexts-list" id="config-logins-list"></div>
+      <form class="config-login-form" id="config-login-form">
+        <input id="config-login-name" name="name" placeholder="name (aws, gitlab…)" required autocomplete="off">
+        <input id="config-login-title" name="title" placeholder="title (optional)" autocomplete="off">
+        <input id="config-login-command" name="command" placeholder="command (e.g. glab auth login)" required autocomplete="off">
+        <input id="config-login-description" name="description" placeholder="description (optional)" autocomplete="off">
+        <button class="primary" type="submit">Add provider</button>
+      </form>
+    </section>
     <section class="config-contexts" id="config-contexts" hidden>
       <div class="config-contexts-head">
         <div>

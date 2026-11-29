@@ -48,6 +48,7 @@ type Config struct {
 	Plugins     []PluginConfig            `yaml:"plugins,omitempty"`
 	Files       Files                     `yaml:"files,omitempty"`
 	S3          S3Files                   `yaml:"s3,omitempty"`
+	Login       Login                     `yaml:"login,omitempty"`
 	Sources     Sources                   `yaml:"sources,omitempty"`
 	Diagnostics Diagnostics               `yaml:"diagnostics,omitempty"`
 }

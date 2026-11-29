@@ -286,6 +286,7 @@ func (c *Config) Normalize() {
 	}
 	normalizeFiles(&c.Files)
 	normalizeS3(&c.S3)
+	normalizeLogin(&c.Login)
 	c.Sources.Disabled = normalizeDisabled(c.Sources.Disabled)
 	c.Apps = normalizeApps(c.Apps)
 	normalizeDiagnostics(&c.Diagnostics)
@@ -1013,9 +1014,10 @@ files:
 #      server: prod-api-01                     # or host/user/port
 #      root: /var/log
 
-# S3 sources for 'hop s3'. Each source uses the aws CLI; without a bucket it
-# lists every bucket. An empty list discovers every profile in ~/.aws and
-# queries all of them in parallel (falling back to default credentials).
+# S3 sources for 'hop s3'. Each source talks to the S3 API through the AWS SDK;
+# without a bucket it lists every bucket. An empty list discovers every profile
+# in ~/.aws and queries all of them in parallel (falling back to default
+# credentials).
 s3:
   timeout: 8s
   sources: []
@@ -1028,6 +1030,17 @@ s3:
 #    - name: backup
 #      profile: backup
 #      bucket: backups
+
+# Login providers for 'hop login'. Builtins (aws, az, docker, gcloud, gh, vault)
+# are always available and can be overridden by a service with the same name.
+login:
+  services: []
+#  services:
+#    - name: aws
+#      title: AWS prod
+#      command: aws sso login --profile prod
+#    - name: gitlab
+#      command: glab auth login --hostname gitlab.example.com
 
 search:
   min_score: 0.5   # hide weak matches; override with --min-score
