@@ -1084,6 +1084,20 @@ kbd {
   outline-offset: -2px;
 }
 
+.provider-tabs {
+  margin-bottom: 14px;
+}
+
+.provider-tabs[hidden] {
+  display: none;
+}
+
+.provider-tabs .page-tab .muted {
+  margin-left: 4px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
 .col-main > .tab-panel {
   display: flex;
   flex-direction: column;

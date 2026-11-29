@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -13,21 +14,24 @@ import (
 	"github.com/SlimaineB/hop/internal/diag"
 	"github.com/SlimaineB/hop/internal/kube"
 	"github.com/SlimaineB/hop/internal/plugin"
+	"github.com/SlimaineB/hop/internal/registry"
 	"github.com/SlimaineB/hop/internal/search"
 )
 
 type indexData struct {
-	Title        string
-	Script       string
-	InitialQuery string
-	Shortcuts    []config.ShortcutConfig
-	Source       string
-	Eyebrow      string
-	Heading      string
-	Lede         string
-	Placeholder  string
-	EmptyHint    string
-	ShowStats    bool
+	Title         string
+	Script        string
+	InitialQuery  string
+	Shortcuts     []config.ShortcutConfig
+	Source        string
+	Providers     []string
+	ShowProviders bool
+	Eyebrow       string
+	Heading       string
+	Lede          string
+	Placeholder   string
+	EmptyHint     string
+	ShowStats     bool
 }
 
 type podData struct {
@@ -214,32 +218,75 @@ func (s *Server) handleDomain(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if strings.TrimSpace(r.URL.Query().Get("q")) == "" {
-		s.render(w, http.StatusOK, "index.html", indexData{
-			Title:       page.Title,
-			Script:      "index.js",
-			Source:      page.Source,
-			Eyebrow:     page.Eyebrow,
-			Heading:     page.Heading,
-			Lede:        page.Lede,
-			Placeholder: page.Placeholder,
-			EmptyHint:   page.EmptyHint,
-			ShowStats:   page.ShowStats,
-		})
-		return
-	}
 	s.render(w, http.StatusOK, "index.html", indexData{
-		Title:        page.Title,
-		Script:       "index.js",
-		InitialQuery: strings.TrimSpace(r.URL.Query().Get("q")),
-		Source:       page.Source,
-		Eyebrow:      page.Eyebrow,
-		Heading:      page.Heading,
-		Lede:         page.Lede,
-		Placeholder:  page.Placeholder,
-		EmptyHint:    page.EmptyHint,
-		ShowStats:    page.ShowStats,
+		Title:         page.Title,
+		Script:        "index.js",
+		InitialQuery:  strings.TrimSpace(r.URL.Query().Get("q")),
+		Source:        page.Source,
+		Providers:     s.domainProviders(page.Source),
+		ShowProviders: page.Source == "repos" || page.Source == "packages" || page.Source == "tickets",
+		Eyebrow:       page.Eyebrow,
+		Heading:       page.Heading,
+		Lede:          page.Lede,
+		Placeholder:   page.Placeholder,
+		EmptyHint:     page.EmptyHint,
+		ShowStats:     page.ShowStats,
 	})
+}
+
+func (s *Server) domainProviders(source string) []string {
+	cfg := s.options.Config
+	if cfg == nil {
+		return nil
+	}
+	switch source {
+	case "tickets":
+		providers := make([]string, 0, len(cfg.Providers))
+		for id := range cfg.Providers {
+			id = strings.ToLower(strings.TrimSpace(id))
+			if id != "" {
+				providers = append(providers, id)
+			}
+		}
+		sort.Strings(providers)
+		return providers
+	case "packages":
+		if len(cfg.Packages.Registries) == 0 {
+			return []string{"ghcr", "gitlab"}
+		}
+		seen := make(map[string]bool, len(cfg.Packages.Registries))
+		providers := make([]string, 0, len(cfg.Packages.Registries))
+		for _, entry := range cfg.Packages.Registries {
+			if strings.TrimSpace(entry.Host) == "" {
+				continue
+			}
+			provider := strings.ToLower(strings.TrimSpace(entry.Type))
+			if provider == "" {
+				provider = registry.ProviderFor(entry.Host)
+			}
+			if provider == "" || seen[provider] {
+				continue
+			}
+			seen[provider] = true
+			providers = append(providers, provider)
+		}
+		sort.Strings(providers)
+		return providers
+	case "repos":
+		seen := make(map[string]bool, len(cfg.Git.Providers))
+		providers := make([]string, 0, len(cfg.Git.Providers))
+		for _, value := range cfg.Git.Providers {
+			provider := strings.ToLower(strings.TrimSpace(value))
+			if provider == "" || seen[provider] {
+				continue
+			}
+			seen[provider] = true
+			providers = append(providers, provider)
+		}
+		sort.Strings(providers)
+		return providers
+	}
+	return nil
 }
 
 func (s *Server) handlePod(w http.ResponseWriter, r *http.Request) {

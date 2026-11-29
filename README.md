@@ -1057,7 +1057,10 @@ The UI is split by domain instead of forcing every object type into one search:
 - `/diagnostics` runs configured application probes in parallel and shows a
   severity-ordered summary with HTTP, TCP, log and command probes;
 - `/containers`, `/git`, `/packages`, and `/tickets` are dedicated inventories
-  with their own search fields. Repositories, packages and tickets render as a
+  with their own search fields. Git, packages and tickets show provider tabs
+  (for example GitHub/GitLab, GHCR/GitLab/Artifactory, Jira/GitLab) that filter
+  the current results; the tabs combine configured providers with providers
+  discovered in the response. Repositories, packages and tickets render as a
   paginated list by default (25 per page); the List/Cards toggle in the results
   header switches to the card grid and remembers the choice in `localStorage`;
 - `/search` remains the cross-domain result page, but the primary global entry

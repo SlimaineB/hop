@@ -88,7 +88,7 @@ func New(cfg *config.Config) *Service {
 		}
 		registry.Host = host
 		if registry.Type == "" {
-			registry.Type = providerFor(host)
+			registry.Type = ProviderFor(host)
 		}
 		service.registries[host] = registry
 		service.configured = append(service.configured, registry.Images...)
@@ -272,7 +272,7 @@ func (s *Service) candidate(ref string) (candidate, bool) {
 	if !ok {
 		return candidate{}, false
 	}
-	provider := providerFor(host)
+	provider := ProviderFor(host)
 	registryCfg, known := s.registries[host]
 	if known && registryCfg.Type != "" {
 		provider = registryCfg.Type
@@ -629,7 +629,8 @@ func normalizeHost(host string) string {
 	return host
 }
 
-func providerFor(host string) string {
+// ProviderFor returns the provider label for a registry host.
+func ProviderFor(host string) string {
 	lower := strings.ToLower(host)
 	switch {
 	case strings.Contains(lower, "ghcr"):

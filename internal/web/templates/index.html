@@ -1,5 +1,6 @@
 {{define "index.html"}}
 {{template "head" .}}
+{{if .ShowProviders}}<script type="application/json" id="provider-data">{{json .Providers}}</script>{{end}}
 <section class="page-head">
   <div>
     <p class="eyebrow">{{if .Eyebrow}}{{.Eyebrow}}{{else}}hop{{end}}</p>
@@ -86,6 +87,7 @@
       </button>
     </div>
   </div>
+  {{if .ShowProviders}}<div class="page-tabs provider-tabs" id="provider-tabs" role="tablist" aria-label="Providers" hidden></div>{{end}}
   <div id="results-body" class="results-body" data-empty-hint="{{.EmptyHint}}"></div>
 </section>
 {{template "foot" .}}

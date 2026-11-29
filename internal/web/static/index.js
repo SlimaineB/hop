@@ -18,6 +18,23 @@
   const statsEl = document.getElementById("stats");
   const source = (tagInput.getAttribute("data-sources") || "").trim();
   const emptyHint = (resultsBody && resultsBody.getAttribute("data-empty-hint")) || "";
+  const providerData = document.getElementById("provider-data");
+  const providerTabs = document.getElementById("provider-tabs");
+  const configuredProviders = [];
+  if (providerData) {
+    try {
+      const parsed = JSON.parse(providerData.textContent || "[]");
+      if (Array.isArray(parsed)) {
+        parsed.forEach(function (value) {
+          if (typeof value === "string" && value.trim() !== "") {
+            configuredProviders.push(value.trim().toLowerCase());
+          }
+        });
+      }
+    } catch (_) {
+      // ignore malformed provider data
+    }
+  }
   const PAGE_SIZE = 25;
   const VIEW_KEY = "hop-results-view";
 
@@ -54,7 +71,8 @@
     live: false,
     liveTimer: null,
     view: loadView(),
-    pages: {}
+    pages: {},
+    provider: ""
   };
 
   function isFilter(tag) {
@@ -311,6 +329,119 @@
     return null;
   }
 
+  function itemProvider(item, kind) {
+    const payload = (item && item.payload) || {};
+    let provider = "";
+    switch (kind) {
+      case "repos":
+        provider = payload.repo && payload.repo.provider;
+        break;
+      case "packages":
+        provider = payload.image && payload.image.provider;
+        break;
+      case "tickets":
+        provider = payload.provider;
+        break;
+      default:
+        provider = item && item.badge;
+    }
+    return String(provider || "").trim().toLowerCase();
+  }
+
+  function collectProviders(sections) {
+    const seen = new Set();
+    configuredProviders.forEach(function (provider) {
+      seen.add(provider);
+    });
+    (sections || []).forEach(function (section) {
+      (section.items || []).forEach(function (item) {
+        const provider = itemProvider(item, section.kind);
+        if (provider) seen.add(provider);
+      });
+    });
+    return Array.from(seen).sort();
+  }
+
+  function filteredItems(section) {
+    const items = (section && section.items) || [];
+    if (!state.provider) return items;
+    return items.filter(function (item) {
+      return itemProvider(item, section.kind) === state.provider;
+    });
+  }
+
+  function totalItems(sections) {
+    let total = 0;
+    (sections || []).forEach(function (section) {
+      total += (section.items || []).length;
+    });
+    return total;
+  }
+
+  function providerCount(sections, provider) {
+    let total = 0;
+    (sections || []).forEach(function (section) {
+      total += (section.items || []).filter(function (item) {
+        return itemProvider(item, section.kind) === provider;
+      }).length;
+    });
+    return total;
+  }
+
+  function providerButton(value, label, count) {
+    const active = state.provider === value;
+    return '<button type="button" class="page-tab" role="tab" data-provider="' + h(value) +
+      '" aria-selected="' + (active ? "true" : "false") + '">' +
+      h(label) + ' <span class="muted">' + helpers.fmtNum(count) + "</span></button>";
+  }
+
+  function renderProviderTabs(providers) {
+    if (!providerTabs) return;
+    if (state.provider && providers.indexOf(state.provider) < 0) {
+      state.provider = "";
+    }
+    if (providers.length < 2) {
+      state.provider = "";
+      providerTabs.hidden = true;
+      providerTabs.innerHTML = "";
+      return;
+    }
+    const sections = (state.lastResult && state.lastResult.sections) || [];
+    let html = providerButton("", "All", totalItems(sections));
+    providers.forEach(function (provider) {
+      html += providerButton(provider, provider, providerCount(sections, provider));
+    });
+    providerTabs.innerHTML = html;
+    providerTabs.hidden = false;
+  }
+
+  function bindProviderTabs() {
+    if (!providerTabs) return;
+    providerTabs.addEventListener("click", function (event) {
+      const button = event.target && event.target.closest ? event.target.closest("[data-provider]") : null;
+      if (!button) return;
+      const provider = button.getAttribute("data-provider") || "";
+      if (provider === state.provider) return;
+      state.provider = provider;
+      state.pages = {};
+      if (state.lastResult) {
+        renderProviderTabs(collectProviders(state.lastResult.sections || []));
+        renderSections(state.lastResult, state.lastQuery || "");
+        updateResultCount(state.lastResult);
+      }
+    });
+  }
+
+  function updateResultCount(data) {
+    const sections = (data && data.sections) || [];
+    const total = state.provider ? providerCount(sections, state.provider) : Number((data && data.total) || 0);
+    const count = sections.filter(function (section) {
+      return filteredItems(section).length || (section.errors || []).length;
+    }).length;
+    resultCount.textContent = helpers.fmtNum(total) + " result" + (total === 1 ? "" : "s") +
+      " · " + helpers.fmtNum(count) + " section" + (count === 1 ? "" : "s");
+  }
+
   function renderResponse(data, query) {
     const pods = sectionById(data, "pods");
     const podMeta = (pods && pods.meta) || {};
@@ -320,12 +451,9 @@
     renderStats(stats);
     renderContexts(meta.contexts || []);
     renderMeta(data, podMeta, meta);
+    renderProviderTabs(collectProviders(data.sections || []));
     renderSections(data, query);
-
-    const total = Number(data.total || 0);
-    const count = ((data.sections || []).length);
-    resultCount.textContent = helpers.fmtNum(total) + " result" + (total === 1 ? "" : "s") +
-      " · " + helpers.fmtNum(count) + " section" + (count === 1 ? "" : "s");
+    updateResultCount(data);
   }
 
   function renderStats(stats) {
@@ -458,16 +586,17 @@
     }
     let html = "";
     sections.forEach(function (section) {
-      if (!section.items || (!section.items.length && !(section.errors || []).length)) return;
-      const body = renderSection(section, query);
+      const items = filteredItems(section);
+      if (!items.length && !(section.errors || []).length) return;
+      const view = Object.assign({}, section, { items: items, total: items.length });
+      const body = renderSection(view, query);
       if (!body) return;
-      const count = section.total != null ? section.total : section.items.length;
-      html += '<section class="result-section" data-kind="' + h(section.kind) + '" data-section-key="' + h(section.id || section.kind) + '">' +
+      html += '<section class="result-section" data-kind="' + h(view.kind) + '" data-section-key="' + h(view.id || view.kind) + '">' +
         '<div class="section-head">' +
-        '<div class="section-title"><span class="section-kicker">' + h(section.kind) + "</span>" +
-        "<h2>" + h(section.title) + "</h2></div>" +
-        '<span class="section-count">' + helpers.fmtNum(count) + "</span></div>" +
-        renderSectionErrors(section) + body +
+        '<div class="section-title"><span class="section-kicker">' + h(view.kind) + "</span>" +
+        "<h2>" + h(view.title) + "</h2></div>" +
+        '<span class="section-count">' + helpers.fmtNum(items.length) + "</span></div>" +
+        renderSectionErrors(view) + body +
         "</section>";
     });
     if (!html) {
@@ -951,6 +1080,7 @@
     }
     bindViewToggle();
     bindPager();
+    bindProviderTabs();
     runSearch();
     setTimeout(focusInput, 80);
   }

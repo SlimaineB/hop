@@ -67,6 +67,76 @@ func (f *fakeBackend) Stats() app.Stats { return app.Stats{} }
 
 func (f *fakeBackend) Snapshot() *app.Snapshot { return nil }
 
+func TestDomainPagesExposeProviders(t *testing.T) {
+	cfg := &config.Config{
+		Providers: map[string]config.ProviderConfig{
+			"jira-lab":   {Type: "jira"},
+			"gitlab-lab": {Type: "gitlab"},
+		},
+		Packages: config.Packages{
+			Registries: []config.RegistryConfig{
+				{Host: "ghcr.io", Type: "ghcr"},
+				{Host: "registry.example.com", Type: "artifactory"},
+				{Host: "registry.gitlab.com", Type: "gitlab"},
+			},
+		},
+		Git: config.Git{Providers: map[string]string{
+			"github.com":         "github",
+			"gitlab.example.com": "gitlab",
+		}},
+	}
+	server, err := New(&fakeBackend{}, Options{Config: cfg})
+	if err != nil {
+		t.Fatalf("new server: %v", err)
+	}
+
+	cases := []struct {
+		path string
+		want string
+	}{
+		{"/tickets", `["gitlab-lab","jira-lab"]`},
+		{"/packages", `["artifactory","ghcr","gitlab"]`},
+		{"/git", `["github","gitlab"]`},
+	}
+	for _, tc := range cases {
+		recorder := httptest.NewRecorder()
+		server.Handler().ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, tc.path, nil))
+		if recorder.Code != http.StatusOK {
+			t.Fatalf("%s status = %d, body=%s", tc.path, recorder.Code, recorder.Body.String())
+		}
+		body := recorder.Body.String()
+		for _, needle := range []string{`id="provider-tabs"`, tc.want} {
+			if !strings.Contains(body, needle) {
+				t.Fatalf("%s body missing %q", tc.path, needle)
+			}
+		}
+	}
+
+	for _, path := range []string{"/kubernetes", "/containers", "/search"} {
+		recorder := httptest.NewRecorder()
+		server.Handler().ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, path, nil))
+		if recorder.Code != http.StatusOK {
+			t.Fatalf("%s status = %d, body=%s", path, recorder.Code, recorder.Body.String())
+		}
+		if strings.Contains(recorder.Body.String(), `id="provider-tabs"`) {
+			t.Fatalf("%s should not expose provider tabs", path)
+		}
+	}
+}
+
+func TestDomainProvidersDefaults(t *testing.T) {
+	server := &Server{options: Options{Config: &config.Config{}}}
+	if got := strings.Join(server.domainProviders("packages"), ","); got != "ghcr,gitlab" {
+		t.Fatalf("package providers = %q", got)
+	}
+	if got := server.domainProviders("tickets"); len(got) != 0 {
+		t.Fatalf("ticket providers = %+v", got)
+	}
+	if got := server.domainProviders("repos"); len(got) != 0 {
+		t.Fatalf("repo providers = %+v", got)
+	}
+}
+
 func TestTemplatesRender(t *testing.T) {
 	backend := &fakeBackend{detail: sampleDetail()}
 	server, err := New(backend, Options{})
