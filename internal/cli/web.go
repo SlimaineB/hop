@@ -142,6 +142,11 @@ func (l *webLauncher) ensure() (string, error) {
 	return l.base, nil
 }
 
+func cockpitViewURL(base, view, target string) string {
+	href := strings.ReplaceAll(url.QueryEscape(target), "+", "%20")
+	return base + "/#view=" + url.QueryEscape(view) + "&href=" + href
+}
+
 func (l *webLauncher) OpenPod(ref kube.PodRef, query string) (string, error) {
 	base, err := l.ensure()
 	if err != nil {
@@ -154,7 +159,7 @@ func (l *webLauncher) OpenPod(ref kube.PodRef, query string) (string, error) {
 	if query != "" {
 		values.Set("q", query)
 	}
-	target := base + "/pod?" + values.Encode()
+	target := cockpitViewURL(base, "kubernetes", "/pod?"+values.Encode())
 	return target, actions.OpenBrowser(target)
 }
 
@@ -165,7 +170,7 @@ func (l *webLauncher) OpenQuery(query string) (string, error) {
 	}
 	target := base
 	if query != "" {
-		target += "/search?q=" + url.QueryEscape(query)
+		target = cockpitViewURL(base, "search", "/search?q="+url.QueryEscape(query))
 	}
 	return target, actions.OpenBrowser(target)
 }
@@ -180,7 +185,7 @@ func (l *webLauncher) OpenServer(name, query string) (string, error) {
 	if query != "" {
 		values.Set("q", query)
 	}
-	target := base + "/server?" + values.Encode()
+	target := cockpitViewURL(base, "servers", "/server?"+values.Encode())
 	return target, actions.OpenBrowser(target)
 }
 

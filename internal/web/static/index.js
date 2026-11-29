@@ -630,10 +630,13 @@
     let body = "";
     switch (section.kind) {
       case "pods":
-        body = podTable(slice, query);
+        body = state.view === "cards" ? podGrid(slice, query) : podTable(slice, query);
         break;
       case "servers":
-        body = serverTable(slice, query);
+        body = state.view === "cards" ? serverGrid(slice, query) : serverTable(slice, query);
+        break;
+      case "containers":
+        body = state.view === "cards" ? containerGrid(slice) : containerTable(slice);
         break;
       case "repos":
         body = state.view === "cards" ? repoGrid(slice) : repoList(slice);
@@ -645,10 +648,10 @@
         body = state.view === "cards" ? ticketGrid(slice) : ticketList(slice);
         break;
       case "shortcuts":
-        body = shortcutGrid(slice);
+        body = state.view === "cards" ? shortcutGrid(slice) : genericTable(slice);
         break;
       default:
-        body = genericGrid(slice);
+        body = state.view === "cards" ? genericGrid(slice) : genericTable(slice);
     }
     return body + pager(section, key, page, pages, items.length);
   }
@@ -825,6 +828,44 @@
     return html;
   }
 
+  function podGrid(items, query) {
+    let html = '<div class="card-grid">';
+    items.forEach(function (item) {
+      const payload = item.payload || {};
+      const pod = payload.pod || {};
+      const percent = Math.max(0, Math.min(100, item.percent || Math.round((payload.score || 0) * 100)));
+      const reasons = (payload.reasons || []).slice(0, 2).join(" · ");
+      const owner = pod.owner_name ? (pod.owner_kind ? pod.owner_kind + "/" : "") + pod.owner_name : (pod.workload || "");
+      const env = (pod.env || "").toLowerCase();
+      const statusClass = podStatusClass(pod);
+      const statusText = pod.reason || pod.phase || "Unknown";
+      const links = payload.links || {};
+      const title = '<a class="card-title" href="' + h(podDetailURL(pod, query)) + '">' + h(pod.name) + "</a>";
+      const actions = '<div class="card-actions">' +
+        actionLink(links.grafana_pod, "Grafana") +
+        actionLink(links.loki_explore, "Loki") +
+        actionLink(links.mimir_explore, "Mimir") +
+        copyButton(kubectlCommand(pod), "Copy kubectl command") +
+        "</div>";
+      html += '<article class="card">' +
+        '<div class="card-head">' + title +
+        (pod.env ? '<span class="badge env env-' + h(env) + '">' + h(pod.env) + "</span>" : "") + "</div>" +
+        '<div class="card-sub">' +
+        '<span class="status status-' + statusClass + '"><span class="dot"></span>' + h(statusText) + "</span>" +
+        '<span class="badge mono">' + h(pod.namespace) + "</span>" +
+        '<span class="badge">' + helpers.fmtNum(percent) + "%</span></div>" +
+        (owner ? '<p class="card-desc">' + h(owner) + "</p>" : "") +
+        (reasons ? '<p class="card-desc">' + h(reasons) + "</p>" : "") +
+        '<div class="card-meta">' +
+        "<span>" + h(pod.display || pod.context) + "</span>" +
+        (pod.node ? '<span class="mono">' + h(pod.node) + "</span>" : "") +
+        (pod.restarts ? "<span>" + helpers.fmtNum(pod.restarts) + " restarts</span>" : "") +
+        (pod.start_time ? "<span>" + helpers.fmtAge(pod.start_time) + " ago</span>" : "") +
+        "</div>" + actions + "</article>";
+    });
+    return html + "</div>";
+  }
+
   function sshCommand(server) {
     if (server.ssh) return "ssh " + helpers.shellQuote(server.ssh);
     let command = "ssh";
@@ -878,6 +919,91 @@
     });
     html += "</tbody></table></div>";
     return html;
+  }
+
+  function serverGrid(items, query) {
+    let html = '<div class="card-grid">';
+    items.forEach(function (item) {
+      const payload = item.payload || {};
+      const server = payload.server || {};
+      const percent = Math.max(0, Math.min(100, item.percent || payload.percent || Math.round((payload.score || 0) * 100)));
+      const reasons = (payload.reasons || []).slice(0, 2).join(" · ");
+      const tags = (server.tags || []).map(function (tag) {
+        return '<span class="badge">' + h(tag) + "</span>";
+      }).join(" ");
+      const env = (server.env || "").toLowerCase();
+      const detail = serverDetailURL(server, query);
+      const title = '<a class="card-title" href="' + h(detail) + '">' + h(server.name) + "</a>";
+      html += '<article class="card">' +
+        '<div class="card-head">' + title +
+        (server.env ? '<span class="badge env env-' + h(env) + '">' + h(server.env) + "</span>" : "") + "</div>" +
+        '<div class="card-sub">' +
+        '<span class="badge mono">' + h(server.host || "—") + "</span>" +
+        (server.user ? '<span class="muted">' + h(server.user) + ":" + h(String(server.port || 22)) + "</span>" : "") +
+        '<span class="badge">' + helpers.fmtNum(percent) + "%</span></div>" +
+        (server.ssh ? '<p class="card-desc mono">' + h(server.ssh) + "</p>" : "") +
+        (reasons ? '<p class="card-desc">' + h(reasons) + "</p>" : "") +
+        (tags ? '<div class="tag-list">' + tags + "</div>" : "") +
+        '<div class="card-meta">' +
+        (server.source ? '<span class="badge mono">' + h(server.source) + "</span>" : "") +
+        (server.env ? "<span>" + h(server.env) + "</span>" : "") +
+        "</div>" +
+        '<div class="card-actions">' +
+        '<a class="action-link" href="' + h(detail) + '">Open</a>' +
+        copyButton(sshCommand(server), "Copy SSH command") +
+        "</div></article>";
+    });
+    return html + "</div>";
+  }
+
+  function containerTable(items) {
+    if (!items.length) return "";
+    let html = '<div class="table-wrap"><table class="table"><thead><tr>' +
+      "<th>Engine</th><th>Container</th><th>Image</th><th>State</th>" +
+      '<th class="hide-sm">Ports</th><th class="hide-sm">Project</th><th></th>' +
+      "</tr></thead><tbody>";
+    items.forEach(function (item) {
+      const container = (item.payload && item.payload.container) || {};
+      const state = (container.state || "").toLowerCase();
+      const stateClass = state === "running" ? "ok" : (state === "exited" ? "err" : "warn");
+      const project = [container.project, container.service].filter(Boolean).join(" / ");
+      html += "<tr>" +
+        '<td><span class="badge mono">' + h(container.engine || "—") + "</span></td>" +
+        '<td class="cell-pod"><span class="pod-name">' + h(container.name || item.title) + "</span>" +
+        '<div class="pod-owner mono">' + h(container.id ? container.id.slice(0, 12) : "") + "</div></td>" +
+        '<td class="mono">' + h(container.image || "—") + "</td>" +
+        '<td><span class="status status-' + stateClass + '"><span class="dot"></span>' +
+        h(container.state || "unknown") + "</span>" +
+        (container.status ? '<div class="pod-owner">' + h(container.status) + "</div>" : "") + "</td>" +
+        '<td class="hide-sm mono">' + h(container.ports || "—") + "</td>" +
+        '<td class="hide-sm">' + (project ? h(project) : '<span class="muted">—</span>') + "</td>" +
+        '<td><div class="row-actions">' + copyButton(item.copy, "Copy container command") + "</div></td></tr>";
+    });
+    return html + "</tbody></table></div>";
+  }
+
+  function containerGrid(items) {
+    let html = '<div class="card-grid">';
+    items.forEach(function (item) {
+      const container = (item.payload && item.payload.container) || {};
+      const state = (container.state || "").toLowerCase();
+      const stateClass = state === "running" ? "ok" : (state === "exited" ? "err" : "warn");
+      const project = [container.project, container.service].filter(Boolean).join(" / ");
+      const ports = container.ports ? '<span class="badge mono">' + h(container.ports) + "</span>" : "";
+      html += '<article class="card">' +
+        '<div class="card-head">' +
+        '<span class="card-title">' + h(container.name || item.title) + "</span>" +
+        '<span class="badge mono">' + h(container.engine || "container") + "</span></div>" +
+        '<div class="card-sub">' +
+        '<span class="status status-' + stateClass + '"><span class="dot"></span>' +
+        h(container.state || "unknown") + "</span>" +
+        (project ? "<span>" + h(project) + "</span>" : "") + "</div>" +
+        (container.image ? '<p class="card-desc mono">' + h(container.image) + "</p>" : "") +
+        (container.status ? '<div class="card-meta"><span>' + h(container.status) + "</span></div>" : "") +
+        (ports ? '<div class="tag-list">' + ports + "</div>" : "") +
+        '<div class="card-actions">' + copyButton(item.copy, "Copy container command") + "</div></article>";
+    });
+    return html + "</div>";
   }
 
   function repoGrid(items) {
@@ -1007,6 +1133,34 @@
         "</article>";
     });
     return html + "</div>";
+  }
+
+  function genericTable(items) {
+    if (!items.length) return "";
+    let html = '<div class="table-wrap"><table class="table"><thead><tr>' +
+      "<th>Title</th><th>Details</th><th>Badge</th><th>Meta</th><th></th>" +
+      "</tr></thead><tbody>";
+    items.forEach(function (item) {
+      const web = helpers.safeHref(item.url);
+      const title = web
+        ? '<a class="pod-name" href="' + h(web) + '" target="_blank" rel="noopener">' + h(item.title) + "</a>"
+        : '<span class="pod-name">' + h(item.title) + "</span>";
+      let meta = "";
+      if (item.meta) {
+        Object.keys(item.meta).sort().forEach(function (key) {
+          if (!item.meta[key]) return;
+          meta += '<span class="badge">' + h(key) + ": " + h(item.meta[key]) + "</span> ";
+        });
+      }
+      html += "<tr>" +
+        '<td class="cell-pod">' + title + "</td>" +
+        "<td>" + (item.subtitle ? h(item.subtitle) : "") +
+        (item.description ? '<div class="pod-owner">' + h(item.description) + "</div>" : "") + "</td>" +
+        "<td>" + (item.badge ? '<span class="badge">' + h(item.badge) + "</span>" : '<span class="muted">—</span>') + "</td>" +
+        "<td>" + (meta || '<span class="muted">—</span>') + "</td>" +
+        '<td><div class="row-actions">' + copyButton(item.copy, "Copy") + "</div></td></tr>";
+    });
+    return html + "</tbody></table></div>";
   }
 
   function imageName(repository) {

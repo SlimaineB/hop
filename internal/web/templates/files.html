@@ -4,23 +4,24 @@
   <div class="dash-heading">
     <p class="eyebrow">files &amp; storage</p>
     <h1>Files <span>local · SSH · S3</span></h1>
-    <p class="files-lede">Both panes can browse any backend. Select an item to open its inspector, then copy, download or delete it — or drag it onto the other pane.</p>
+    <p class="files-lede">Browse one backend at a time. Filter by file type or search by name, then open the inspector to download or delete. Click <strong>Copy</strong> to open the source and target panes.</p>
     <div class="files-hints">
       <span><kbd>Enter</kbd> open / download</span>
       <span>Double-click opens folders</span>
       <span><kbd>⌫</kbd> up</span>
       <span><kbd>↑</kbd><kbd>↓</kbd> select</span>
-      <span><kbd>/</kbd> filter</span>
+      <span><kbd>/</kbd> search</span>
       <span><kbd>Esc</kbd> close details / clear</span>
     </div>
   </div>
   <div class="dash-hero-actions">
     <div class="dash-actions">
-      <label class="files-confirm-toggle" title="Ask before copying">
+      <button id="files-copy-mode" class="primary" type="button" aria-pressed="false" title="Open the source and target panes to copy">Copy</button>
+      <label class="files-confirm-toggle files-copy-only" title="Ask before copying">
         <input type="checkbox" id="files-confirm-copy" checked>
         <span>Confirm copies</span>
       </label>
-      <button id="files-swap" class="ghost" type="button" title="Swap source and target zones">Swap</button>
+      <button id="files-swap" class="ghost files-copy-only" type="button" title="Swap source and target zones">Swap</button>
       <button id="files-refresh" class="ghost" type="button">
         <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-2.6-6.4"></path><path d="M21 3v6h-6"></path></svg>
         Refresh
@@ -34,19 +35,28 @@
   <article class="files-zone" data-zone="a">
     <header class="files-zone-head">
       <div class="files-zone-id">
-        <span class="files-zone-label">Source</span>
-        <select class="files-source" id="source-a" aria-label="Source backend"></select>
+        <span class="files-zone-label" id="zone-label-a">Files</span>
+        <span class="files-current-source" id="current-source-a">Loading sources…</span>
       </div>
       <div class="files-zone-actions">
-        <button class="ghost files-copy-here" type="button" data-zone="a" title="Copy the selection from the other pane here" disabled>Copy here</button>
+        <button class="ghost files-copy-here files-copy-only" type="button" data-zone="a" title="Copy the selection from the other pane here" disabled>Copy here</button>
         <button class="ghost files-up" type="button" data-zone="a" title="Go up one level">Up</button>
         <button class="ghost files-refresh-zone" type="button" data-zone="a" title="Refresh this zone">Refresh</button>
       </div>
     </header>
+    <div class="files-source-bar">
+      <nav class="files-backends" id="backends-a" aria-label="Source types"></nav>
+      <label class="files-source-search" id="source-search-wrap-a" hidden>
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+        <input class="files-source-search-input" id="source-search-a" data-zone="a" type="search" placeholder="Search sources or buckets…" autocomplete="off" spellcheck="false" aria-label="Search sources">
+      </label>
+      <div class="files-source-list" id="sources-a" role="listbox" aria-label="Sources"></div>
+    </div>
     <nav class="files-crumbs" id="crumbs-a" aria-label="Source path"></nav>
+    <nav class="files-types" id="types-a" aria-label="Source file types"></nav>
     <label class="files-filter">
       <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
-      <input class="files-filter-input" id="filter-a" data-zone="a" type="search" placeholder="Filter files or buckets…  /" autocomplete="off" spellcheck="false" aria-label="Filter source files">
+      <input class="files-filter-input" id="filter-a" data-zone="a" type="search" placeholder="Search files and folders…  /" autocomplete="off" spellcheck="false" aria-label="Search source files">
     </label>
     <div class="files-drop" id="drop-a">
       <div class="files-drop-overlay" id="overlay-a" hidden><strong>Drop to copy here</strong><span id="overlay-target-a"></span></div>
@@ -56,7 +66,7 @@
     </div>
     <footer class="files-zone-foot">
       <span id="count-a">—</span>
-      <span class="files-drop-cue">Drop here to copy</span>
+      <span class="files-drop-cue files-copy-only">Drop here to copy</span>
       <span class="files-path" id="path-a"></span>
     </footer>
   </article>
@@ -65,7 +75,7 @@
     <header class="files-zone-head">
       <div class="files-zone-id">
         <span class="files-zone-label">Target</span>
-        <select class="files-source" id="source-b" aria-label="Target backend"></select>
+        <span class="files-current-source" id="current-source-b">Loading sources…</span>
       </div>
       <div class="files-zone-actions">
         <button class="ghost files-copy-here" type="button" data-zone="b" title="Copy the selection from the other pane here" disabled>Copy here</button>
@@ -73,10 +83,19 @@
         <button class="ghost files-refresh-zone" type="button" data-zone="b" title="Refresh this zone">Refresh</button>
       </div>
     </header>
+    <div class="files-source-bar">
+      <nav class="files-backends" id="backends-b" aria-label="Source types"></nav>
+      <label class="files-source-search" id="source-search-wrap-b" hidden>
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+        <input class="files-source-search-input" id="source-search-b" data-zone="b" type="search" placeholder="Search sources or buckets…" autocomplete="off" spellcheck="false" aria-label="Search sources">
+      </label>
+      <div class="files-source-list" id="sources-b" role="listbox" aria-label="Sources"></div>
+    </div>
     <nav class="files-crumbs" id="crumbs-b" aria-label="Target path"></nav>
+    <nav class="files-types" id="types-b" aria-label="Target file types"></nav>
     <label class="files-filter">
       <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
-      <input class="files-filter-input" id="filter-b" data-zone="b" type="search" placeholder="Filter files or buckets…  /" autocomplete="off" spellcheck="false" aria-label="Filter target files">
+      <input class="files-filter-input" id="filter-b" data-zone="b" type="search" placeholder="Search files and folders…  /" autocomplete="off" spellcheck="false" aria-label="Search target files">
     </label>
     <div class="files-drop" id="drop-b">
       <div class="files-drop-overlay" id="overlay-b" hidden><strong>Drop to copy here</strong><span id="overlay-target-b"></span></div>
@@ -86,7 +105,7 @@
     </div>
     <footer class="files-zone-foot">
       <span id="count-b">—</span>
-      <span class="files-drop-cue">Drop here to copy</span>
+      <span class="files-drop-cue files-copy-only">Drop here to copy</span>
       <span class="files-path" id="path-b"></span>
     </footer>
   </article>

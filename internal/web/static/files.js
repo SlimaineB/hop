@@ -5,6 +5,30 @@
   const toast = window.hop.toast;
   const el = function (id) { return document.getElementById(id); };
   const ZONES = ["a", "b"];
+  const TYPE_TABS = [
+    { id: "all", label: "All" },
+    { id: "folders", label: "Folders" },
+    { id: "images", label: "Images" },
+    { id: "documents", label: "Documents" },
+    { id: "archives", label: "Archives" },
+    { id: "audio", label: "Audio" },
+    { id: "video", label: "Video" },
+    { id: "other", label: "Other" }
+  ];
+  const TYPE_EXTENSIONS = {
+    images: "avif bmp gif heic ico jpeg jpg png svg tif tiff webp",
+    documents: "csv doc docx epub htm html json log markdown md ods odt pdf ppt pptx rtf txt xls xlsx xml yaml yml",
+    archives: "7z bz2 deb gz iso jar rar rpm tar tgz war xz zip zst",
+    audio: "aac flac m4a mp3 ogg opus wav wma",
+    video: "avi flv m4v mkv mov mp4 mpeg mpg webm wmv"
+  };
+  const EXT_TO_TYPE = Object.keys(TYPE_EXTENSIONS).reduce(function (acc, type) {
+    TYPE_EXTENSIONS[type].split(" ").forEach(function (ext) { acc[ext] = type; });
+    return acc;
+  }, {});
+  const BACKEND_ORDER = ["local", "scp", "s3"];
+  const SOURCE_LIMIT = 24;
+  const ENTRY_LIMIT = 300;
 
   const state = {
     sources: [],
@@ -18,6 +42,7 @@
     busy: false,
     statToken: 0,
     confirmCopies: true,
+    copyMode: false,
     pendingCopy: null,
     modalFocus: null,
     pendingDelete: null,
@@ -27,13 +52,17 @@
   function newZone() {
     return {
       source: "",
+      backend: "",
+      sourceFilter: "",
       target: "",
       path: "",
       entries: [],
       errors: [],
       selected: null,
       loading: false,
-      filter: ""
+      loaded: false,
+      filter: "",
+      type: "all"
     };
   }
 
@@ -69,6 +98,176 @@
     if (type === "scp") return "SSH";
     if (type === "local") return "Local";
     return type || "Source";
+  }
+
+  function fileType(entry) {
+    if (!entry || entry.is_dir) return "folders";
+    const name = String(entry.name || entry.path || "").toLowerCase();
+    const dot = name.lastIndexOf(".");
+    const ext = dot > 0 ? name.slice(dot + 1) : "";
+    return EXT_TO_TYPE[ext] || "other";
+  }
+
+  function typeTabLabel(id) {
+    const tab = TYPE_TABS.find(function (item) { return item.id === id; });
+    return tab ? tab.label : "Other";
+  }
+
+  function backendTypes() {
+    const present = {};
+    state.sources.forEach(function (source) { present[source.type] = true; });
+    const ordered = BACKEND_ORDER.filter(function (type) { return present[type]; });
+    Object.keys(present).sort().forEach(function (type) {
+      if (BACKEND_ORDER.indexOf(type) === -1) ordered.push(type);
+    });
+    return ordered;
+  }
+
+  function sourcesForBackend(type) {
+    return state.sources.filter(function (source) { return source.type === type; });
+  }
+
+  function visibleSources(zone) {
+    const st = state.zones[zone];
+    const query = (st.sourceFilter || "").trim().toLowerCase();
+    const sources = sourcesForBackend(st.backend);
+    if (!query) return sources;
+    return sources.filter(function (source) {
+      return String(source.name || "").toLowerCase().indexOf(query) !== -1 ||
+        String(source.bucket || "").toLowerCase().indexOf(query) !== -1;
+    });
+  }
+
+  function sourceTitle(source) {
+    const parts = [source.name, typeLabel(source.type)];
+    if (source.bucket) parts.push("bucket " + source.bucket);
+    return parts.join(" · ");
+  }
+
+  function renderSourcePicker(zone) {
+    const st = state.zones[zone];
+    const backends = backendTypes();
+    if (st.backend && backends.indexOf(st.backend) === -1) st.backend = backends[0] || "";
+
+    const nav = el("backends-" + zone);
+    if (nav) {
+      nav.innerHTML = backends.map(function (type) {
+        const count = sourcesForBackend(type).length;
+        const active = st.backend === type;
+        return '<button class="files-backend' + (active ? " is-active" : "") + '" type="button"' +
+          ' data-backend="' + h(type) + '" aria-pressed="' + (active ? "true" : "false") + '">' +
+          h(typeLabel(type)) + '<span>' + count + "</span></button>";
+      }).join("");
+    }
+
+    const current = el("current-source-" + zone);
+    if (current) {
+      const info = sourceInfo(st.source);
+      current.textContent = info ? sourceTitle(info) : "Choose a source";
+      current.title = info ? sourceTitle(info) : "";
+    }
+
+    const all = sourcesForBackend(st.backend);
+    const searchWrap = el("source-search-wrap-" + zone);
+    const input = el("source-search-" + zone);
+    const list = el("sources-" + zone);
+    const showPicker = all.length > 1;
+    if (searchWrap) searchWrap.hidden = !showPicker;
+    if (input) {
+      if (input.value !== (st.sourceFilter || "")) input.value = st.sourceFilter || "";
+      input.disabled = !showPicker;
+    }
+    if (!list) return;
+    list.hidden = !showPicker;
+    if (!showPicker) {
+      list.innerHTML = "";
+      return;
+    }
+
+    let visible = visibleSources(zone);
+    if (st.source) {
+      const index = visible.findIndex(function (source) { return source.name === st.source; });
+      if (index > 0) {
+        visible = [visible[index]].concat(visible.slice(0, index), visible.slice(index + 1));
+      }
+    }
+    if (!visible.length) {
+      list.innerHTML = '<span class="files-source-empty">No sources match “' + h(st.sourceFilter) + '”.</span>';
+      return;
+    }
+    const shown = visible.slice(0, SOURCE_LIMIT);
+    list.innerHTML = shown.map(function (source) {
+      const active = source.name === st.source;
+      return '<button class="files-source-chip' + (active ? " is-active" : "") + '" type="button"' +
+        ' data-source="' + h(source.name) + '" role="option" aria-selected="' + (active ? "true" : "false") + '"' +
+        ' title="' + h(sourceTitle(source)) + '">' + h(source.name) + "</button>";
+    }).join("") + (visible.length > SOURCE_LIMIT
+      ? '<span class="files-source-more">+' + (visible.length - SOURCE_LIMIT) + " more — refine search</span>"
+      : "");
+  }
+
+  function resetSource(zone) {
+    const st = state.zones[zone];
+    st.source = "";
+    st.target = "";
+    st.path = "";
+    st.entries = [];
+    st.errors = [];
+    st.selected = null;
+    st.loading = false;
+    st.loaded = false;
+    st.filter = "";
+    st.type = "all";
+    if (state.detailZone === zone) state.detailZone = null;
+  }
+
+  function setBackend(zone, type) {
+    const st = state.zones[zone];
+    if (!type || st.backend === type) return;
+    st.backend = type;
+    st.sourceFilter = "";
+    const sources = sourcesForBackend(type);
+    if (sources.length === 1) {
+      selectSource(zone, sources[0]);
+      return;
+    }
+    const current = sourceInfo(st.source);
+    if (current && current.type === type) {
+      renderSourcePicker(zone);
+      renderZone(zone);
+      renderDetail();
+      updateCopyButtons();
+      return;
+    }
+    resetSource(zone);
+    setActiveZone(zone);
+    renderSourcePicker(zone);
+    renderZone(zone);
+    renderDetail();
+    updateCopyButtons();
+  }
+
+  function selectSource(zone, source) {
+    if (!source) return;
+    const st = state.zones[zone];
+    st.backend = source.type;
+    st.source = source.name;
+    st.sourceFilter = "";
+    st.target = source.name + ":";
+    st.path = "";
+    st.entries = [];
+    st.errors = [];
+    st.selected = null;
+    st.loading = false;
+    st.loaded = false;
+    st.filter = "";
+    st.type = "all";
+    if (state.detailZone === zone) state.detailZone = null;
+    setActiveZone(zone);
+    syncFilter(zone);
+    renderSourcePicker(zone);
+    renderDetail();
+    loadZone(zone);
   }
 
   function fmtBytes(value) {
@@ -128,13 +327,69 @@
     return true;
   }
 
-  function visibleEntries(zone) {
+  function searchEntries(zone) {
     const st = state.zones[zone];
     const query = (st.filter || "").trim().toLowerCase();
     if (!query) return st.entries;
     return st.entries.filter(function (entry) {
       return String(entry.name || entry.path || "").toLowerCase().indexOf(query) !== -1;
     });
+  }
+
+  function visibleEntries(zone) {
+    const st = state.zones[zone];
+    const entries = searchEntries(zone);
+    if (!st.type || st.type === "all") return entries;
+    return entries.filter(function (entry) {
+      return fileType(entry) === st.type;
+    });
+  }
+
+  function typeCounts(zone) {
+    const counts = { all: 0 };
+    TYPE_TABS.forEach(function (tab) {
+      if (tab.id !== "all") counts[tab.id] = 0;
+    });
+    searchEntries(zone).forEach(function (entry) {
+      counts.all++;
+      const type = fileType(entry);
+      counts[type] = (counts[type] || 0) + 1;
+    });
+    return counts;
+  }
+
+  function renderTypeTabs(zone) {
+    const nav = el("types-" + zone);
+    if (!nav) return;
+    const st = state.zones[zone];
+    const counts = typeCounts(zone);
+    const active = st.type || "all";
+    nav.innerHTML = TYPE_TABS.map(function (tab) {
+      const selected = tab.id === active;
+      return '<button class="files-type' + (selected ? " is-active" : "") + '" type="button"' +
+        ' data-type="' + h(tab.id) + '" aria-pressed="' + (selected ? "true" : "false") + '"' +
+        ' title="Show ' + h(tab.label.toLowerCase()) + '">' +
+        h(tab.label) + '<span>' + (counts[tab.id] || 0) + "</span></button>";
+    }).join("");
+  }
+
+  function setType(zone, type) {
+    const st = state.zones[zone];
+    st.type = type || "all";
+    if (st.selected) {
+      const visible = visibleEntries(zone);
+      const found = visible.some(function (entry) {
+        return entryTarget(entry) === st.selected.target;
+      });
+      if (!found) {
+        st.selected = null;
+        if (state.detailZone === zone) state.detailZone = null;
+      }
+    }
+    setActiveZone(zone);
+    renderZone(zone);
+    renderDetail();
+    updateCopyButtons();
   }
 
   function entryForRow(zone, row) {
@@ -166,22 +421,18 @@
         showError("No file or S3 sources are configured.");
         return;
       }
-      ZONES.forEach(function (zone) {
-        const select = el("source-" + zone);
-        select.innerHTML = state.sources.map(function (source) {
-          return '<option value="' + h(source.name) + '">' + h(source.name) + " · " + h(typeLabel(source.type)) + "</option>";
-        }).join("");
-      });
       const defaults = pickDefaults();
-      state.zones.a.source = defaults.a;
-      state.zones.b.source = defaults.b;
-      state.zones.a.target = defaults.a + ":";
-      state.zones.b.target = defaults.b + ":";
-      el("source-a").value = defaults.a;
-      el("source-b").value = defaults.b;
+      ZONES.forEach(function (zone) {
+        const st = state.zones[zone];
+        const name = defaults[zone];
+        const info = sourceInfo(name);
+        st.source = name;
+        st.backend = info ? info.type : "";
+        st.target = name + ":";
+      });
       renderZone("a");
       renderZone("b");
-      return Promise.all([loadZone("a"), loadZone("b")]);
+      return state.copyMode ? Promise.all([loadZone("a"), loadZone("b")]) : loadZone("a");
     });
   }
 
@@ -209,6 +460,7 @@
       st.errors = [error.message || "Unable to list this target"];
     }).then(function () {
       st.loading = false;
+      st.loaded = true;
       renderZone(zone);
       renderDetail();
     });
@@ -216,41 +468,55 @@
 
   function renderZone(zone) {
     const st = state.zones[zone];
-    const select = el("source-" + zone);
-    if (select.value !== st.source) select.value = st.source;
-    renderCrumbs(zone);
+    renderSourcePicker(zone);
+    if (st.source) {
+      renderCrumbs(zone);
+      renderTypeTabs(zone);
+    } else {
+      el("crumbs-" + zone).innerHTML = "";
+      el("types-" + zone).innerHTML = "";
+    }
     syncFilter(zone);
+    updateFilterPlaceholder(zone);
 
     const visible = visibleEntries(zone);
     const list = el("list-" + zone);
-    if (st.loading) {
+    if (!st.source) {
+      list.innerHTML = '<div class="files-empty"><strong>Choose a source</strong>Pick a backend and a source above, or search for a bucket.</div>';
+    } else if (st.loading) {
       list.innerHTML = '<div class="dash-loading">Loading ' + h(st.target || "sources") + "…</div>";
     } else if (st.errors.length && !st.entries.length) {
       list.innerHTML = '<div class="files-empty"><strong>Cannot list this target</strong>' + h(st.errors[0]) + "</div>";
     } else if (!st.entries.length) {
       list.innerHTML = '<div class="files-empty"><strong>Empty</strong>No files or prefixes here.</div>';
     } else if (!visible.length) {
-      list.innerHTML = '<div class="files-empty"><strong>No matches</strong>Nothing matches “' + h(st.filter) + '”.</div>';
+      const typeLabelText = typeTabLabel(st.type);
+      const detail = st.filter ? "Nothing matches “" + h(st.filter) + "”." : "No " + h(typeLabelText.toLowerCase()) + " here.";
+      list.innerHTML = '<div class="files-empty"><strong>No matches</strong>' + detail + "</div>";
     } else {
-      list.innerHTML = visible.map(function (entry) {
+      const shown = visible.slice(0, ENTRY_LIMIT);
+      list.innerHTML = shown.map(function (entry) {
         return rowHTML(entry, zone);
-      }).join("");
+      }).join("") + (visible.length > ENTRY_LIMIT
+        ? '<div class="files-more">Showing first ' + ENTRY_LIMIT + " of " + visible.length + " matches — refine search.</div>"
+        : "");
     }
 
-    let count = "loading";
-    if (!st.loading) {
-      if (st.filter) count = visible.length + " of " + st.entries.length;
+    let count = "—";
+    if (st.source && !st.loading) {
+      const filtered = Boolean(st.filter) || (st.type && st.type !== "all");
+      if (filtered) count = visible.length + " of " + st.entries.length;
       else count = st.entries.length + (st.entries.length === 1 ? " entry" : " entries");
     }
     el("count-" + zone).textContent = count;
     el("path-" + zone).textContent = st.target || "—";
     el("path-" + zone).title = st.target || "";
-    el("drop-" + zone).classList.toggle("is-busy", st.loading || state.busy);
+    el("drop-" + zone).classList.toggle("is-busy", !st.source || st.loading || state.busy);
 
     const up = document.querySelector('.files-up[data-zone="' + zone + '"]');
-    if (up) up.disabled = st.loading || isRoot(zone);
+    if (up) up.disabled = !st.source || st.loading || isRoot(zone);
     const refresh = document.querySelector('.files-refresh-zone[data-zone="' + zone + '"]');
-    if (refresh) refresh.disabled = st.loading;
+    if (refresh) refresh.disabled = !st.source || st.loading;
 
     markSelection();
     updateCopyButtons();
@@ -285,10 +551,10 @@
     const selected = st.selected && st.selected.target === target;
     const dir = Boolean(entry.is_dir);
     const name = entry.name || entry.path || "—";
-    const meta = [typeLabel(entry.type)];
+    const meta = [typeLabel(entry.type), dir ? "folder" : typeTabLabel(fileType(entry))];
     if (entry.bucket) meta.push("bucket " + entry.bucket);
     return '<div class="files-row ' + (dir ? "is-dir " : "") + (selected ? "is-selected" : "") + '"' +
-      ' draggable="true" data-zone="' + zone + '" data-target="' + h(target) + '" role="option"' +
+      ' draggable="' + (state.copyMode ? "true" : "false") + '" data-zone="' + zone + '" data-target="' + h(target) + '" role="option"' +
       ' aria-selected="' + (selected ? "true" : "false") + '" title="' + h(target) + '">' +
       '<span class="files-grip" aria-hidden="true">' + grip() + "</span>" +
       '<span class="files-icon">' + icon(dir) + "</span>" +
@@ -439,9 +705,15 @@
 
     const other = zone === "a" ? "b" : "a";
     const copy = el("detail-copy");
-    copy.textContent = zone === "a" ? "Copy to target →" : "← Copy to source";
-    copy.disabled = state.busy || !canDropInto(other);
-    copy.title = canDropInto(other) ? "" : "Open a bucket or folder in the other pane first";
+    if (state.copyMode) {
+      copy.textContent = zone === "a" ? "Copy to target →" : "← Copy to source";
+      copy.disabled = state.busy || !canDropInto(other);
+      copy.title = canDropInto(other) ? "" : "Open a bucket or folder in the other pane first";
+    } else {
+      copy.textContent = "Copy…";
+      copy.disabled = state.busy;
+      copy.title = "Open the source and target panes to choose a destination";
+    }
 
     const del = el("detail-delete");
     const bucketRoot = isBucketRoot(entry);
@@ -465,6 +737,31 @@
         button.title = "Copy " + (selected.entry.name || selected.entry.path) + " into " + (state.zones[zone].target || "this folder");
       }
     });
+  }
+
+  function setCopyMode(on) {
+    state.copyMode = Boolean(on);
+    document.body.classList.toggle("files-copy-mode", state.copyMode);
+    const button = el("files-copy-mode");
+    if (button) {
+      button.textContent = state.copyMode ? "Done" : "Copy";
+      button.title = state.copyMode ? "Close the source and target panes" : "Open the source and target panes to copy";
+      button.setAttribute("aria-pressed", state.copyMode ? "true" : "false");
+    }
+    const sourceLabel = el("zone-label-a");
+    if (sourceLabel) sourceLabel.textContent = state.copyMode ? "Source" : "Files";
+    if (state.copyMode) {
+      const target = state.zones.b;
+      if (!target.loaded && !target.loading) loadZone("b");
+    } else {
+      state.drag = null;
+      if (state.detailZone === "b") state.detailZone = null;
+      hideDropTargets();
+    }
+    renderZone("a");
+    renderZone("b");
+    renderDetail();
+    updateCopyButtons();
   }
 
   function copyHere(zone) {
@@ -678,8 +975,11 @@
   function bindZone(zone) {
     const list = el("list-" + zone);
     const crumbs = el("crumbs-" + zone);
+    const types = el("types-" + zone);
     const drop = el("drop-" + zone);
-    const source = el("source-" + zone);
+    const backends = el("backends-" + zone);
+    const sourceSearch = el("source-search-" + zone);
+    const sourceList = el("sources-" + zone);
     const filter = el("filter-" + zone);
 
     drop.addEventListener("mousedown", function () { setActiveZone(zone); });
@@ -688,6 +988,12 @@
       const button = event.target.closest(".files-crumb");
       if (!button) return;
       navigate(zone, button.dataset.target);
+    });
+
+    types.addEventListener("click", function (event) {
+      const button = event.target.closest(".files-type");
+      if (!button) return;
+      setType(zone, button.dataset.type);
     });
 
     list.addEventListener("click", function (event) {
@@ -705,6 +1011,10 @@
     });
 
     list.addEventListener("dragstart", function (event) {
+      if (!state.copyMode) {
+        event.preventDefault();
+        return;
+      }
       const row = event.target.closest(".files-row");
       if (!row) return;
       const entry = entryForRow(zone, row);
@@ -733,21 +1043,39 @@
       hideDropTargets();
     });
 
-    source.addEventListener("change", function (event) {
-      const st = state.zones[zone];
-      st.source = event.target.value;
-      st.target = st.source + ":";
-      st.path = "";
-      st.entries = [];
-      st.errors = [];
-      st.selected = null;
-      st.filter = "";
-      if (state.detailZone === zone) state.detailZone = null;
-      setActiveZone(zone);
-      syncFilter(zone);
-      renderDetail();
-      loadZone(zone);
-    });
+    if (backends) {
+      backends.addEventListener("click", function (event) {
+        const button = event.target.closest(".files-backend");
+        if (!button) return;
+        setBackend(zone, button.dataset.backend);
+      });
+    }
+
+    if (sourceSearch) {
+      sourceSearch.addEventListener("focus", function () { setActiveZone(zone); });
+      sourceSearch.addEventListener("input", function (event) {
+        state.zones[zone].sourceFilter = event.target.value;
+        setActiveZone(zone);
+        renderSourcePicker(zone);
+      });
+      sourceSearch.addEventListener("keydown", function (event) {
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        event.target.value = "";
+        state.zones[zone].sourceFilter = "";
+        renderSourcePicker(zone);
+        event.target.blur();
+      });
+    }
+
+    if (sourceList) {
+      sourceList.addEventListener("click", function (event) {
+        const button = event.target.closest(".files-source-chip");
+        if (!button) return;
+        const info = sourceInfo(button.dataset.source);
+        if (info) selectSource(zone, info);
+      });
+    }
 
     filter.addEventListener("input", function (event) {
       setFilter(zone, event.target.value);
@@ -805,6 +1133,19 @@
     if (input.value !== value) input.value = value;
   }
 
+  function updateFilterPlaceholder(zone) {
+    const st = state.zones[zone];
+    const input = el("filter-" + zone);
+    if (!input) return;
+    const info = sourceInfo(st.source);
+    let placeholder = "Search files and folders…  /";
+    if (info && info.type === "s3") {
+      placeholder = info.bucket || !isRoot(zone) ? "Search objects…  /" : "Search buckets…  /";
+    }
+    input.placeholder = placeholder;
+    input.disabled = !st.source;
+  }
+
   function bindDrop(zone) {
     const drop = el("drop-" + zone);
     drop.addEventListener("dragover", function (event) {
@@ -845,6 +1186,7 @@
   }
 
   function showDropTargets(sourceZone) {
+    if (!state.copyMode) return;
     ZONES.forEach(function (zone) {
       const overlay = el("overlay-" + zone);
       const drop = el("drop-" + zone);
@@ -871,17 +1213,23 @@
   function swapZones() {
     const a = state.zones.a;
     const b = state.zones.b;
-    const tmp = { source: a.source, target: a.target, path: a.path };
+    const tmp = { source: a.source, backend: a.backend, sourceFilter: a.sourceFilter, target: a.target, path: a.path };
     a.source = b.source;
+    a.backend = b.backend;
+    a.sourceFilter = b.sourceFilter;
     a.target = b.target;
     a.path = b.path;
     b.source = tmp.source;
+    b.backend = tmp.backend;
+    b.sourceFilter = tmp.sourceFilter;
     b.target = tmp.target;
     b.path = tmp.path;
     a.selected = null;
     b.selected = null;
     a.filter = "";
     b.filter = "";
+    a.type = "all";
+    b.type = "all";
     a.entries = [];
     b.entries = [];
     a.errors = [];
@@ -914,6 +1262,14 @@
     const html = '<div class="files-empty"><strong>Files unavailable</strong>' + h(message) + "</div>";
     el("list-a").innerHTML = html;
     el("list-b").innerHTML = html;
+    el("types-a").innerHTML = "";
+    el("types-b").innerHTML = "";
+    el("backends-a").innerHTML = "";
+    el("backends-b").innerHTML = "";
+    el("sources-a").innerHTML = "";
+    el("sources-b").innerHTML = "";
+    el("current-source-a").textContent = "Unavailable";
+    el("current-source-b").textContent = "Unavailable";
     el("count-a").textContent = "—";
     el("count-b").textContent = "—";
     toast(message, true);
@@ -922,6 +1278,10 @@
   function init() {
     ZONES.forEach(bindZone);
     loadCopyPreference();
+
+    el("files-copy-mode").addEventListener("click", function () {
+      setCopyMode(!state.copyMode);
+    });
 
     el("files-confirm-copy").addEventListener("change", function (event) {
       setConfirmCopies(event.target.checked);
@@ -939,7 +1299,7 @@
 
     el("files-refresh").addEventListener("click", function () {
       loadZone("a");
-      loadZone("b");
+      if (state.copyMode) loadZone("b");
     });
     el("files-swap").addEventListener("click", swapZones);
 
@@ -957,6 +1317,11 @@
       const zone = state.detailZone;
       const selected = zone && state.zones[zone].selected;
       if (!selected) return;
+      if (!state.copyMode) {
+        setCopyMode(true);
+        toast("Choose a destination in the target pane, then click Copy here");
+        return;
+      }
       const other = zone === "a" ? "b" : "a";
       if (!canDropInto(other)) {
         toast("Open a bucket or folder in the other pane first", true);
@@ -996,13 +1361,17 @@
           closeDetail();
           return;
         }
+        if (state.copyMode) {
+          setCopyMode(false);
+          return;
+        }
         clearSelection();
         return;
       }
       const zone = state.activeZone;
       if (!zone) return;
       const st = state.zones[zone];
-      const visible = visibleEntries(zone);
+      const visible = visibleEntries(zone).slice(0, ENTRY_LIMIT);
       if (event.key === "/") {
         const input = el("filter-" + zone);
         if (!input) return;

@@ -295,7 +295,7 @@ colored up/warn/down marker and the preview shows the status, timestamp and
 probe details. `c` re-runs the selected check, `d` opens a full-width,
 scrollable details view (machine CPU/load/memory/disk/uptime, network ports,
 HTTP probes, SSH), `s` opens SSH, `t` opens live diagnostics, `enter` opens the
-web page, `y` copies the SSH command, `/` edits the search, `?` shows help.
+server in the cockpit web view, `y` copies the SSH command, `/` edits the search, `?` shows help.
 Like the pod TUI, editing the query filters results live; `r` reloads the
 inventory and clears cached statuses.
 
@@ -560,7 +560,7 @@ hop all --plain "vm supervision"
 |---|---|---|---|
 | Pods | `pods` | none | Kubernetes contexts |
 | VMs / SSH | `servers` | `vm`, `vms` | `~/.ssh/config` and `servers` |
-| Git repositories | `repos` | `git`, `repos` | Local discovery, GitHub/GitLab links |
+| Git repositories | `repos` | `git`, `repos` | Local discovery, GitHub/GitLab/Bitbucket links |
 | Packages | `packages` | `pkg`, `packages`, `registry` | GHCR, GitLab, Docker registry v2 |
 | Containers | `containers` | `container`, `ctr`, `docker`, `podman` | Local Docker and Podman engines |
 | Tickets | `tickets` | `ticket`, `issue` | Network calls only when requested |
@@ -803,15 +803,18 @@ including `server:` entries from `servers`, and streams through `ssh`, so
 nothing needs to be mounted. `hop files serve` adds directory indexes, parent
 links and streamed downloads.
 
-The web UI exposes the same sources at `/files`: two independent panes for
-source and target, breadcrumbs, a filter/search box per pane, and a side
-inspector for the selected entry. Double-click or press `Enter` to open a
-folder; `Backspace` goes up and `↑`/`↓` move the selection. Select an entry and
-use **Copy here** in the other pane, or drag a row onto the other pane, to
-transfer between local, SSH and S3 backends. The inspector also exposes
-download, copy and delete actions; deletes always ask for confirmation. Copies
-ask for confirmation by default; uncheck **Confirm copies** in the header (or
-**Don't ask again** in the dialog) to disable it. Disable the feature with
+The web UI exposes the same sources at `/files`: a single browser pane with
+backend tabs (Local, SCP, S3), a searchable source/bucket picker, breadcrumbs,
+file-type tabs (All, Folders, Images, Documents, Archives, Audio, Video, Other)
+and a search box, plus a side inspector for the selected entry. Large S3
+inventories are filtered as you type instead of being dumped into a dropdown.
+Double-click or press `Enter` to open a folder; `Backspace` goes up and `↑`/`↓`
+move the selection. Click **Copy** to reveal the source and target panes, then
+select an entry and use **Copy here** or drag it onto the other pane to transfer
+between local, SSH and S3 backends. The inspector also exposes download, copy
+and delete actions; deletes always ask for confirmation. Copies ask for
+confirmation by default; uncheck **Confirm copies** in the header (or **Don't
+ask again** in the dialog) to disable it. Disable the feature with
 `hop features disable files`.
 
 ## S3 buckets
@@ -968,7 +971,7 @@ treat it as a flag: `hop` normalizes it to `last:2h` before parsing.
 | `↑` `↓`, `ctrl+k` / `j` | Move |
 | `g` / `G` | First / last result |
 | `/` or `i` | Edit the query |
-| `Enter` or `o` | Open the pod page in the web UI |
+| `Enter` or `o` | Open the pod in the cockpit web view |
 | `s` / `e` | Open a shell in the first container (`kubectl exec -it`) |
 | `k` / `K` | Open k9s on the pod |
 | `l` | Open the in-app logs pane (tail, timestamps, error highlighting) |
@@ -1004,12 +1007,13 @@ Running `hop` with no arguments in a terminal opens the general menu instead of
 the web UI. It lists the interactive commands (VM/server, pod, application, link,
 file, S3 bucket, login, diagnostic, container, repository, package, ticket, web
 UI, context, feature, demo) and re-executes the selected one with the current
-`--config`; when it exits, hop returns to the menu.
+`--config`; when it exits, hop returns to the menu. Every command is numbered;
+`1`-`9` jump directly to the first nine, and `↑`/`↓` plus `Enter` reach the rest.
 
 | Key | Action |
 |---|---|
 | `↑` `↓`, `j` / `k` | Move |
-| `1`-`9` | Run the numbered command |
+| `1`-`9` | Quick jump to a command |
 | `Enter` or `o` | Run the selected command |
 | `g` / `G` | First / last |
 | `?` | Help |
@@ -1051,18 +1055,19 @@ The UI is split by domain instead of forcing every object type into one search:
   pills;
 - `/servers` is the server dashboard: inventory, HTTP/SSH checks, ping/TCP
   network probes, CPU load, memory, disk, failed units, and a local filter;
-- `/files` is the multi-source file browser: local, SSH and S3 sources in two
-  panes, with breadcrumbs, file details, download, and drag-and-drop copy in
-  either direction;
+- `/files` is the multi-source file browser: local, SSH and S3 sources in a
+  single pane with file-type tabs and search; **Copy** opens the source and
+  target panes for drag-and-drop or **Copy here** transfers;
 - `/diagnostics` runs configured application probes in parallel and shows a
   severity-ordered summary with HTTP, TCP, log and command probes;
 - `/containers`, `/git`, `/packages`, and `/tickets` are dedicated inventories
   with their own search fields. Git, packages and tickets show provider tabs
-  (for example GitHub/GitLab, GHCR/GitLab/Artifactory, Jira/GitLab) that filter
-  the current results; the tabs combine configured providers with providers
-  discovered in the response. Repositories, packages and tickets render as a
-  paginated list by default (25 per page); the List/Cards toggle in the results
-  header switches to the card grid and remembers the choice in `localStorage`;
+  (for example GitHub/GitLab/Bitbucket, GHCR/GitLab/Artifactory, Jira/GitLab)
+  that filter the current results; the tabs combine configured providers with
+  providers discovered in the response. Repositories, packages and tickets
+  render as a paginated list by default (25 per page); the List/Cards toggle in
+  the results header switches to the card grid and remembers the choice in
+  `localStorage`;
 - `/search` remains the cross-domain result page, but the primary global entry
   point is the command palette.
 
@@ -1335,6 +1340,8 @@ git:
   roots: [~/dev, ~/src]
   max_depth: 3
   cache_ttl: 30s
+  providers:   # optional host -> provider label overrides
+    bitbucket.example.com: bitbucket
 
 packages:
   cache_ttl: 5m

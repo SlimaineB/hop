@@ -48,15 +48,15 @@ prints grouped results.`,
 				return err
 			}
 			defer service.Close()
-			launcher := newWebLauncher(service, cfg, a.resolvedConfigPath())
-			defer launcher.Close()
 
 			query := strings.Join(args, " ")
 			interactive := term.IsTerminal(int(os.Stdout.Fd())) && term.IsTerminal(int(os.Stdin.Fd()))
 			if asJSON || plain || !interactive {
+				launcher := newWebLauncher(service, cfg, a.resolvedConfigPath())
+				defer launcher.Close()
 				return a.printCockpit(cmd, launcher.plugins, query, asJSON, plain, tickets)
 			}
-			return runUnifiedTUI(launcher.plugins, launcher, query, live, tickets)
+			return a.runAllTUI(service, cfg, query, live, tickets)
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "JSON output")
@@ -116,6 +116,12 @@ func (a *App) printCockpit(cmd *cobra.Command, registry *plugin.Registry, query 
 		fmt.Fprintf(cmd.ErrOrStderr(), "hop: %d source warning(s)\n", len(response.Errors))
 	}
 	return nil
+}
+
+func (a *App) runAllTUI(service *app.Service, cfg *config.Config, query string, live, tickets bool) error {
+	launcher := newWebLauncher(service, cfg, a.resolvedConfigPath())
+	launcher.setContextInfo(a.contextName, a.contextInfos())
+	return runUnifiedTUI(launcher.plugins, launcher, query, live, tickets)
 }
 
 func runUnifiedTUI(registry *plugin.Registry, launcher *webLauncher, query string, live, tickets bool) error {

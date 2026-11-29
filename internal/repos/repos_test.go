@@ -16,6 +16,7 @@ func TestParseRemote(t *testing.T) {
 	}{
 		{"git@github.com:SlimaineB/hop.git", "github.com", "SlimaineB/hop", "https", true},
 		{"https://gitlab.com/group/project.git", "gitlab.com", "group/project", "https", true},
+		{"git@bitbucket.org:team/repo.git", "bitbucket.org", "team/repo", "https", true},
 		{"http://git.example.com/team/repo", "git.example.com", "team/repo", "http", true},
 		{"ssh://git@gitlab.com/group/repo.git", "gitlab.com", "group/repo", "https", true},
 		{"", "", "", "", false},
@@ -47,6 +48,17 @@ func TestDescribeRemoteLinks(t *testing.T) {
 		t.Fatalf("provider=%q web=%q", provider, web)
 	}
 	if links.Branch != web+"/-/tree/dev" || links.Commit != web+"/-/commit/def456" {
+		t.Fatalf("links = %+v", links)
+	}
+
+	provider, web, links = describeRemote("git@bitbucket.org:team/repo.git", "main", "abc123", nil)
+	if provider != "bitbucket" || web != "https://bitbucket.org/team/repo" {
+		t.Fatalf("provider=%q web=%q", provider, web)
+	}
+	if links.Branch != web+"/src/main" || links.Commit != web+"/commits/abc123" {
+		t.Fatalf("links = %+v", links)
+	}
+	if links.NewMergeRequest != web+"/pull-requests/new?source=main" || links.MergeRequests != web+"/pull-requests" {
 		t.Fatalf("links = %+v", links)
 	}
 

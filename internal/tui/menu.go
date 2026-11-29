@@ -11,7 +11,6 @@ import (
 
 // MenuEntry is one command in the general hop menu.
 type MenuEntry struct {
-	Key   string
 	Label string
 	Desc  string
 	Args  []string
@@ -211,7 +210,7 @@ func (m MenuModel) headerView(width int) string {
 	if m.status != "" {
 		parts = append(parts, styleDim.Render(clip(m.status, max(24, width/2))))
 	} else {
-		parts = append(parts, styleDim.Render("pick a command with ↑↓ or its number"))
+		parts = append(parts, styleDim.Render("pick with ↑↓ or enter · 1-9 jump"))
 	}
 	return strings.Join([]string{title, strings.Join(parts, styleDim.Render("  ·  "))}, "\n")
 }
@@ -233,10 +232,7 @@ func (m MenuModel) listView(width, height int) string {
 		if i == m.cursor {
 			marker = styleCursor.Render("▸ ")
 		}
-		number := " "
-		if i < 9 {
-			number = fmt.Sprintf("%d", i+1)
-		}
+		number := fmt.Sprintf("%2d", i+1)
 		label := padRight(clip(entry.Label, labelWidth), labelWidth)
 		desc := clip(entry.Desc, max(10, width-labelWidth-12))
 		line := number + "  " + label + " " + desc
@@ -273,7 +269,7 @@ func (m MenuModel) helpView() string {
 		styleTitle.Render("hop · general menu"),
 		"",
 		styleHelpKey.Render("↑↓ / j k") + styleDim.Render("   move selection"),
-		styleHelpKey.Render("1-9") + styleDim.Render("        run the numbered command"),
+		styleHelpKey.Render("1-9") + styleDim.Render("        quick jump to a command"),
 		styleHelpKey.Render("enter / o") + styleDim.Render("  run the selected command"),
 		styleHelpKey.Render("g / G") + styleDim.Render("      first / last"),
 		styleHelpKey.Render("q") + styleDim.Render("          quit"),

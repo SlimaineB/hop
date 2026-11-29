@@ -45,7 +45,7 @@ func TestFilesPageAndAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, needle := range []string{"Files", "files.js", "Both panes can browse any backend", "files-filter-input", "files-copy-here", "files-drop-overlay", "files-workbench", "detail-delete", "files-copy-modal", "files-delete-modal", "files-confirm-copy", "Don't ask again"} {
+	for _, needle := range []string{"Files", "files.js", "Browse one backend at a time", "files-types", "files-copy-mode", "files-backends", "files-source-search", "files-source-list", "current-source-a", "Search sources or buckets", "Search files and folders", "files-filter-input", "files-copy-here", "files-drop-overlay", "files-workbench", "detail-delete", "files-copy-modal", "files-delete-modal", "files-confirm-copy", "Don't ask again"} {
 		if !strings.Contains(string(body), needle) {
 			t.Fatalf("files page missing %q", needle)
 		}

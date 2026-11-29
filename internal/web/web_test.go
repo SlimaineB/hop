@@ -83,6 +83,7 @@ func TestDomainPagesExposeProviders(t *testing.T) {
 		Git: config.Git{Providers: map[string]string{
 			"github.com":         "github",
 			"gitlab.example.com": "gitlab",
+			"bitbucket.org":      "bitbucket",
 		}},
 	}
 	server, err := New(&fakeBackend{}, Options{Config: cfg})
@@ -96,7 +97,7 @@ func TestDomainPagesExposeProviders(t *testing.T) {
 	}{
 		{"/tickets", `["gitlab-lab","jira-lab"]`},
 		{"/packages", `["artifactory","ghcr","gitlab"]`},
-		{"/git", `["github","gitlab"]`},
+		{"/git", `["bitbucket","github","gitlab"]`},
 	}
 	for _, tc := range cases {
 		recorder := httptest.NewRecorder()

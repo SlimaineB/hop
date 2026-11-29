@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -11,9 +12,9 @@ func testMenu(t *testing.T, exec func(MenuEntry) error) MenuModel {
 	t.Helper()
 	return NewMenu(MenuOptions{
 		Entries: []MenuEntry{
-			{Key: "1", Label: "VMs", Desc: "servers", Args: []string{"vm"}},
-			{Key: "2", Label: "Pods", Desc: "kubernetes", Args: []string{"pod"}},
-			{Key: "3", Label: "Apps", Desc: "applications", Args: []string{"app"}},
+			{Label: "VMs", Desc: "servers", Args: []string{"vm"}},
+			{Label: "Pods", Desc: "kubernetes", Args: []string{"pod"}},
+			{Label: "Apps", Desc: "applications", Args: []string{"app"}},
 		},
 		Exec: exec,
 	})
@@ -63,6 +64,22 @@ func TestMenuViewListsEntries(t *testing.T) {
 	model.height = 30
 	view := model.View()
 	for _, want := range []string{"general menu", "VMs", "Pods", "Apps"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("view missing %q: %q", want, view)
+		}
+	}
+}
+
+func TestMenuNumbersEveryEntry(t *testing.T) {
+	entries := make([]MenuEntry, 12)
+	for i := range entries {
+		entries[i] = MenuEntry{Label: fmt.Sprintf("Command %d", i+1)}
+	}
+	model := NewMenu(MenuOptions{Entries: entries})
+	model.width = 100
+	model.height = 30
+	view := model.View()
+	for _, want := range []string{" 1  Command 1", " 9  Command 9", "10  Command 10", "12  Command 12"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("view missing %q: %q", want, view)
 		}

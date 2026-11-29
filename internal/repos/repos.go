@@ -364,15 +364,22 @@ func describeRemote(raw, branch, commit string, overrides map[string]string) (st
 		case "gitlab":
 			links.Branch = web + "/-/tree/" + branch
 			links.NewMergeRequest = web + "/-/merge_requests/new?merge_request%5Bsource_branch%5D=" + url.QueryEscape(branch)
+		case "bitbucket":
+			links.Branch = web + "/src/" + branch
+			links.NewMergeRequest = web + "/pull-requests/new?source=" + url.QueryEscape(branch)
 		}
 	}
-	if commit != "" && (provider == "github" || provider == "gitlab") {
-		if provider == "github" {
+	if commit != "" {
+		switch provider {
+		case "github":
 			links.Commit = web + "/commit/" + commit
 			links.MergeRequests = web + "/pulls"
-		} else {
+		case "gitlab":
 			links.Commit = web + "/-/commit/" + commit
 			links.MergeRequests = web + "/-/merge_requests"
+		case "bitbucket":
+			links.Commit = web + "/commits/" + commit
+			links.MergeRequests = web + "/pull-requests"
 		}
 	}
 	return provider, web, links
@@ -425,6 +432,8 @@ func providerFor(host string, overrides map[string]string) string {
 		return "github"
 	case strings.Contains(lower, "gitlab"):
 		return "gitlab"
+	case strings.Contains(lower, "bitbucket"):
+		return "bitbucket"
 	default:
 		return "git"
 	}

@@ -78,6 +78,10 @@ func normalizeArgs(args []string) []string {
 	return out
 }
 
+func terminalInteractive() bool {
+	return term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd()))
+}
+
 func Execute() int {
 	os.Args = normalizeArgs(os.Args)
 	root := NewRootCommand()

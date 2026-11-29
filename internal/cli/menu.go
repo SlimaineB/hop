@@ -4,26 +4,21 @@ import (
 	"os"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"golang.org/x/term"
 
 	"github.com/SlimaineB/hop/internal/tui"
 )
 
-func terminalInteractive() bool {
-	return term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd()))
-}
-
 func menuEntries() []tui.MenuEntry {
 	return []tui.MenuEntry{
-		{Key: "1", Label: "VM & server", Desc: "search, inspect, SSH", Args: []string{"vm"}},
-		{Key: "2", Label: "Kubernetes pod", Desc: "search pods, logs, metrics, shell", Args: []string{"pod"}},
-		{Key: "3", Label: "Application", Desc: "probe apps, add or edit them", Args: []string{"app"}},
-		{Key: "4", Label: "Link", Desc: "open configured browser shortcuts", Args: []string{"link"}},
-		{Key: "5", Label: "File", Desc: "browse local and SSH files", Args: []string{"file"}},
-		{Key: "6", Label: "S3 bucket", Desc: "browse buckets and objects", Args: []string{"s3"}},
-		{Key: "7", Label: "Login", Desc: "run cloud and provider logins", Args: []string{"login"}},
-		{Key: "8", Label: "Diagnostic", Desc: "live application probes", Args: []string{"diag", "apps"}},
-		{Key: "9", Label: "Container", Desc: "search, inspect, shell, logs", Args: []string{"containers"}},
+		{Label: "VM & server", Desc: "search, inspect, SSH", Args: []string{"vm"}},
+		{Label: "Kubernetes pod", Desc: "search pods, logs, metrics, shell", Args: []string{"pod"}},
+		{Label: "Application", Desc: "probe apps, add or edit them", Args: []string{"app"}},
+		{Label: "Link", Desc: "open configured browser shortcuts", Args: []string{"link"}},
+		{Label: "File", Desc: "browse local and SSH files", Args: []string{"file"}},
+		{Label: "S3 bucket", Desc: "browse buckets and objects", Args: []string{"s3"}},
+		{Label: "Login", Desc: "run cloud and provider logins", Args: []string{"login"}},
+		{Label: "Diagnostic", Desc: "live application probes", Args: []string{"diag", "apps"}},
+		{Label: "Container", Desc: "search, inspect, shell, logs", Args: []string{"containers"}},
 		{Label: "Git", Desc: "search, add or remove Git repos", Args: []string{"git"}},
 		{Label: "Package", Desc: "search, add or remove images", Args: []string{"pkg"}},
 		{Label: "Ticket", Desc: "search, open or create tickets", Args: []string{"issue"}},
