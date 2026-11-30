@@ -44,7 +44,7 @@ No daemon, no fzf, no copy-pasting pod names, SSH hosts, or ticket keys.
 | SSH | Copy the SSH command or open an interactive session |
 | Pod topology | Ingress, Service, EndpointSlice, Pod, owner chain, PVC, Node |
 | Browser shortcuts | `hop link jira` opens configured links by keyword |
-| Issue providers | Open/search/create Jira and GitLab tickets, extensible providers |
+| Issue providers | Open/search/create Jira, GitLab, GitHub and Bitbucket tickets, extensible providers |
 | Local containers | Search Docker/Podman containers, logs, shell, inspect, stats |
 | Local files | List local and SSH sources in parallel, copy files, serve directories over HTTP |
 | S3 buckets | List buckets and objects via the AWS SDK (no CLI needed), copy objects, browse buckets over HTTP |
@@ -52,7 +52,7 @@ No daemon, no fzf, no copy-pasting pod names, SSH hosts, or ticket keys.
 | Feature toggles | Disable pods, tickets, containers, files, s3, repos, packages, VMs or shortcuts |
 | Cockpit search | Global palette plus dedicated pod, VM, container, repo, package and ticket pages |
 | Git repositories | Discovers repos, branches, commits, dirty state, ahead/behind |
-| Remote repos | Search GitLab projects and get clone URLs with `hop git --remote` |
+| Remote repos | Search GitLab, GitHub and Bitbucket projects/groups, detect clones and clone from `hop git` |
 | Git links | GitHub / GitLab repo, branch, commit, MR and new-MR links |
 | Packages | GHCR, GitLab and Docker registry images with live tags |
 | Live watch | Polls local snapshots while the TUI is open |
@@ -114,7 +114,7 @@ hop all
 # Focus one source with a selector
 hop all git hop
 hop all pkg nginx
-hop all vm supervision
+hop all vm myapp
 
 # Full demo: synthetic data, no external dependencies
 hop demo
@@ -133,7 +133,7 @@ hop pod poddy ns:poddy-system 12h 14h
 hop pod api prod -2h
 
 # VMs only
-hop vm supervision uat
+hop vm myapp uat
 
 # Diagnostics
 hop diag pod payments-api
@@ -147,7 +147,7 @@ hop diag pod payments-api --json
 # Non-interactive output
 hop pod api ns:apps 12h 14h --plain
 hop search api ns:apps 12h 14h --plain
-hop vm supervision uat --table
+hop vm myapp uat --table
 
 # Repositories and packages
 hop git hop
@@ -275,15 +275,15 @@ fields are the server name, SSH alias, host, user, environment, and tags.
 ## VMs and SSH
 
 `hop vm [terms...]` searches the VM inventory and skips Kubernetes entirely.
-The legacy form `hop supervision uat vm` also works: the `vm` term is a
+The legacy form `hop myapp uat vm` also works: the `vm` term is a
 selector, not a filter.
 
 ```bash
-hop vm supervision uat      # TUI in a terminal, table otherwise
-hop vm supervision uat --table
-hop vm supervision uat --check
-hop vm supervision uat --json
-hop supervision uat vm      # legacy selector form
+hop vm myapp uat      # TUI in a terminal, table otherwise
+hop vm myapp uat --table
+hop vm myapp uat --check
+hop vm myapp uat --json
+hop myapp uat vm      # legacy selector form
 hop server sup-uat-01       # one server, with details
 hop server sup-uat-01 --check --json
 hop ssh sup-uat-01          # interactive SSH
@@ -295,9 +295,14 @@ colored up/warn/down marker and the preview shows the status, timestamp and
 probe details. `c` re-runs the selected check, `d` opens a full-width,
 scrollable details view (machine CPU/load/memory/disk/uptime, network ports,
 HTTP probes, SSH), `s` opens SSH, `t` opens live diagnostics, `enter` opens the
-server in the cockpit web view, `y` copies the SSH command, `/` edits the search, `?` shows help.
+server in the cockpit web view, `a` adds a VM, `e` edits the selected VM, `D`
+deletes it after confirmation, `y` copies the SSH command, `/` edits the search,
+`?` shows help.
 Like the pod TUI, editing the query filters results live; `r` reloads the
-inventory and clears cached statuses.
+inventory and clears cached statuses. `hop settings` (also reachable from the
+main menu) edits the same options as the web config UI: servers/VMs, apps,
+shortcuts, providers, Git roots, kubeconfigs, registries, S3 and file sources,
+workspaces and plugins.
 
 To try the status markers and machine details locally, add a loopback host:
 
@@ -482,13 +487,17 @@ Inventory sources:
 
 SSH options (`HostName`, `User`, `Port`, `ProxyJump`) are read from
 `~/.ssh/config`. Set `ssh_config` to use another file. `Include` files are
-followed. Tags are explicit `servers[].tags` plus tokens derived from the name
+followed. Each `servers` entry can also override the SSH config and private key
+path with `ssh_config` and `identity_file`, without changing the global
+defaults. The global `identity_file` is used when a server has no override, and
+the visual UI shows it as the placeholder for each VM's **SSH key path**. Both are editable from the **Servers / VMs** section of the visual
+config UI. Tags are explicit `servers[].tags` plus tokens derived from the name
 and SSH alias (`sup-uat-vm-01` → `sup`, `uat`, `vm`, `01`).
 
 ### Configure VMs
 
 ```bash
-hop config server add sup-uat-01 deploy@10.0.0.12 supervision uat vm
+hop config server add sup-uat-01 deploy@10.0.0.12 myapp uat vm
 hop config server add db01 --ssh db01 --tags db,prod --health-url http://db01:8080/healthz
 hop config server list
 hop config server remove db01
@@ -504,16 +513,27 @@ hop config server add web01 \
   --check-port 443 --check-port 9100
 ```
 
+VMs without a metrics endpoint can set `disable_metrics: true` (or
+`hop config server add ... --no-metrics`) so the `/metrics` probe is skipped
+instead of reporting an error. The visual config UI exposes the same
+**Disable /metrics** checkbox.
+
 Equivalent YAML:
 
 ```yaml
 ssh_config: ""              # default: ~/.ssh/config
+identity_file: ""           # global key; per-VM identity_file overrides it
 servers:
   - name: sup-uat-01
     ssh: sup-uat-01
-    tags: [supervision, uat, vm]
+    tags: [myapp, uat, vm]
     metrics_url: "http://sup-uat-01:9100/metrics"
+    # VMs without node_exporter: skip the /metrics probe entirely.
+    disable_metrics: false
     health_url: "http://sup-uat-01:8080/healthz"
+    # Per-VM overrides for the SSH config file and private key.
+    ssh_config: "~/.ssh/config-sup"
+    identity_file: "~/.ssh/id_ed25519_sup"
   - name: db01
     host: 10.0.0.12
     user: deploy
@@ -553,7 +573,7 @@ hop all git hop
 hop all pkg nginx
 hop all ticket "checkout timeout"
 hop all --json api | jq '.sections[].id'
-hop all --plain "vm supervision"
+hop all --plain "vm myapp"
 ```
 
 | Source | ID | Selectors | Notes |
@@ -561,7 +581,7 @@ hop all --plain "vm supervision"
 | Pods | `pods` | none | Kubernetes contexts |
 | VMs / SSH | `servers` | `vm`, `vms` | `~/.ssh/config` and `servers` |
 | Git repositories | `repos` | `git`, `repos` | Local discovery, GitHub/GitLab/Bitbucket links |
-| Packages | `packages` | `pkg`, `packages`, `registry` | GHCR, GitLab, Docker registry v2 |
+| Packages | `packages` | `pkg`, `packages`, `registry` | GHCR, GitLab, Docker registry v2 and custom types |
 | Containers | `containers` | `container`, `ctr`, `docker`, `podman` | Local Docker and Podman engines |
 | Tickets | `tickets` | `ticket`, `issue` | Network calls only when requested |
 | Shortcuts | `shortcuts` | `link`, `links` | Configured browser links |
@@ -633,8 +653,10 @@ dirty files, ahead/behind state, and origin remote.
 In a terminal the command opens the Git manager, even when nothing is
 configured yet. Press `a` to add a Git repo path, `A` to add a scan root,
 `d` to remove the selected entry, `y` to copy the path, `enter` to open the
-web page or folder, `/` to filter, `r` to reload and `q` to quit. `--table`
-prints the old table, `--json` returns JSON and `--links` prints links.
+web page or expand a remote group, `c` to clone a remote project, `R` to
+search remote providers again with the current filter, `P` to add a provider,
+`/` to filter, `r` to reload and `q` to quit. `--table` prints tables,
+`--json` returns JSON and `--links` prints links.
 
 ```bash
 hop git                       # Git manager TUI
@@ -659,21 +681,29 @@ git:
     git.example.com: gitlab
 ```
 
-### Remote GitLab search
+### Remote GitLab, GitHub and Bitbucket search and clone
 
-`hop git --remote [terms...]` searches GitLab projects in addition to local
-repositories, so you can find a repository before cloning it. It reuses the
-`providers.gitlab` block for the base URL and token; when `groups` is set, the
-search is scoped to those groups.
+When a GitLab, GitHub or Bitbucket provider is configured, `hop git` searches
+remote projects and groups automatically and shows them in the same list as
+local repositories. It reuses the matching `providers.<id>` block for the base
+URL and token; when `groups` is set, the search is scoped to those groups
+(GitLab groups, GitHub organizations or Bitbucket workspaces). Add a provider
+from the TUI with `P`, or from the web config UI with the **GitLab provider**,
+**GitHub provider** or **Bitbucket provider** preset.
 
 ```bash
-hop git --remote checkout
-hop git -r --json api        # {"repos": [...], "remote_repos": [...]}
+hop git checkout
+hop git --json api           # {"repos": [...], "remote_repos": [...], "remote_groups": [...]}
+hop git --table              # local, group and remote project tables
 ```
 
 Results show the project path, visibility, last activity, the local checkout
-when the project is already cloned, and the clone URL. Remote search is opt-in:
-local discovery stays instant and offline by default.
+when the project is already cloned, and the clone URL. Remote entries are
+marked `cloned` when a matching checkout is known. `hop` keeps a repo-to-path
+cache under its cache directory, so clones outside `git.roots` are still
+detected. Press `c` on a remote project to clone it: hop asks for the
+destination (pre-filled with the first `git.roots` entry) and registers the
+checkout in `git.repos`.
 
 ## Package search
 
@@ -681,11 +711,14 @@ local discovery stays instant and offline by default.
 pods are discovered automatically; add more under `packages.images`.
 GHCR and GitLab container registries are configured by default.
 
-In a terminal the command opens the package manager, even with no images yet.
-Press `a` to add an image to `packages.images`, `d` to remove a configured
+In a terminal the command opens the package manager with a two-column layout:
+the image list on the left and registry, type, tags and pull command on the
+right. Press `a` to add an image to `packages.images`, `d` to remove a configured
 image, `y` to copy the pull command, `enter` to open the registry page, `/` to
-filter, `r` to search registries and `q` to quit. `--table` and `--json` keep
-the scriptable output.
+filter, `r` to search registries and `q` to quit. Press `R` to manage
+registries: `a` adds a registry, `e` edits it, `d` removes it, and the `type`
+field accepts `ghcr`, `gitlab`, `docker` or any Docker Registry v2 provider.
+`--table` and `--json` keep the scriptable output.
 
 ```bash
 hop pkg                       # package manager TUI
@@ -857,7 +890,10 @@ a VM or local directory. `y` copies the `SOURCE:BUCKET/KEY` reference to the
 clipboard. Use `ls`, `cat`, `--json` or a pipe for plain output.
 
 To choose accounts explicitly, declare one source per profile. Explicit sources
-replace auto-discovery:
+are merged with the profiles discovered in `~/.aws`, so custom S3-compatible
+sources no longer hide your AWS profiles. A source whose `profile` (or `name`)
+matches a discovered profile replaces that profile entry instead of duplicating
+it:
 
 ```yaml
 s3:
@@ -867,6 +903,7 @@ s3:
       profile: prod
       region: eu-west-3
       # endpoint: "https://minio.example.com"  # S3-compatible storage
+      # path_style: true                      # force path-style addressing
       # bucket: artifacts                     # optional: list one bucket
     - name: backup
       profile: backup
@@ -1119,8 +1156,8 @@ PVC, Node); click any node for facts and a copyable `kubectl` command.
 | `hop features enable FEATURE...` | Enable one or more features |
 | `hop features disable FEATURE...` | Disable one or more features |
 | `hop all [terms...]` | Unified cockpit TUI, aliases `cockpit`, `everything` |
-| `hop git [terms...]` | Git manager TUI; `--table`, `--json`; aliases `repos`, `repo`, `repository`, `repositories` |
-| `hop pkg [terms...]` | Package manager TUI; `--table`, `--json`; aliases `packages`, `package`, `registry` |
+| `hop git [terms...]` | Git manager TUI with local + remote entries (GitLab/GitHub/Bitbucket); `--table`, `--json`; aliases `repos`, `repo`, `repository`, `repositories` |
+| `hop pkg [terms...]` | Package manager TUI with image and registry panels; `--table`, `--json`; aliases `packages`, `package`, `registry` |
 | `hop containers [terms...]` | Container manager TUI; `--table`, `--json`; aliases `container`, `ctr`, `docker`, `podman` |
 | `hop files [SOURCE[:PATH]]` | Browse local, SSH and S3 sources (TUI in a terminal); aliases `file`, `fs`, `--json` |
 | `hop files ls [TARGET]` | List local, SSH and S3 sources or directories |
@@ -1308,8 +1345,9 @@ ui:
   port: 0
   open_browser: true
 
-ssh_config: ""   # default: ~/.ssh/config
-servers: []      # optional tags, metrics/health URLs, explicit SSH settings
+ssh_config: ""     # default: ~/.ssh/config
+identity_file: ""  # global SSH key; per-VM identity_file overrides it
+servers: []        # optional tags, metrics/health URLs, explicit SSH settings
 
 shortcuts:
   - name: grafana
@@ -1332,6 +1370,17 @@ providers:
     token: "..."                 # or token_env: GITLAB_TOKEN
     projects: [group/app, group/api]
     groups: [platform]           # optional
+  github:
+    type: github
+    base_url: "https://github.com"  # or your GitHub Enterprise URL
+    token_env: GITHUB_TOKEN
+    groups: [acme]               # optional: organizations
+  bitbucket:
+    type: bitbucket
+    base_url: "https://bitbucket.org"
+    username_env: BITBUCKET_USERNAME
+    token_env: BITBUCKET_TOKEN
+    groups: [acme]               # optional: workspaces
 
 search:
   min_score: 0.5   # hide weak matches; override with --min-score
@@ -1440,10 +1489,12 @@ Without an explicit time range, `{from}` is now − 1 hour and `{to}` is now.
 `hop issue` never asks for `--provider`. It detects ticket keys, uses the
 configured default provider, or prompts a menu when several providers match.
 
-With no arguments in a terminal, `hop issue` opens the ticket manager even when
-no ticket is loaded: `n` creates a ticket, `/` searches every configured
-provider, `enter` opens the selected ticket, `y` copies its key, `r` repeats the
-search, `?` shows help and `q` quits. `--table` keeps the non-interactive help.
+With no arguments in a terminal, `hop issue` opens the ticket manager with a
+two-column layout: the ticket list on the left and provider, status, dates, URL
+and title on the right. It opens even when no ticket is loaded: `n` creates a
+ticket, `/` searches every configured provider, `enter` opens the selected
+ticket, `y` copies its key, `r` repeats the search, `?` shows help and `q`
+quits. `--table` keeps the non-interactive help.
 
 ```bash
 hop issue                      # ticket manager TUI
@@ -1465,6 +1516,14 @@ hop jira                        # recent tickets
 hop gitlab 42 --print           # GitLab issue !42
 hop gitlab "checkout timeout"
 hop gitlab new "Container logs missing"
+
+hop github "checkout timeout"   # GitHub issues
+hop github acme/hop#12 --print
+hop github new "Container logs missing" --project acme/hop
+
+hop bitbucket "checkout timeout"  # Bitbucket issues
+hop bitbucket acme/hop#12 --print
+hop bitbucket new "Container logs missing" --project acme/hop
 ```
 
 Jira configuration (minimal, Jira Server/DC with a PAT):
@@ -1503,24 +1562,54 @@ providers:
     # groups: [platform]   # optional: search every project in a group
 ```
 
+GitHub configuration (minimal):
+
+```yaml
+providers:
+  github:
+    type: github
+    base_url: "https://github.com"   # or your GitHub Enterprise URL
+    token_env: GITHUB_TOKEN
+    projects: [acme/hop, acme/api]
+    # groups: [acme]   # optional: search every repository in an organization
+```
+
+Bitbucket configuration (minimal):
+
+```yaml
+providers:
+  bitbucket:
+    type: bitbucket
+    base_url: "https://bitbucket.org"
+    username_env: BITBUCKET_USERNAME
+    token_env: BITBUCKET_TOKEN
+    projects: [acme/hop, acme/api]
+```
+
 `type` and `auth_scheme` are inferred. A single project (or `defaults.project`)
 is used for create; with several projects, pass `--project`. Search merges the
-configured projects and groups.
+configured projects and groups. For GitHub, projects are `owner/repo` and groups
+are organizations; for GitLab, groups are groups or subgroups; for Bitbucket,
+projects are `workspace/repo` and issues require a project.
 
 The token can be written directly in the local config, or read from the
-environment with `token_env` (defaults: `JIRA_TOKEN`, `GITLAB_TOKEN`). Prefer
-environment variables on shared machines and in CI. `hop config show` masks the
-token field.
+environment with `token_env` (defaults: `JIRA_TOKEN`, `GITLAB_TOKEN`,
+`GITHUB_TOKEN` or `GH_TOKEN`, `BITBUCKET_TOKEN`). Prefer environment variables
+on shared machines and in CI. `hop config show` masks the token field.
 
 GitLab keys accept `42`, `#42`, `group/project#42`, and issue URLs such as
-`https://gitlab.example.com/group/project/-/issues/42`. Use `--print` on a
+`https://gitlab.example.com/group/project/-/issues/42`. GitHub keys accept
+`acme/hop#12`, `#12` when a default project is configured, and URLs such as
+`https://github.com/acme/hop/issues/12`. Bitbucket keys accept the same forms
+and URLs such as `https://bitbucket.org/acme/hop/issues/12`. Use `--print` on a
 provider alias to print the URL instead of opening the browser.
 
-Jira uses the REST API v2 (`/rest/api/2`); GitLab uses REST API v4
-(`/api/v4`). Opening a ticket only needs the base URL; search and create need
-the API token. Adding another provider means implementing
-`internal/providers.TicketProvider`, registering a factory, and adding its
-config block. The CLI, TUI, and web UI stay unchanged.
+Jira uses the REST API v2 (`/rest/api/2`), GitLab uses REST API v4
+(`/api/v4`), GitHub uses REST API v3 (`/api/v3`) and Bitbucket uses REST API
+2.0 (`/2.0`). Opening a ticket only needs the base URL; search and create need
+the API token. Adding another
+provider means implementing `internal/providers.TicketProvider`, registering a
+factory, and adding its config block. The CLI, TUI, and web UI stay unchanged.
 
 ## Browser shortcuts
 
@@ -1591,7 +1680,7 @@ internal/dashboard    Kubernetes overview, metrics, grouping, server checks
 internal/tui          Bubble Tea
 internal/servers      SSH config, VM inventory, tag search, HTTP/network/SSH checks
 internal/diag         shared diagnostic report, pod/VM/app rules and probes
-internal/providers    ticket provider interfaces, registry, Jira/GitLab adapters
+internal/providers    ticket provider interfaces, registry, Jira/GitLab/GitHub/Bitbucket adapters
 internal/containers   Docker/Podman inventory, ranking and actions
 internal/files        local/SSH and S3 sources, copy and HTTP serving
 internal/web          HTTP server, templates, assets

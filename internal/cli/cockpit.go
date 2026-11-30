@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -150,15 +151,17 @@ func (a *App) newGitCommand() *cobra.Command {
 	var asTUI bool
 	var refresh bool
 	var links bool
-	var remote bool
 	cmd := &cobra.Command{
 		Use:     "git [terms...]",
 		Aliases: []string{"repos", "repo", "repository", "repositories"},
-		Short:   "Search local and GitLab repositories",
+		Short:   "Search, clone and manage Git repositories",
 		Long: `Search local Git repositories discovered under the configured roots.
-With --remote, also search GitLab projects (providers.gitlab) so you can find a
-repository before cloning it. GitHub and GitLab remotes get branch, commit and
-merge-request links.`,
+
+When a GitLab, GitHub or Bitbucket provider is configured, remote projects and
+groups are searched too and shown in the same list. Local clones are remembered in the hop cache so
+already-cloned projects are flagged. In a terminal this opens the interactive
+manager: c clones a project, enter expands a group and P adds any provider.
+Use --table or --json for non-interactive output.`,
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, _, err := config.Load(a.resolvedConfigPath())
@@ -170,15 +173,12 @@ merge-request links.`,
 			}
 			query := strings.Join(args, " ")
 			interactive := term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd()))
-			if (asTUI || interactive) && !asJSON && !asTable && !links && !remote && !refresh {
+			if (asTUI || interactive) && !asJSON && !asTable && !links && !refresh {
 				return a.runReposTUI(query)
 			}
 			service := repos.New(cfg)
-			if remote && !service.RemoteEnabled() {
-				return fmt.Errorf("no GitLab provider configured for remote search; add providers.gitlab to %s", a.resolvedConfigPath())
-			}
-			if !service.Enabled() && !(remote && service.RemoteEnabled()) {
-				return fmt.Errorf("no Git roots configured; add git.roots or git.repos to %s", a.resolvedConfigPath())
+			if !service.Enabled() && !service.RemoteEnabled() {
+				return fmt.Errorf("no Git roots or remote provider configured; add git.roots or a GitLab, GitHub or Bitbucket provider to %s", a.resolvedConfigPath())
 			}
 			if refresh && service.Enabled() {
 				if _, err := service.Refresh(cmd.Context()); err != nil {
@@ -193,20 +193,24 @@ merge-request links.`,
 				}
 			}
 			var remoteHits []repos.RemoteProject
-			if remote {
-				remoteHits, err = service.SearchRemote(cmd.Context(), query, 200)
-				if err != nil {
-					return err
+			var groups []repos.RemoteGroup
+			if service.RemoteEnabled() {
+				if remoteHits, err = service.SearchRemote(cmd.Context(), query, 200); err != nil {
+					fmt.Fprintf(cmd.ErrOrStderr(), "warning: remote projects: %v\n", err)
+				}
+				if groups, err = service.SearchRemoteGroups(cmd.Context(), query, 100); err != nil {
+					fmt.Fprintf(cmd.ErrOrStderr(), "warning: remote groups: %v\n", err)
 				}
 			}
 			if asJSON {
 				return json.NewEncoder(cmd.OutOrStdout()).Encode(map[string]any{
-					"repos":        hits,
-					"remote_repos": remoteHits,
+					"repos":         hits,
+					"remote_repos":  remoteHits,
+					"remote_groups": groups,
 				})
 			}
 			out := cmd.OutOrStdout()
-			if len(hits) == 0 && len(remoteHits) == 0 {
+			if len(hits) == 0 && len(remoteHits) == 0 && len(groups) == 0 {
 				fmt.Fprintln(out, "no repositories found")
 				return nil
 			}
@@ -242,8 +246,22 @@ merge-request links.`,
 					}
 				}
 			}
-			if len(remoteHits) > 0 {
+			if len(groups) > 0 {
 				if len(hits) > 0 {
+					fmt.Fprintln(out)
+				}
+				writer := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
+				fmt.Fprintln(writer, "GROUP\tFULL PATH\tVISIBILITY\tPROVIDER\tWEB")
+				for _, group := range groups {
+					fmt.Fprintf(writer, "%s\t%s\t%s\t%s\t%s\n",
+						group.Name, group.FullPath, dash(group.Visibility), dash(group.Provider), dash(group.WebURL))
+				}
+				if err := writer.Flush(); err != nil {
+					return err
+				}
+			}
+			if len(remoteHits) > 0 {
+				if len(hits) > 0 || len(groups) > 0 {
 					fmt.Fprintln(out)
 				}
 				writer := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
@@ -273,7 +291,6 @@ merge-request links.`,
 	cmd.Flags().BoolVar(&asTUI, "tui", false, "open the interactive repository manager")
 	cmd.Flags().BoolVar(&refresh, "refresh", false, "rescan Git roots before searching")
 	cmd.Flags().BoolVar(&links, "links", false, "print repository, branch, commit and MR links")
-	cmd.Flags().BoolVarP(&remote, "remote", "r", false, "also search GitLab projects (providers.gitlab)")
 	return cmd
 }
 
@@ -284,31 +301,100 @@ func (a *App) runReposTUI(initial string) error {
 			return nil, err
 		}
 		service := repos.New(cfg)
-		if !service.Enabled() {
-			return nil, nil
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		var items []tui.RepoItem
+		if service.Enabled() {
+			hits, err := service.Search(ctx, "", 500)
+			if err != nil {
+				return nil, err
+			}
+			items = append(items, repoItems(hits)...)
 		}
-		hits, err := service.Search(context.Background(), "", 500)
-		if err != nil {
-			return nil, err
+		if service.RemoteEnabled() {
+			projects, _ := service.SearchRemote(ctx, "", 200)
+			items = append(items, remoteProjectItems(projects, cfg.Git.Roots)...)
+			groups, _ := service.SearchRemoteGroups(ctx, "", 100)
+			items = append(items, remoteGroupItems(groups)...)
 		}
-		return repoItems(hits), nil
+		return items, nil
 	}
+	cfg, _, err := config.Load(a.resolvedConfigPath())
+	if err != nil {
+		return err
+	}
+	remoteEnabled := repos.New(cfg).RemoteEnabled()
 	items, err := load()
 	if err != nil {
 		return err
 	}
 	model := tui.NewRepos(tui.RepoOptions{
-		Items:    items,
-		Initial:  initial,
-		OpenURL:  actions.OpenBrowser,
-		CopyText: actions.Copy,
-		OpenPath: openLocalPath,
+		Items:         items,
+		Initial:       initial,
+		RemoteEnabled: remoteEnabled,
+		OpenURL:       actions.OpenBrowser,
+		CopyText:      actions.Copy,
+		OpenPath:      openLocalPath,
 		Add: func(path string, root bool) error {
 			_, err := config.AddGitPath(a.resolvedConfigPath(), path, root)
 			return err
 		},
 		Remove: a.removeGitPath,
 		Reload: load,
+		Clone: func(item tui.RepoItem, dest string) error {
+			cfg, _, err := config.Load(a.resolvedConfigPath())
+			if err != nil {
+				return err
+			}
+			service := repos.New(cfg)
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+			defer cancel()
+			if err := service.Clone(ctx, item.CloneURL, dest); err != nil {
+				return err
+			}
+			if _, err := config.AddGitPath(a.resolvedConfigPath(), dest, false); err != nil {
+				return fmt.Errorf("cloned to %s but could not add it to git.repos: %w", dest, err)
+			}
+			return nil
+		},
+		LoadGroup: func(item tui.RepoItem) ([]tui.RepoItem, error) {
+			cfg, _, err := config.Load(a.resolvedConfigPath())
+			if err != nil {
+				return nil, err
+			}
+			service := repos.New(cfg)
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			projects, err := service.SearchRemoteGroupProjects(ctx, item.Path, "", 200)
+			if err != nil {
+				return nil, err
+			}
+			return remoteProjectItems(projects, cfg.Git.Roots), nil
+		},
+		RemoteSearch: func(query string) ([]tui.RepoItem, error) {
+			cfg, _, err := config.Load(a.resolvedConfigPath())
+			if err != nil {
+				return nil, err
+			}
+			service := repos.New(cfg)
+			if !service.RemoteEnabled() {
+				return nil, fmt.Errorf("no remote provider configured; press P to add one")
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			projects, projectErr := service.SearchRemote(ctx, query, 200)
+			groups, groupErr := service.SearchRemoteGroups(ctx, query, 100)
+			if projectErr != nil && groupErr != nil {
+				return nil, projectErr
+			}
+			items := remoteGroupItems(groups)
+			items = append(items, remoteProjectItems(projects, cfg.Git.Roots)...)
+			return items, nil
+		},
+		SaveProvider: func(name string, provider config.ProviderConfig) error {
+			_, err := config.UpsertProvider(a.resolvedConfigPath(), name, provider)
+			return err
+		},
 	})
 	_, err = tea.NewProgram(model, tea.WithAltScreen()).Run()
 	return err
@@ -347,6 +433,68 @@ func repoItems(hits []repos.Hit) []tui.RepoItem {
 	return items
 }
 
+func remoteProjectItems(projects []repos.RemoteProject, roots []string) []tui.RepoItem {
+	items := make([]tui.RepoItem, 0, len(projects))
+	for _, project := range projects {
+		clone := project.SSHURLToRepo
+		if clone == "" {
+			clone = project.HTTPURLToRepo
+		}
+		state := "remote"
+		if project.LocalPath != "" {
+			state = "cloned"
+		}
+		items = append(items, tui.RepoItem{
+			Name:          project.Name,
+			Path:          project.PathWithNamespace,
+			Branch:        project.DefaultBranch,
+			State:         state,
+			Subject:       project.Description,
+			Provider:      project.Provider,
+			WebURL:        project.WebURL,
+			Remote:        clone,
+			RemoteProject: true,
+			CloneURL:      clone,
+			LocalPath:     project.LocalPath,
+			ClonePath:     cloneDestination(roots, project.PathWithNamespace),
+		})
+	}
+	return items
+}
+
+func remoteGroupItems(groups []repos.RemoteGroup) []tui.RepoItem {
+	items := make([]tui.RepoItem, 0, len(groups))
+	for _, group := range groups {
+		items = append(items, tui.RepoItem{
+			Name:     group.Name,
+			Path:     group.FullPath,
+			State:    "group",
+			Subject:  group.Description,
+			Provider: group.Provider,
+			WebURL:   group.WebURL,
+			Group:    true,
+		})
+	}
+	return items
+}
+
+func cloneDestination(roots []string, pathWithNamespace string) string {
+	base := ""
+	if len(roots) > 0 {
+		base = strings.TrimSpace(config.ExpandPath(roots[0]))
+	}
+	if base == "" {
+		if home, err := os.UserHomeDir(); err == nil {
+			base = home
+		}
+	}
+	path := filepath.FromSlash(strings.Trim(strings.TrimSpace(pathWithNamespace), "/"))
+	if base == "" {
+		return path
+	}
+	return filepath.Join(base, path)
+}
+
 func (a *App) removeGitPath(path string) error {
 	cfg, _, err := config.Load(a.resolvedConfigPath())
 	if err != nil {
@@ -381,8 +529,9 @@ func (a *App) newPkgCommand() *cobra.Command {
 		Use:     "pkg [terms...]",
 		Aliases: []string{"packages", "package", "registry"},
 		Short:   "Search container images and packages",
-		Long: `Search container images in GHCR, GitLab and custom registries, plus images
-detected in your pods. Tags are fetched on demand.`,
+		Long: `Search container images in GHCR, GitLab, Docker Hub and custom registries,
+plus images detected in your pods. Tags are fetched on demand. The TUI lists
+images and registries in two columns; press R to manage registry types.`,
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, _, err := config.Load(a.resolvedConfigPath())
@@ -416,10 +565,10 @@ detected in your pods. Tags are fetched on demand.`,
 				return nil
 			}
 			writer := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
-			fmt.Fprintln(writer, "IMAGE\tREGISTRY\tPROVIDER\tTAGS\tPULL")
+			fmt.Fprintln(writer, "IMAGE\tREGISTRY\tTYPE\tPROVIDER\tTAGS\tPULL")
 			for _, hit := range hits {
-				fmt.Fprintf(writer, "%s\t%s\t%s\t%s\t%s\n",
-					hit.Image.Repository, hit.Image.Registry, dash(hit.Image.Provider),
+				fmt.Fprintf(writer, "%s\t%s\t%s\t%s\t%s\t%s\n",
+					hit.Image.Repository, hit.Image.Registry, dash(hit.Image.Type), dash(hit.Image.Provider),
 					dash(strings.Join(hit.Image.Tags, ",")), dash(hit.Image.Pull))
 			}
 			return writer.Flush()
@@ -466,10 +615,11 @@ func (a *App) runPackagesTUI(initial string) error {
 		return packageItems(hits, explicit), nil
 	}
 	model := tui.NewPackages(tui.PackageOptions{
-		Items:    packageItems(items, explicit),
-		Initial:  initial,
-		OpenURL:  actions.OpenBrowser,
-		CopyText: actions.Copy,
+		Items:      packageItems(items, explicit),
+		Registries: packageRegistries(cfg),
+		Initial:    initial,
+		OpenURL:    actions.OpenBrowser,
+		CopyText:   actions.Copy,
 		Add: func(image string) error {
 			_, err := config.AddPackageImage(a.resolvedConfigPath(), image)
 			return err
@@ -478,10 +628,44 @@ func (a *App) runPackagesTUI(initial string) error {
 			_, err := config.RemovePackageImage(a.resolvedConfigPath(), image)
 			return err
 		},
+		SaveRegistry: func(item map[string]any) error {
+			_, err := config.SaveOptionItem(a.resolvedConfigPath(), "registries", item)
+			return err
+		},
+		DeleteRegistry: func(name string) error {
+			_, err := config.DeleteOptionItem(a.resolvedConfigPath(), "registries", name)
+			return err
+		},
 		Reload: load,
+		ReloadRegistries: func() ([]tui.RegistryItem, error) {
+			cfg, err := loadConfig()
+			if err != nil {
+				return nil, err
+			}
+			return packageRegistries(cfg), nil
+		},
 	})
 	_, err = tea.NewProgram(model, tea.WithAltScreen()).Run()
 	return err
+}
+
+func packageRegistries(cfg *config.Config) []tui.RegistryItem {
+	if cfg == nil {
+		return nil
+	}
+	items := make([]tui.RegistryItem, 0, len(cfg.Packages.Registries))
+	for _, registry := range cfg.Packages.Registries {
+		items = append(items, tui.RegistryItem{
+			Name:        registry.Name,
+			Host:        registry.Host,
+			Type:        registry.Type,
+			Username:    registry.Username,
+			UsernameEnv: registry.UsernameEnv,
+			TokenEnv:    registry.TokenEnv,
+			Images:      append([]string(nil), registry.Images...),
+		})
+	}
+	return items
 }
 
 func packageItems(hits []containerregistry.Hit, explicit map[string]bool) []tui.PackageItem {
@@ -493,13 +677,15 @@ func packageItems(hits []containerregistry.Hit, explicit map[string]bool) []tui.
 			url = image.Links.Web
 		}
 		items = append(items, tui.PackageItem{
-			Image:    image.Reference,
-			Registry: image.Registry,
-			Provider: image.Provider,
-			Tags:     strings.Join(image.Tags, ", "),
-			Pull:     image.Pull,
-			WebURL:   url,
-			Explicit: explicit[strings.TrimSpace(image.Reference)],
+			Image:      image.Reference,
+			Registry:   image.Registry,
+			Repository: image.Repository,
+			Type:       image.Type,
+			Provider:   image.Provider,
+			Tags:       strings.Join(image.Tags, ", "),
+			Pull:       image.Pull,
+			WebURL:     url,
+			Explicit:   explicit[strings.TrimSpace(image.Reference)],
 		})
 	}
 	return items

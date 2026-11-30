@@ -150,6 +150,10 @@ func (c *Config) Normalize() {
 	if c.SSHConfig != "" {
 		c.SSHConfig = ExpandPath(c.SSHConfig)
 	}
+	c.IdentityFile = strings.TrimSpace(c.IdentityFile)
+	if c.IdentityFile != "" {
+		c.IdentityFile = ExpandPath(c.IdentityFile)
+	}
 	for i := range c.Shortcuts {
 		shortcut := &c.Shortcuts[i]
 		shortcut.Name = strings.TrimSpace(shortcut.Name)
@@ -203,6 +207,14 @@ func (c *Config) Normalize() {
 		server.Host = strings.TrimSpace(server.Host)
 		server.User = strings.TrimSpace(server.User)
 		server.ProxyJump = strings.TrimSpace(server.ProxyJump)
+		server.SSHConfig = strings.TrimSpace(server.SSHConfig)
+		server.IdentityFile = strings.TrimSpace(server.IdentityFile)
+		if server.SSHConfig != "" {
+			server.SSHConfig = ExpandPath(server.SSHConfig)
+		}
+		if server.IdentityFile != "" {
+			server.IdentityFile = ExpandPath(server.IdentityFile)
+		}
 		server.Env = strings.TrimSpace(server.Env)
 		server.MetricsURL = strings.TrimSpace(server.MetricsURL)
 		server.HealthURL = strings.TrimSpace(server.HealthURL)
@@ -915,14 +927,19 @@ ui:
   theme: dark
 
 # SSH aliases from this file are discovered automatically. Add servers entries
-# to attach tags, metrics URLs and explicit SSH settings. 'hop supervision uat vm'
-# searches VMs only and skips Kubernetes when the vm tag is present.
+# to attach tags, metrics URLs and explicit SSH settings. 'hop vm myapp uat'
+# searches VMs only and skips Kubernetes when the vm selector is present.
 ssh_config: ""              # default: ~/.ssh/config
+identity_file: ""           # global SSH key; default: ssh-agent / ~/.ssh defaults
 servers: []
 #  - name: sup-uat-01
 #    ssh: sup-uat-01
-#    tags: [supervision, uat, vm]
+#    # Per-VM overrides; omit to inherit ssh_config and identity_file above.
+#    ssh_config: "~/.ssh/config-sup"
+#    identity_file: "~/.ssh/id_ed25519_sup"
+#    tags: [myapp, uat, vm]
 #    metrics_url: "http://sup-uat-01:9100/metrics"
+#    disable_metrics: true    # skip the default :9100/metrics check
 #    health_url: "http://sup-uat-01:8080/healthz"
 
 # Application diagnostics. hop derives probes from port/health_url/log_path and
@@ -970,9 +987,11 @@ shortcuts:
     keywords: [jira, ticket, bug]
     url: "https://jira.example.com"
 
-# Issue providers. 'hop issue OPS-123' opens a ticket, 'hop issue new' creates
-# one. Only base_url, token and projects are required; type and auth are
-# inferred. Jira Cloud also needs your account email in username.
+# Issue and remote providers. 'hop issue OPS-123' opens a ticket, 'hop issue
+# new' creates one. GitLab, GitHub and Bitbucket providers also enable remote
+# repository search in 'hop git'. Only base_url and token are required; type
+# and auth are inferred from the provider id. Jira Cloud also needs your
+# account email in username.
 issues:
   default_provider: ""
 providers: {}
@@ -986,6 +1005,17 @@ providers: {}
 #    token: "..."                 # or token_env: GITLAB_TOKEN
 #    projects: [group/app, group/api]
 #    groups: [platform]           # optional: all projects in a group
+#  github:
+#    type: github
+#    base_url: "https://github.com"  # or your GitHub Enterprise URL
+#    token_env: GITHUB_TOKEN
+#    groups: [acme]               # optional: organizations
+#  bitbucket:
+#    type: bitbucket
+#    base_url: "https://bitbucket.org"
+#    username_env: BITBUCKET_USERNAME
+#    token_env: BITBUCKET_TOKEN
+#    groups: [acme]               # optional: workspaces
 
 # Local Docker/Podman containers for 'hop containers' and the cockpit source.
 # Empty engines = auto-detect installed 'docker' and 'podman' commands.
@@ -1015,9 +1045,8 @@ files:
 #      root: /var/log
 
 # S3 sources for 'hop s3'. Each source talks to the S3 API through the AWS SDK;
-# without a bucket it lists every bucket. An empty list discovers every profile
-# in ~/.aws and queries all of them in parallel (falling back to default
-# credentials).
+# without a bucket it lists every bucket. Sources declared here are merged with
+# the profiles discovered in ~/.aws (falling back to default credentials).
 s3:
   timeout: 8s
   sources: []
@@ -1026,6 +1055,7 @@ s3:
 #      profile: prod
 #      region: eu-west-3
 #      # endpoint: "https://minio.example.com"   # S3-compatible storage
+#      # path_style: true                       # force path-style addressing
 #      # bucket: artifacts                      # optional: list one bucket
 #    - name: backup
 #      profile: backup

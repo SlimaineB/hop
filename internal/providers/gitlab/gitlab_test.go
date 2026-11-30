@@ -247,3 +247,57 @@ func TestSearchProjectsScopesToGroups(t *testing.T) {
 		t.Fatalf("projects = %+v", projects)
 	}
 }
+
+func TestSearchGroups(t *testing.T) {
+	var server *httptest.Server
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v4/groups" {
+			t.Fatalf("unexpected path: %s", r.URL.Path)
+		}
+		if r.URL.Query().Get("search") != "platform" {
+			t.Fatalf("unexpected search: %s", r.URL.Query().Get("search"))
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`[{"id":3,"name":"Platform","path":"platform","full_path":"platform","web_url":"` + server.URL + `/platform","visibility":"private"}]`))
+	}))
+	defer server.Close()
+
+	provider, err := NewClient("gitlab", config.ProviderConfig{BaseURL: server.URL, Token: "secret"})
+	if err != nil {
+		t.Fatalf("new client: %v", err)
+	}
+	groups, err := provider.SearchGroups(context.Background(), "platform", 10)
+	if err != nil {
+		t.Fatalf("search groups: %v", err)
+	}
+	if len(groups) != 1 || groups[0].FullPath != "platform" || groups[0].Provider != "gitlab" {
+		t.Fatalf("groups = %+v", groups)
+	}
+}
+
+func TestGroupProjects(t *testing.T) {
+	var server *httptest.Server
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v4/groups/platform/tools/projects" {
+			t.Fatalf("unexpected path: %s", r.URL.Path)
+		}
+		if r.URL.Query().Get("include_subgroups") != "true" {
+			t.Fatalf("include_subgroups = %q", r.URL.Query().Get("include_subgroups"))
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`[{"id":8,"name":"cli","path":"cli","path_with_namespace":"platform/tools/cli","web_url":"` + server.URL + `/platform/tools/cli","default_branch":"main"}]`))
+	}))
+	defer server.Close()
+
+	provider, err := NewClient("gitlab", config.ProviderConfig{BaseURL: server.URL, Token: "secret"})
+	if err != nil {
+		t.Fatalf("new client: %v", err)
+	}
+	projects, err := provider.GroupProjects(context.Background(), "/platform/tools/", "", 10)
+	if err != nil {
+		t.Fatalf("group projects: %v", err)
+	}
+	if len(projects) != 1 || projects[0].PathWithNamespace != "platform/tools/cli" {
+		t.Fatalf("projects = %+v", projects)
+	}
+}

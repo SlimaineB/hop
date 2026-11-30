@@ -8,6 +8,7 @@ import (
 
 	"github.com/charmbracelet/lipgloss"
 
+	"github.com/SlimaineB/hop/internal/config"
 	"github.com/SlimaineB/hop/internal/diag"
 )
 
@@ -71,7 +72,7 @@ func diagDuration(value time.Duration) string {
 	return value.Round(time.Millisecond).String()
 }
 
-func diagPanelContent(report *diag.Report, loading bool, err error, width, height, offset int) string {
+func diagPanelContent(report *diag.Report, loading bool, err error, links []config.RenderedAppLink, width, height, offset int) string {
 	width = max(30, width)
 	height = max(8, height)
 	lines := []string{}
@@ -92,6 +93,24 @@ func diagPanelContent(report *diag.Report, loading bool, err error, width, heigh
 			styleDim.Render(meta),
 			"",
 		)
+		if len(links) > 0 {
+			lines = append(lines, styleSection.Render("LINKS"))
+			for _, link := range links {
+				label := link.Name
+				if label == "" {
+					label = link.Kind
+				}
+				if label == "" {
+					label = "link"
+				}
+				value := link.URL
+				if link.Command != "" {
+					value = link.Command
+				}
+				lines = append(lines, styleHelpCmd.Render(padRight(clip(label, max(8, width/3)), max(8, width/3)))+" "+styleMuted.Render(clip(value, max(10, width-max(8, width/3)-6))))
+			}
+			lines = append(lines, "")
+		}
 		maxProbeRows := max(0, min(len(report.Probes), 8))
 		if maxProbeRows > 0 {
 			lines = append(lines, styleSection.Render("PROBES"))
@@ -155,10 +174,10 @@ func diagFindingLines(finding diag.Finding, width int) []string {
 	return lines
 }
 
-func diagPanelView(report *diag.Report, loading bool, err error, width, height, offset int) string {
+func diagPanelView(report *diag.Report, loading bool, err error, links []config.RenderedAppLink, width, height, offset int) string {
 	width = max(30, width)
 	height = max(8, height)
-	return styleBox.Width(width - 2).Height(height).Render(diagPanelContent(report, loading, err, width-4, height-2, offset))
+	return styleBox.Width(width - 2).Height(height).Render(diagPanelContent(report, loading, err, links, width-4, height-2, offset))
 }
 
 func diagScreenView(title, target string, report *diag.Report, loading bool, err error, width, height, offset int, hints string) string {
@@ -172,7 +191,7 @@ func diagScreenView(title, target string, report *diag.Report, loading bool, err
 	if bodyHeight < 6 {
 		bodyHeight = 6
 	}
-	body := diagPanelView(report, loading, err, width, bodyHeight, offset)
+	body := diagPanelView(report, loading, err, nil, width, bodyHeight, offset)
 	return strings.Join([]string{header, body, footer}, "\n")
 }
 

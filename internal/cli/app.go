@@ -85,10 +85,17 @@ probe results for every app. Use --table to print the table instead.`,
 					return err
 				}
 				if openLink {
+					if !isBrowserURL(link.URL) {
+						return fmt.Errorf("link %q is internal; run: %s", link.Name, link.Command)
+					}
 					if err := actions.OpenBrowser(link.URL); err != nil {
 						return err
 					}
 					fmt.Fprintf(cmd.OutOrStdout(), "opened %s: %s\n", link.Name, link.URL)
+					return nil
+				}
+				if link.Command != "" {
+					fmt.Fprintln(cmd.OutOrStdout(), link.Command)
 					return nil
 				}
 				fmt.Fprintln(cmd.OutOrStdout(), link.URL)
@@ -144,6 +151,10 @@ probe results for every app. Use --table to print the table instead.`,
 	cmd.Flags().StringVar(&linkName, "link", "", "print the URL of a named app link (ui, swagger, repo…)")
 	cmd.Flags().BoolVar(&openLink, "open", false, "open the --link URL in the browser")
 	return cmd
+}
+
+func isBrowserURL(raw string) bool {
+	return strings.HasPrefix(raw, "http://") || strings.HasPrefix(raw, "https://")
 }
 
 func findAppLink(app config.AppConfig, name string) (config.RenderedAppLink, error) {
@@ -217,7 +228,11 @@ func writeAppSummaries(cmd *cobra.Command, summaries []appSummary, asJSON bool, 
 				if link.Kind != "" && link.Kind != link.Name {
 					name = link.Name + " (" + link.Kind + ")"
 				}
-				fmt.Fprintf(out, "    %-12s %s\n", name, link.URL)
+				value := link.URL
+				if link.Command != "" {
+					value = link.Command
+				}
+				fmt.Fprintf(out, "    %-12s %s\n", name, value)
 			}
 		}
 		if len(summary.Probes) > 0 {

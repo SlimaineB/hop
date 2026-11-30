@@ -36,7 +36,7 @@
 
     <section class="config-card config-tips">
       <span class="config-kicker">good to know</span>
-      <p>Use the Visual tab for servers, apps, shortcuts, issue providers, git roots, kubeconfigs, registries, files/S3 sources, workspaces and plugins.</p>
+      <p>Use the Visual tab for servers, apps, shortcuts, issue and login providers, git roots, kubeconfigs, registries, files/S3 sources, workspaces and plugins.</p>
       <p>Changes are written to disk immediately. Some runtime services keep their startup snapshot until hop is restarted.</p>
       <p>Secrets stored directly in this file are visible in this local-only editor; prefer <code>*_env</code> fields when possible.</p>
     </section>
@@ -50,23 +50,6 @@
 
     <div class="config-pane" id="config-visual-pane">
       <div id="config-visual-sections"></div>
-
-      <section class="config-contexts" id="config-logins" hidden>
-        <div class="config-contexts-head">
-          <div>
-            <span class="config-kicker">login providers</span>
-            <p class="config-contexts-note" id="config-logins-note">Builtins (aws, gh, gcloud, az, docker, vault) are always available. Add your own command below.</p>
-          </div>
-        </div>
-        <div class="config-contexts-list" id="config-logins-list"></div>
-        <form class="config-login-form" id="config-login-form">
-          <input id="config-login-name" name="name" placeholder="name (aws, gitlab…)" required autocomplete="off">
-          <input id="config-login-title" name="title" placeholder="title (optional)" autocomplete="off">
-          <input id="config-login-command" name="command" placeholder="command (e.g. glab auth login)" required autocomplete="off">
-          <input id="config-login-description" name="description" placeholder="description (optional)" autocomplete="off">
-          <button class="primary" type="submit">Add provider</button>
-        </form>
-      </section>
 
       <section class="config-contexts" id="config-contexts" hidden>
         <div class="config-contexts-head">

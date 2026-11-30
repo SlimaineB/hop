@@ -259,3 +259,39 @@ func TestNewS3DiscoversProfiles(t *testing.T) {
 		t.Fatalf("sources = %+v", sources)
 	}
 }
+
+func TestNewS3ServiceMergesConfiguredWithAWSProfiles(t *testing.T) {
+	dir := t.TempDir()
+	awsConfig := filepath.Join(dir, "config")
+	content := "[default]\nregion = us-east-1\n\n[profile prod]\nregion = eu-west-3\n"
+	if err := os.WriteFile(awsConfig, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("AWS_CONFIG_FILE", awsConfig)
+	t.Setenv("AWS_SHARED_CREDENTIALS_FILE", filepath.Join(dir, "missing"))
+	cfg := &config.Config{S3: config.S3Files{Sources: []config.S3SourceConfig{
+		{Name: "work", Endpoint: "http://localhost:9000", PathStyle: true},
+		{Name: "prod-aws", Profile: "prod", Bucket: "artifacts"},
+	}}}
+	cfg.Normalize()
+	service, err := NewS3(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := map[string]bool{}
+	for _, source := range service.Sources() {
+		names[source.Name()] = true
+	}
+	for _, name := range []string{"work", "prod-aws", "default"} {
+		if !names[name] {
+			t.Fatalf("sources = %+v, missing %s", names, name)
+		}
+	}
+	if names["prod"] {
+		t.Fatalf("profile prod should be replaced by prod-aws: %+v", names)
+	}
+	backend, ok := service.byName["work"].(*S3)
+	if !ok || !backend.pathStyle || backend.endpoint != "http://localhost:9000" {
+		t.Fatalf("custom source = %+v", backend)
+	}
+}

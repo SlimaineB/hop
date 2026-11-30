@@ -13,15 +13,20 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/SlimaineB/hop/internal/actions"
+	"github.com/SlimaineB/hop/internal/config"
 	"github.com/SlimaineB/hop/internal/diag"
 	"github.com/SlimaineB/hop/internal/servers"
 )
 
 type ServerOptions struct {
-	Service     *servers.Service
-	Initial     string
-	OpenWeb     func(name, query string) (string, error)
-	Diagnostics *diag.Engine
+	Service      *servers.Service
+	Initial      string
+	OpenWeb      func(name, query string) (string, error)
+	Diagnostics  *diag.Engine
+	LoadServer   func(name string) (map[string]any, bool)
+	SaveServer   func(item map[string]any) error
+	DeleteServer func(name string) error
+	Reload       func() (*servers.Service, error)
 }
 
 type ServerModel struct {
@@ -68,6 +73,9 @@ type ServerModel struct {
 	diagSeq     int
 	diagTickSeq int
 	diagOffset  int
+
+	form          *settingsForm
+	confirmDelete string
 }
 
 type serverSearchMsg struct {
@@ -105,7 +113,7 @@ type serverDiagTickMsg struct {
 
 func NewServers(opts ServerOptions) ServerModel {
 	input := textinput.New()
-	input.Placeholder = "supervision uat vm"
+	input.Placeholder = "myapp uat vm"
 	input.Prompt = "› "
 	input.CharLimit = 256
 	input.Width = 72
@@ -380,6 +388,12 @@ func (m ServerModel) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
+	if m.form != nil {
+		return m.handleFormKey(msg)
+	}
+	if m.confirmDelete != "" {
+		return m.handleDeleteKey(key)
+	}
 	if m.diagMode {
 		return m.handleDiagKey(key)
 	}
@@ -415,6 +429,24 @@ func (m ServerModel) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 
 	switch key {
+	case "a":
+		return m.openServerForm("")
+	case "e":
+		hit, ok := m.selected()
+		if !ok {
+			m.status = "no server selected"
+			return m, nil
+		}
+		return m.openServerForm(hit.Server.Name)
+	case "D":
+		hit, ok := m.selected()
+		if !ok {
+			m.status = "no server selected"
+			return m, nil
+		}
+		m.confirmDelete = hit.Server.Name
+		m.status = "delete " + hit.Server.Name + "? y/n"
+		return m, nil
 	case "q":
 		return m, tea.Quit
 	case "?":
@@ -514,6 +546,174 @@ func (m ServerModel) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.status = ""
 	}
 	return m, nil
+}
+
+func serverOptionSection() (config.OptionSection, bool) {
+	for _, section := range config.OptionSections() {
+		if section.ID == "servers" {
+			return section, true
+		}
+	}
+	return config.OptionSection{}, false
+}
+
+func (m ServerModel) openServerForm(name string) (tea.Model, tea.Cmd) {
+	section, ok := serverOptionSection()
+	if !ok {
+		m.status = "server form unavailable"
+		return m, nil
+	}
+	var values map[string]any
+	if name != "" {
+		if m.opts.LoadServer == nil {
+			m.status = "editing is not configured"
+			return m, nil
+		}
+		loaded, ok := m.opts.LoadServer(name)
+		if !ok {
+			m.status = "server " + name + " not found"
+			return m, nil
+		}
+		values = loaded
+	}
+	m.form = newSettingsForm(section, values, name)
+	m.form.resize(m.width)
+	m.status = ""
+	return m, nil
+}
+
+func (m ServerModel) handleFormKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	key := msg.String()
+	switch key {
+	case "esc":
+		m.form = nil
+		m.status = ""
+		return m, nil
+	case "tab":
+		m.form.focusField(m.form.focus + 1)
+		return m, nil
+	case "shift+tab":
+		m.form.focusField(m.form.focus - 1)
+		return m, nil
+	case "enter":
+		return m.saveServerForm()
+	}
+	index := m.form.focus
+	if m.form.fields[index].field.Type == "bool" {
+		if key == " " {
+			m.form.fields[index].checked = !m.form.fields[index].checked
+		}
+		return m, nil
+	}
+	var cmd tea.Cmd
+	m.form.fields[index].input, cmd = m.form.fields[index].input.Update(msg)
+	m.form.err = ""
+	return m, cmd
+}
+
+func (m ServerModel) saveServerForm() (tea.Model, tea.Cmd) {
+	form := m.form
+	item, err := form.values()
+	if err != nil {
+		form.err = err.Error()
+		return m, nil
+	}
+	if m.opts.SaveServer == nil {
+		form.err = "saving is not configured"
+		return m, nil
+	}
+	if err := m.opts.SaveServer(item); err != nil {
+		form.err = err.Error()
+		return m, nil
+	}
+	name := settingsString(item["name"])
+	m.form = nil
+	m.status = "saved " + name
+	return m.afterServerChange()
+}
+
+func (m ServerModel) handleDeleteKey(key string) (tea.Model, tea.Cmd) {
+	name := m.confirmDelete
+	switch key {
+	case "y", "Y":
+		m.confirmDelete = ""
+		if m.opts.DeleteServer == nil {
+			m.status = "deleting is not configured"
+			return m, nil
+		}
+		if err := m.opts.DeleteServer(name); err != nil {
+			m.status = "delete: " + err.Error()
+			return m, nil
+		}
+		m.status = "deleted " + name
+		return m.afterServerChange()
+	case "n", "N", "esc", "q":
+		m.confirmDelete = ""
+		m.status = ""
+		return m, nil
+	default:
+		return m, nil
+	}
+}
+
+func (m ServerModel) afterServerChange() (tea.Model, tea.Cmd) {
+	if m.opts.Reload != nil {
+		svc, err := m.opts.Reload()
+		if err != nil {
+			m.status = "reload: " + err.Error()
+			return m, nil
+		}
+		m.svc = svc
+		m.opts.Service = svc
+	}
+	m.searchSeq++
+	m.localSeq++
+	m.checks = map[string]servers.Check{}
+	m.pending = map[string]bool{}
+	m.cursor = 0
+	m.offset = 0
+	m.loading = true
+	return m, tea.Batch(m.spinner.Tick, m.searchCmd())
+}
+
+func (m ServerModel) formView() string {
+	width := max(60, m.width)
+	action := "add VM"
+	if m.form.original != "" {
+		action = "edit " + m.form.original
+	}
+	lines := []string{
+		styleTitle.Render("hop · VMs & servers"),
+		styleMuted.Render(action),
+		"",
+	}
+	for i := range m.form.fields {
+		entry := &m.form.fields[i]
+		label := entry.field.Label
+		if entry.field.Required {
+			label += " *"
+		}
+		if i == m.form.focus {
+			label = styleSelected.Render(" " + label + " ")
+		} else {
+			label = styleLabel.Render(label)
+		}
+		lines = append(lines, label)
+		if entry.field.Type == "bool" {
+			box := "[ ]"
+			if entry.checked {
+				box = "[x]"
+			}
+			lines = append(lines, "  "+styleQuery.Render(box)+" "+styleDim.Render(entry.field.Placeholder))
+		} else {
+			lines = append(lines, entry.input.View())
+		}
+	}
+	if m.form.err != "" {
+		lines = append(lines, "", styleErr.Render(m.form.err))
+	}
+	lines = append(lines, "", styleDim.Render("tab next · space toggles options · enter save · esc cancel"))
+	return styleBoxActive.Width(max(56, width-2)).Render(strings.Join(lines, "\n"))
 }
 
 func (m ServerModel) startCheck() (tea.Model, tea.Cmd) {
@@ -638,6 +838,9 @@ func (m ServerModel) View() string {
 	}
 	if m.diagMode {
 		return m.diagView()
+	}
+	if m.form != nil {
+		return m.formView()
 	}
 	width := max(60, m.width)
 	height := max(20, m.height)
@@ -786,7 +989,7 @@ func (m ServerModel) previewView(width, height int) string {
 		lines = append(lines, styleDim.Render("press c to run checks"))
 	} else {
 		lines = append(lines,
-			checkLine("metrics", m.check.Metrics, width-6),
+			metricsLine(server, m.check.Metrics, width-6),
 			checkLine("health ", m.check.Health, width-6),
 		)
 		info := m.check.Machine
@@ -916,7 +1119,7 @@ func (m ServerModel) detailView(width, height int) string {
 
 	lines = append(lines, "", styleSection.Render("HTTP"))
 	if checked {
-		lines = append(lines, checkLine("metrics", check.Metrics, width-6), checkLine("health ", check.Health, width-6))
+		lines = append(lines, metricsLine(server, check.Metrics, width-6), checkLine("health ", check.Health, width-6))
 	} else {
 		lines = append(lines, styleDim.Render("waiting for checks…"))
 	}
@@ -950,6 +1153,13 @@ func detailKV(key, value string) string {
 	return styleMuted.Render(fmt.Sprintf("%-10s", key)) + value
 }
 
+func metricsLine(server servers.Server, check servers.HTTPCheck, width int) string {
+	if server.MetricsDisabled {
+		return styleMuted.Render("metrics ") + styleDim.Render("disabled")
+	}
+	return checkLine("metrics", check, width)
+}
+
 func checkLine(label string, check servers.HTTPCheck, width int) string {
 	value := "not configured"
 	style := styleDim
@@ -972,7 +1182,8 @@ func checkLine(label string, check servers.HTTPCheck, width int) string {
 func (m ServerModel) footerView(width int) string {
 	keys := [][2]string{
 		{"↑↓", "move"}, {"/", "search"}, {"enter", "web"}, {"s", "ssh"},
-		{"c", "checks"}, {"d", "details"}, {"t", "troubleshoot"}, {"y", "copy"}, {"r", "reload"}, {"?", "help"}, {"q", "quit"},
+		{"a", "add"}, {"e", "edit"}, {"D", "delete"}, {"c", "checks"}, {"d", "details"},
+		{"t", "troubleshoot"}, {"y", "copy"}, {"r", "reload"}, {"?", "help"}, {"q", "quit"},
 	}
 	parts := make([]string, 0, len(keys))
 	for _, key := range keys {
@@ -992,6 +1203,9 @@ func (m ServerModel) helpView() string {
 		styleHelpKey.Render("c") + styleDim.Render("           run HTTP, ping, TCP and SSH checks"),
 		styleHelpKey.Render("d") + styleDim.Render("           full machine, network and HTTP details"),
 		styleHelpKey.Render("t") + styleDim.Render("           open live diagnostics for the selected VM"),
+		styleHelpKey.Render("a") + styleDim.Render("           add a VM"),
+		styleHelpKey.Render("e") + styleDim.Render("           edit the selected VM"),
+		styleHelpKey.Render("D") + styleDim.Render("           delete the selected VM"),
 		styleHelpKey.Render("y") + styleDim.Render("           copy the SSH command"),
 		styleHelpKey.Render("r") + styleDim.Render("           reload the inventory"),
 		styleHelpKey.Render("g / G") + styleDim.Render("       first / last"),

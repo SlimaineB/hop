@@ -108,7 +108,7 @@ Prefer the explicit categories when possible:
   hop all <terms...>   unified cockpit across every enabled source
   hop pod <terms...>   search Kubernetes pods
   hop vm <terms...>    search VMs and SSH servers
-  hop git <terms...>   search local and GitLab repositories
+  hop git <terms...>   search local and remote repositories
   hop pkg <terms...>   search container images and registries
   hop link [terms...]  open browser shortcuts (TUI with no terms)
   hop issue <key...>   open, search or create tickets
@@ -135,7 +135,7 @@ Examples:
   hop config context use work
   hop all git hop
   hop pod api prod -2h
-  hop vm supervision uat
+  hop vm myapp uat
   hop link grafana
   hop issue OPS-123
   hop jira new "Pod api crashloop"
@@ -236,6 +236,7 @@ Examples:
 		a.newIssueCommand(),
 		a.newContextsCommand(),
 		a.newFeaturesCommand(),
+		a.newSettingsCommand(),
 		a.newConfigCommand(),
 		a.newCacheCommand(),
 		a.newVersionCommand(),

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 )
 
 // ContextChoice is a Kubernetes context offered by the context panel.
@@ -125,57 +126,192 @@ func (m Model) handleContextKey(key string) (tea.Model, tea.Cmd) {
 
 func (m Model) contextView() string {
 	width := max(60, m.width)
-	lines := []string{styleTitle.Render("hop · contexts"), ""}
+	height := max(18, m.height)
+	header := m.contextHeaderView(width)
+	footer := m.contextFooterView(width)
+	bodyHeight := height - lipgloss.Height(header) - lipgloss.Height(footer) - 1
+	if bodyHeight < 6 {
+		bodyHeight = 6
+	}
+	listWidth := width * 50 / 100
+	if listWidth < 42 {
+		listWidth = 42
+	}
+	if listWidth > width-36 {
+		listWidth = width - 36
+	}
+	if listWidth < 30 {
+		listWidth = 30
+	}
+	previewWidth := width - listWidth - 1
+	if previewWidth < 30 {
+		previewWidth = 30
+		listWidth = max(28, width-previewWidth-1)
+	}
+	body := lipgloss.JoinHorizontal(
+		lipgloss.Top,
+		m.contextListView(listWidth, bodyHeight),
+		" ",
+		m.contextDetailView(previewWidth, bodyHeight),
+	)
+	return strings.Join([]string{header, body, footer}, "\n")
+}
 
-	lines = append(lines, styleSection.Render("HOP CONTEXT"))
+func (m Model) contextHeaderView(width int) string {
+	line := styleTitle.Render("hop · contexts")
+	line += "  " + styleChip.Render(fmt.Sprintf("%d hop", len(m.opts.HopContexts)))
+	line += " " + styleChip.Render(fmt.Sprintf("%d kube", len(m.opts.KubeContexts)))
+	if m.opts.HopContext != "" {
+		line += " " + styleChipOK.Render("active "+m.opts.HopContext)
+	}
+	hint := styleMuted.Render("tab switches section · ↑↓ moves · enter applies")
+	return clip(line, width) + "\n" + clip(hint, width)
+}
+
+func (m Model) contextListView(width, height int) string {
+	rows := max(1, height-2)
+	content := []string{styleSection.Render(clip(fmt.Sprintf("HOP CONTEXTS  %d", len(m.opts.HopContexts)), width-4))}
 	if len(m.opts.HopContexts) == 0 {
-		lines = append(lines, styleMuted.Render("  (none configured)"))
+		content = append(content, styleMuted.Render("  (none configured)"))
 	}
 	for i, name := range m.opts.HopContexts {
-		marker := "  "
-		if m.contextSection == 0 && i == m.contextCursor {
-			marker = "› "
+		if len(content) >= rows+1 {
+			break
 		}
-		suffix := ""
+		badge := styleDim.Render("●")
+		meta := ""
 		if name == m.opts.HopContext {
-			suffix = styleChipOK.Render(" active")
+			badge = styleOK.Render("●")
+			meta = "active"
 		}
-		lines = append(lines, marker+name+suffix)
+		nameWidth := max(10, width/2-4)
+		line := badge + " " + padRight(clip(name, nameWidth), nameWidth)
+		remaining := width - 4 - lipgloss.Width(line) - 2
+		if remaining > 4 && meta != "" {
+			line += " " + styleMuted.Render(clip(meta, remaining))
+		}
+		if m.contextSection == 0 && i == m.contextCursor {
+			content = append(content, styleCursor.Render("▸ ")+styleSelected.Render(clip(line, width-6)))
+		} else {
+			content = append(content, "  "+clip(line, width-6))
+		}
 	}
-
-	lines = append(lines, "", styleSection.Render("KUBE CONTEXTS"))
-	if len(m.opts.KubeContexts) == 0 {
-		lines = append(lines, styleMuted.Render("  (no kubeconfig contexts)"))
+	if len(content) < rows+1 {
+		content = append(content, "")
+	}
+	if len(content) < rows+1 {
+		content = append(content, styleSection.Render(clip(fmt.Sprintf("KUBE CONTEXTS  %d", len(m.opts.KubeContexts)), width-4)))
+	}
+	if len(m.opts.KubeContexts) == 0 && len(content) < rows+1 {
+		content = append(content, styleMuted.Render("  (no kubeconfig contexts)"))
 	}
 	for i, choice := range m.opts.KubeContexts {
-		marker := "  "
-		if m.contextSection == 1 && i == m.contextCursor {
-			marker = "› "
+		if len(content) >= rows+1 {
+			break
 		}
 		box := "[x]"
+		boxStyle := styleOK
 		if m.contextExcluded[choice.Name] {
 			box = "[ ]"
+			boxStyle = styleDim
 		}
 		label := choice.Display
 		if label == "" {
 			label = choice.Name
 		}
-		detail := choice.Name
+		nameWidth := max(10, width/2-4)
+		line := boxStyle.Render(box) + " " + padRight(clip(label, nameWidth), nameWidth)
+		remaining := width - 4 - lipgloss.Width(line) - 2
+		meta := choice.Name
 		if choice.Env != "" {
-			detail += " · " + choice.Env
+			meta += " · " + choice.Env
 		}
-		lines = append(lines, fmt.Sprintf("%s%s %-28s %s",
-			marker, box, clip(label, 28), styleDim.Render(clip(detail, max(10, width-42)))))
+		if remaining > 4 {
+			line += " " + styleMuted.Render(clip(meta, remaining))
+		}
+		if m.contextSection == 1 && i == m.contextCursor {
+			content = append(content, styleCursor.Render("▸ ")+styleSelected.Render(clip(line, width-6)))
+		} else {
+			content = append(content, "  "+clip(line, width-6))
+		}
 	}
+	for len(content) < rows {
+		content = append(content, "")
+	}
+	if len(content) > rows {
+		content = content[:rows]
+	}
+	return styleBox.Width(width - 2).Height(height).Render(strings.Join(content, "\n"))
+}
 
-	lines = append(lines, "")
-	lines = append(lines, styleDim.Render("tab section · ↑↓ move · space toggle · enter switch · s save · esc close"))
-	if m.status != "" {
-		lines = append(lines, "", styleDim.Render(m.status))
+func (m Model) contextDetailView(width, height int) string {
+	lines := []string{}
+	if m.contextSection == 0 {
+		if m.contextCursor < 0 || m.contextCursor >= len(m.opts.HopContexts) {
+			return styleBox.Width(width - 2).Height(height).Render(styleMuted.Render("select a hop context"))
+		}
+		name := m.opts.HopContexts[m.contextCursor]
+		state := "inactive"
+		if name == m.opts.HopContext {
+			state = "active"
+		}
+		lines = []string{
+			styleTitle.Render(clip(name, max(16, width-4))),
+			styleMuted.Render("hop context"),
+			"",
+			styleSection.Render("CONTEXT"),
+			styleMuted.Render("name     ") + dashTUI(name),
+			styleMuted.Render("state    ") + dashTUI(state),
+			"",
+			styleDim.Render("enter switches hop context · esc closes"),
+		}
+	} else {
+		if m.contextCursor < 0 || m.contextCursor >= len(m.opts.KubeContexts) {
+			return styleBox.Width(width - 2).Height(height).Render(styleMuted.Render("select a kube context"))
+		}
+		choice := m.opts.KubeContexts[m.contextCursor]
+		label := choice.Display
+		if label == "" {
+			label = choice.Name
+		}
+		state := "included"
+		if m.contextExcluded[choice.Name] {
+			state = "excluded"
+		}
+		lines = []string{
+			styleTitle.Render(clip(label, max(16, width-4))),
+			styleMuted.Render("kube context"),
+			"",
+			styleSection.Render("CONTEXT"),
+			styleMuted.Render("name     ") + dashTUI(choice.Name),
+			styleMuted.Render("cluster  ") + dashTUI(choice.Cluster),
+			styleMuted.Render("env      ") + dashTUI(choice.Env),
+			styleMuted.Render("state    ") + dashTUI(state),
+			"",
+			styleDim.Render("space toggles inclusion · s saves · esc closes"),
+		}
 	}
-	return styleBox.
-		BorderForeground(colorAccent2).
-		Padding(1, 2).
-		Width(max(48, width-6)).
-		Render(strings.Join(lines, "\n"))
+	for len(lines) < height {
+		lines = append(lines, "")
+	}
+	if len(lines) > height {
+		lines = lines[:height]
+	}
+	return styleBox.Width(width - 2).Height(height).Render(strings.Join(lines, "\n"))
+}
+
+func (m Model) contextFooterView(width int) string {
+	keys := [][2]string{
+		{"tab", "section"}, {"↑↓", "move"}, {"space", "toggle"},
+		{"enter", "switch"}, {"s", "save"}, {"esc", "close"},
+	}
+	parts := make([]string, 0, len(keys))
+	for _, key := range keys {
+		parts = append(parts, styleHelpKey.Render(key[0])+" "+styleDim.Render(key[1]))
+	}
+	footer := styleDim.Render(strings.Repeat("─", max(1, width))) + "\n" + clip(strings.Join(parts, "  "), width)
+	if m.status != "" {
+		footer += "\n" + clip(styleMuted.Render(m.status), width)
+	}
+	return footer
 }

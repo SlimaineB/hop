@@ -1,6 +1,7 @@
 package config
 
 import (
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -35,17 +36,23 @@ type AppConfig struct {
 }
 
 // AppLinkConfig is a named link shown by 'hop app' (UI, Swagger, repository…).
+// A link can point to an HTTP URL, a baremetal/VM server, or Kubernetes.
 type AppLinkConfig struct {
-	Name string `yaml:"name,omitempty"`
-	Kind string `yaml:"kind,omitempty"`
-	URL  string `yaml:"url"`
+	Name      string `yaml:"name,omitempty"`
+	Kind      string `yaml:"kind,omitempty"`
+	URL       string `yaml:"url,omitempty"`
+	Server    string `yaml:"server,omitempty"`
+	Context   string `yaml:"context,omitempty"`
+	Namespace string `yaml:"namespace,omitempty"`
 }
 
-// RenderedAppLink is an app link with placeholders expanded.
+// RenderedAppLink is an app link with placeholders expanded. Command is set
+// for links that resolve to a local hop command (server, Kubernetes).
 type RenderedAppLink struct {
-	Name string `json:"name"`
-	Kind string `json:"kind,omitempty"`
-	URL  string `json:"url"`
+	Name    string `json:"name"`
+	Kind    string `json:"kind,omitempty"`
+	URL     string `json:"url,omitempty"`
+	Command string `json:"command,omitempty"`
 }
 
 type AppProbeConfig struct {
@@ -114,12 +121,33 @@ func normalizeAppLinks(links []AppLinkConfig) []AppLinkConfig {
 	out := make([]AppLinkConfig, 0, len(links))
 	seen := map[string]bool{}
 	for _, link := range links {
-		link.URL = strings.TrimSpace(link.URL)
-		if link.URL == "" {
-			continue
-		}
 		link.Name = strings.TrimSpace(link.Name)
 		link.Kind = strings.ToLower(strings.TrimSpace(link.Kind))
+		link.URL = strings.TrimSpace(link.URL)
+		link.Server = strings.TrimSpace(link.Server)
+		link.Context = strings.TrimSpace(link.Context)
+		link.Namespace = strings.TrimSpace(link.Namespace)
+		if link.Kind == "" {
+			switch {
+			case link.Server != "":
+				link.Kind = "server"
+			case link.Context != "" || link.Namespace != "":
+				link.Kind = "kubernetes"
+			default:
+				link.Kind = "link"
+			}
+		}
+		if link.URL == "" && link.Server == "" && link.Context == "" && link.Namespace == "" {
+			continue
+		}
+		if link.Name == "" {
+			switch link.Kind {
+			case "server", "vm", "ssh", "baremetal":
+				link.Name = link.Server
+			case "kube", "kubernetes", "pod", "cluster":
+				link.Name = link.Context
+			}
+		}
 		if link.Name == "" {
 			link.Name = link.Kind
 		}
@@ -144,16 +172,73 @@ func normalizeAppLinks(links []AppLinkConfig) []AppLinkConfig {
 }
 
 // RenderedLinks expands {name}, {title}, {env}, {host} and {port} in app links.
+// Server and Kubernetes links are resolved to a local web path and CLI command.
 func (a AppConfig) RenderedLinks() []RenderedAppLink {
 	out := make([]RenderedAppLink, 0, len(a.Links))
 	for _, link := range a.Links {
-		out = append(out, RenderedAppLink{
-			Name: link.Name,
-			Kind: link.Kind,
-			URL:  renderAppURL(link.URL, a),
-		})
+		rendered := RenderedAppLink{Name: link.Name, Kind: link.Kind}
+		switch link.Kind {
+		case "server", "vm", "ssh", "baremetal":
+			server := link.Server
+			if server == "" {
+				server = link.URL
+			}
+			if server == "" {
+				continue
+			}
+			rendered.URL = "/server?name=" + url.QueryEscape(server)
+			rendered.Command = "hop server " + shellArg(server)
+			if rendered.Name == "" {
+				rendered.Name = server
+			}
+		case "kube", "kubernetes", "pod", "cluster":
+			if link.Context == "" && link.Namespace == "" {
+				rendered.URL = renderAppURL(link.URL, a)
+				if rendered.URL == "" {
+					continue
+				}
+				break
+			}
+			query := make([]string, 0, 2)
+			if link.Context != "" {
+				query = append(query, "context:"+link.Context)
+			}
+			if link.Namespace != "" {
+				query = append(query, "namespace:"+link.Namespace)
+			}
+			rendered.URL = "/kubernetes?q=" + url.QueryEscape(strings.Join(query, " "))
+			rendered.Command = "hop pod"
+			if link.Context != "" {
+				rendered.Command += " --context " + shellArg(link.Context)
+			}
+			if link.Namespace != "" {
+				rendered.Command += " --namespace " + shellArg(link.Namespace)
+			}
+			if rendered.Name == "" {
+				rendered.Name = "kubernetes"
+			}
+		default:
+			rendered.URL = renderAppURL(link.URL, a)
+			if rendered.URL == "" {
+				continue
+			}
+		}
+		if rendered.Kind == "" {
+			rendered.Kind = "link"
+		}
+		out = append(out, rendered)
 	}
 	return out
+}
+
+func shellArg(value string) string {
+	if value == "" {
+		return "''"
+	}
+	if !strings.ContainsAny(value, " \t'\"") {
+		return value
+	}
+	return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'"
 }
 
 func renderAppURL(raw string, app AppConfig) string {

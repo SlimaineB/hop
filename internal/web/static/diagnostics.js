@@ -59,8 +59,18 @@
     return '<span class="diag-app-icon" aria-hidden="true">' + h(icon) + '</span>';
   }
 
+  function appLinks(links) {
+    if (!links || !links.length) return "";
+    return '<div class="diag-app-links">' + links.map(function (link) {
+      const label = link.name || link.kind || "link";
+      const kind = link.kind && link.kind !== label ? ' <small>' + h(link.kind) + '</small>' : "";
+      return '<a class="diag-link" href="' + h(link.url) + '" target="_blank" rel="noopener">' + h(label) + kind + '</a>';
+    }).join("") + '</div>';
+  }
+
   function appCard(report, meta) {
     const probeList = (report.probes || []).map(probeRow).join("");
+    const links = appLinks(meta && meta.links);
     const findings = (report.findings || []).map(findingBlock).join("");
     const verdict = report.verdict || "info";
     const icon = appIcon(meta && meta.icon);
@@ -69,6 +79,7 @@
         '<div><span class="section-kicker">' + h(report.env || "app") + '</span><h2>' + icon + h(report.target) + '</h2><p class="muted">' + h(report.summary || "") + '</p></div>' +
         '<div class="diag-app-meta"><span class="pill ' + tone(verdict) + '">' + h(verdict) + '</span><span class="muted small">' + h(duration(report.duration_ns)) + '</span></div>' +
       '</header>' +
+      links +
       (probeList ? '<ul class="diag-probes">' + probeList + '</ul>' : "") +
       (findings ? '<details class="diag-app-findings"' + (verdict === "critical" ? " open" : "") + '><summary>' + (report.findings || []).length + ' finding' + ((report.findings || []).length === 1 ? "" : "s") + '</summary><div class="diag-list">' + findings + '</div></details>' : '<p class="muted small">No finding on this app.</p>') +
       '</article>';

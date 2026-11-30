@@ -1175,7 +1175,7 @@
       : "No sources returned data. Check your kubeconfigs, SSH config, Git roots, and registries.");
     const tips = query
       ? '<span class="badge mono">remove a filter</span><span class="badge mono">git api</span>' +
-        '<span class="badge mono">vm supervision</span><span class="badge mono">pkg ghcr</span>'
+        '<span class="badge mono">vm myapp</span><span class="badge mono">pkg ghcr</span>'
       : '<span class="badge mono">check your config</span><span class="badge mono">hop config git add</span>';
     resultsBody.innerHTML =
       '<div class="empty"><div class="empty-mark">?</div>' +

@@ -251,3 +251,53 @@ func TestServerCheckTickStartsCheck(t *testing.T) {
 		t.Fatalf("check did not start: checking=%v name=%q", next.checking, next.checkName)
 	}
 }
+
+func TestServerAddVMForm(t *testing.T) {
+	var saved map[string]any
+	model := NewServers(ServerOptions{
+		SaveServer: func(item map[string]any) error {
+			saved = item
+			return nil
+		},
+	})
+	updated, _ := model.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	updated, _ = updated.Update(keyRunes("a"))
+	next := updated.(ServerModel)
+	if next.form == nil {
+		t.Fatal("a did not open the VM form")
+	}
+	next.form.fields[0].input.SetValue("db01")
+	next.form.fields[4].input.SetValue("10.0.0.12")
+	next.form.fields[5].input.SetValue("deploy")
+	next.form.fields[9].checked = true
+	next.form.fields[11].input.SetValue("db, prod")
+	updated, _ = next.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	next = updated.(ServerModel)
+	if next.form != nil {
+		t.Fatalf("form still open: %s", next.form.err)
+	}
+	if saved["name"] != "db01" || saved["host"] != "10.0.0.12" || saved["disable_metrics"] != true {
+		t.Fatalf("saved = %+v", saved)
+	}
+}
+
+func TestServerDeleteConfirmation(t *testing.T) {
+	var deleted string
+	model := NewServers(ServerOptions{
+		DeleteServer: func(name string) error {
+			deleted = name
+			return nil
+		},
+	})
+	model.hits = []servers.Hit{{Server: servers.Server{Name: "web01"}}}
+	updated, _ := model.Update(keyRunes("D"))
+	next := updated.(ServerModel)
+	if next.confirmDelete != "web01" {
+		t.Fatalf("confirmDelete = %q", next.confirmDelete)
+	}
+	updated, _ = next.Update(keyRunes("y"))
+	next = updated.(ServerModel)
+	if deleted != "web01" || next.confirmDelete != "" {
+		t.Fatalf("deleted=%q confirm=%q", deleted, next.confirmDelete)
+	}
+}

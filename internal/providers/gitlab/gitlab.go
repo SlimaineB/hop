@@ -68,6 +68,18 @@ type Project struct {
 	Provider          string `json:"provider,omitempty"`
 }
 
+// Group is a GitLab group returned by the group search API.
+type Group struct {
+	ID          int    `json:"id"`
+	Name        string `json:"name"`
+	Path        string `json:"path"`
+	FullPath    string `json:"full_path"`
+	Description string `json:"description,omitempty"`
+	WebURL      string `json:"web_url"`
+	Visibility  string `json:"visibility,omitempty"`
+	Provider    string `json:"provider,omitempty"`
+}
+
 func New(id string, cfg config.ProviderConfig) (providers.TicketProvider, error) {
 	provider, err := NewClient(id, cfg)
 	if err != nil {
@@ -302,6 +314,70 @@ func (p *Provider) SearchProjects(ctx context.Context, query string, limit int) 
 		projects = projects[:limit]
 	}
 	return projects, nil
+}
+
+// SearchGroups finds GitLab groups visible to the configured token.
+func (p *Provider) SearchGroups(ctx context.Context, query string, limit int) ([]Group, error) {
+	if limit <= 0 {
+		limit = 20
+	}
+	if limit > 100 {
+		limit = 100
+	}
+	params := url.Values{}
+	params.Set("per_page", strconv.Itoa(limit))
+	params.Set("order_by", "name")
+	params.Set("sort", "asc")
+	if search := strings.TrimSpace(query); search != "" {
+		params.Set("search", search)
+	}
+	var response []Group
+	endpoint := p.baseURL + "/api/v4/groups?" + params.Encode()
+	if err := p.do(ctx, http.MethodGet, endpoint, nil, &response); err != nil {
+		return nil, err
+	}
+	for i := range response {
+		response[i].Provider = p.id
+	}
+	if len(response) > limit {
+		response = response[:limit]
+	}
+	return response, nil
+}
+
+// GroupProjects lists the projects of one group, including subgroups.
+func (p *Provider) GroupProjects(ctx context.Context, group, query string, limit int) ([]Project, error) {
+	group = strings.Trim(strings.TrimSpace(group), "/")
+	if group == "" {
+		return nil, fmt.Errorf("group is required")
+	}
+	if limit <= 0 {
+		limit = 50
+	}
+	if limit > 100 {
+		limit = 100
+	}
+	params := url.Values{}
+	params.Set("per_page", strconv.Itoa(limit))
+	params.Set("order_by", "last_activity_at")
+	params.Set("sort", "desc")
+	params.Set("simple", "true")
+	params.Set("include_subgroups", "true")
+	if search := strings.TrimSpace(query); search != "" {
+		params.Set("search", search)
+	}
+	var response []Project
+	endpoint := p.baseURL + "/api/v4/groups/" + escapeProject(group) + "/projects?" + params.Encode()
+	if err := p.do(ctx, http.MethodGet, endpoint, nil, &response); err != nil {
+		return nil, err
+	}
+	for i := range response {
+		response[i].Provider = p.id
+	}
+	if len(response) > limit {
+		response = response[:limit]
+	}
+	return response, nil
 }
 
 type issueScope struct {

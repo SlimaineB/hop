@@ -18,14 +18,6 @@
   const contextsList = el("config-contexts-list");
   const contextsNote = el("config-contexts-note");
   const contextsSave = el("config-contexts-save");
-  const loginsSection = el("config-logins");
-  const loginsList = el("config-logins-list");
-  const loginsNote = el("config-logins-note");
-  const loginForm = el("config-login-form");
-  const loginName = el("config-login-name");
-  const loginTitle = el("config-login-title");
-  const loginCommand = el("config-login-command");
-  const loginDescription = el("config-login-description");
   const visualPane = el("config-visual-pane");
   const yamlPane = el("config-yaml-pane");
   const visualSections = el("config-visual-sections");
@@ -35,6 +27,7 @@
     ["servers", "Servers"],
     ["shortcuts", "Shortcuts"],
     ["providers", "Providers"],
+    ["login", "Login providers"],
     ["kubeconfigs", "Kubeconfigs"],
     ["workspaces", "Workspaces"],
     ["git_roots", "Git roots"],
@@ -53,9 +46,9 @@
     kubeContexts: null,
     kubeDirty: false,
     kubeReadOnly: false,
-    loginReadOnly: false,
     visualReadOnly: false,
-    visual: null
+    visual: null,
+    deepLinkApplied: false
   };
 
   function setStatus(text, tone) {
@@ -221,117 +214,6 @@
       });
   }
 
-  function renderLogins(view) {
-    if (!loginsSection || !loginsList) return;
-    const services = (view && view.services) || [];
-    const readOnly = Boolean(view && view.read_only);
-    state.loginReadOnly = readOnly;
-    loginsList.textContent = "";
-    services.forEach(function (service) {
-      const item = document.createElement("div");
-      item.className = "config-context-item config-login-item";
-      const name = document.createElement("span");
-      name.className = "context-name";
-      name.textContent = service.title && service.title !== service.name ? service.name + " · " + service.title : service.name;
-      const meta = document.createElement("span");
-      meta.className = "context-meta";
-      meta.textContent = service.source === "config" ? "custom" : "builtin";
-      const command = document.createElement("span");
-      command.className = "config-login-command";
-      command.textContent = service.command;
-      command.title = service.description || service.command;
-      item.appendChild(name);
-      item.appendChild(meta);
-      item.appendChild(command);
-      if (service.source === "config" && !readOnly) {
-        const remove = document.createElement("button");
-        remove.type = "button";
-        remove.className = "config-login-remove";
-        remove.textContent = "Remove";
-        remove.addEventListener("click", function () { removeLogin(service.name); });
-        item.appendChild(remove);
-      }
-      loginsList.appendChild(item);
-    });
-    if (loginsNote) {
-      loginsNote.textContent = readOnly
-        ? "This instance has no editable config file; builtins only."
-        : "Builtins (aws, gh, gcloud, az, docker, vault) are always available. Add your own command below.";
-    }
-    loginsSection.hidden = false;
-    if (loginForm) loginForm.hidden = readOnly;
-  }
-
-  function loadLogins() {
-    if (!loginsSection) return;
-    fetch("/api/config/logins", { headers: { Accept: "application/json" } })
-      .then(function (response) {
-        return response.json().catch(function () { return {}; }).then(function (body) {
-          if (!response.ok) throw new Error(body.error || "login providers request failed");
-          return body;
-        });
-      })
-      .then(renderLogins)
-      .catch(function (error) {
-        loginsSection.hidden = false;
-        loginsList.textContent = "";
-        const empty = document.createElement("p");
-        empty.className = "config-context-empty";
-        empty.textContent = error.message;
-        loginsList.appendChild(empty);
-      });
-  }
-
-  function submitLogin(event) {
-    event.preventDefault();
-    if (state.loginReadOnly) return;
-    const payload = {
-      name: loginName.value.trim(),
-      title: loginTitle.value.trim(),
-      command: loginCommand.value.trim(),
-      description: loginDescription.value.trim()
-    };
-    if (!payload.name || !payload.command) {
-      setMessage("Login name and command are required.", "err");
-      return;
-    }
-    fetch("/api/config/logins", {
-      method: "POST",
-      headers: { Accept: "application/json", "Content-Type": "application/json" },
-      body: JSON.stringify(payload)
-    })
-      .then(function (response) {
-        return response.json().catch(function () { return {}; }).then(function (body) {
-          if (!response.ok) throw new Error(body.error || "save failed");
-          return body;
-        });
-      })
-      .then(function (view) {
-        renderLogins(view);
-        loginForm.reset();
-        setMessage("Login provider saved. Reloading config…", "ok");
-        load();
-      })
-      .catch(function (error) { setMessage(error.message, "err"); });
-  }
-
-  function removeLogin(name) {
-    if (!window.confirm("Remove login provider \"" + name + "\"?")) return;
-    fetch("/api/config/logins?name=" + encodeURIComponent(name), { method: "DELETE", headers: { Accept: "application/json" } })
-      .then(function (response) {
-        return response.json().catch(function () { return {}; }).then(function (body) {
-          if (!response.ok) throw new Error(body.error || "remove failed");
-          return body;
-        });
-      })
-      .then(function (view) {
-        renderLogins(view);
-        setMessage("Login provider removed. Reloading config…", "ok");
-        load();
-      })
-      .catch(function (error) { setMessage(error.message, "err"); });
-  }
-
   function setTab(name) {
     tabButtons.forEach(function (button) {
       const active = button.dataset.tab === name;
@@ -369,6 +251,10 @@
     fields.forEach(function (field) {
       const input = form.querySelector('[data-key="' + field.key + '"]');
       if (!input) return;
+      if (field.type === "bool") {
+        item[field.key] = input.checked;
+        return;
+      }
       const raw = input.value.trim();
       if (field.type === "number") {
         if (raw !== "") item[field.key] = Number(raw);
@@ -390,10 +276,15 @@
       const caption = document.createElement("span");
       caption.textContent = field.label + (field.required ? " *" : "");
       const input = document.createElement("input");
-      input.type = field.type === "number" ? "number" : "text";
+      input.type = field.type === "number" ? "number" : field.type === "bool" ? "checkbox" : "text";
       input.dataset.key = field.key;
-      input.placeholder = field.placeholder || "";
-      input.value = fieldValue(item || {}, field);
+      if (field.type === "bool") {
+        input.checked = Boolean(item && item[field.key] === true);
+        label.classList.add("config-visual-checkbox");
+      } else {
+        input.placeholder = field.placeholder || "";
+        input.value = fieldValue(item || {}, field);
+      }
       if (field.required) input.required = true;
       label.appendChild(caption);
       label.appendChild(input);
@@ -428,6 +319,7 @@
     ((view && view.sections) || []).forEach(function (section) {
       const block = document.createElement("section");
       block.className = "config-contexts config-visual-section";
+      block.dataset.section = section.id;
       const head = document.createElement("div");
       head.className = "config-contexts-head";
       const titles = document.createElement("div");
@@ -441,9 +333,26 @@
       titles.appendChild(note);
       head.appendChild(titles);
       if (!state.visualReadOnly) {
+        (section.presets || []).forEach(function (preset) {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "ghost";
+          button.textContent = preset.label;
+          if (preset.description) button.title = preset.description;
+          button.addEventListener("click", function () {
+            const existing = block.querySelector(".config-visual-form");
+            if (existing) existing.remove();
+            const form = buildForm(section, preset.values || null);
+            const primary = form.querySelector("button.primary");
+            if (primary) primary.textContent = "Add";
+            block.appendChild(form);
+          });
+          head.appendChild(button);
+        });
         const add = document.createElement("button");
         add.type = "button";
         add.className = "ghost";
+        add.dataset.addSection = section.id;
         add.textContent = "Add";
         add.addEventListener("click", function () {
           const existing = block.querySelector(".config-visual-form");
@@ -499,6 +408,32 @@
       block.appendChild(list);
       visualSections.appendChild(block);
     });
+    openDeepLink();
+  }
+
+  function openDeepLink() {
+    if (state.deepLinkApplied || !visualSections) return;
+    const params = new URLSearchParams(window.location.search);
+    const id = params.get("section");
+    if (!id) {
+      state.deepLinkApplied = true;
+      return;
+    }
+    let target = null;
+    visualSections.querySelectorAll("[data-section]").forEach(function (block) {
+      if (block.dataset.section === id) target = block;
+    });
+    if (!target) return;
+    state.deepLinkApplied = true;
+    target.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (params.get("add") === "1") {
+      const add = target.querySelector("[data-add-section]");
+      if (add) {
+        add.click();
+        const form = target.querySelector(".config-visual-form");
+        if (form) form.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+    }
   }
 
   function loadVisual() {
@@ -595,7 +530,6 @@
     setBusy(false);
     updateDirty();
     loadKubeContexts();
-    loadLogins();
     loadVisual();
   }
 
@@ -663,7 +597,6 @@
         updateDirty();
         setStatus("saved", "ok");
         loadKubeContexts();
-        loadLogins();
         loadVisual();
       })
       .catch(function (error) {
@@ -692,7 +625,6 @@
   saveButton.addEventListener("click", save);
   reloadButton.addEventListener("click", reload);
   if (contextsSave) contextsSave.addEventListener("click", saveKubeContexts);
-  if (loginForm) loginForm.addEventListener("submit", submitLogin);
   tabButtons.forEach(function (button) {
     button.addEventListener("click", function () { setTab(button.dataset.tab); });
   });

@@ -107,3 +107,26 @@ apps:
 		t.Fatalf("rendered swagger = %q", rendered[2].URL)
 	}
 }
+
+func TestRenderedAppHostingLinks(t *testing.T) {
+	app := AppConfig{
+		Name: "checkout",
+		Links: []AppLinkConfig{
+			{Name: "vm", Kind: "server", Server: "prod-api-01"},
+			{Name: "kube", Kind: "kubernetes", Context: "prod-eu", Namespace: "payments"},
+		},
+	}
+	links := app.RenderedLinks()
+	if len(links) != 2 {
+		t.Fatalf("links = %+v", links)
+	}
+	if links[0].URL != "/server?name=prod-api-01" || links[0].Command != "hop server prod-api-01" {
+		t.Fatalf("server link = %+v", links[0])
+	}
+	if links[1].URL != "/kubernetes?q=context%3Aprod-eu+namespace%3Apayments" {
+		t.Fatalf("kube url = %q", links[1].URL)
+	}
+	if links[1].Command != "hop pod --context prod-eu --namespace payments" {
+		t.Fatalf("kube command = %q", links[1].Command)
+	}
+}

@@ -17,7 +17,7 @@ import (
 	"time"
 
 	"github.com/SlimaineB/hop/internal/config"
-	"github.com/SlimaineB/hop/internal/providers/gitlab"
+
 	"github.com/SlimaineB/hop/internal/search"
 )
 
@@ -67,7 +67,8 @@ type Service struct {
 	ttl       time.Duration
 	timeout   time.Duration
 	gitPath   string
-	remotes   []*gitlab.Provider
+	remotes   []remoteClient
+	paths     *pathCache
 
 	mu          sync.RWMutex
 	snapshot    []Repo
@@ -101,6 +102,7 @@ func New(cfg *config.Config) *Service {
 		service.loadRemotes(cfg)
 	}
 	service.gitPath, _ = exec.LookPath("git")
+	service.paths = newPathCache()
 	return service
 }
 
@@ -183,6 +185,7 @@ func (s *Service) Refresh(ctx context.Context) ([]Repo, error) {
 		}
 		return repos[i].Name < repos[j].Name
 	})
+	s.paths.Merge(repos)
 	s.mu.Lock()
 	s.snapshot = repos
 	s.snapshotSet = true

@@ -19,6 +19,7 @@ type serverData struct {
 	Diagnosis  *diag.Report
 	SSHCommand string
 	BackQuery  string
+	Checking   bool
 }
 
 func (s *Server) handleServers(w http.ResponseWriter, r *http.Request) {
@@ -63,18 +64,26 @@ func (s *Server) handleServer(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
-	defer cancel()
-	result := s.options.Servers.CheckServer(ctx, *server)
+	check := strings.EqualFold(r.URL.Query().Get("check"), "1") || strings.EqualFold(r.URL.Query().Get("check"), "true")
+	var result *servers.Check
+	var diagnosis *diag.Report
+	if check {
+		ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
+		defer cancel()
+		checked := s.options.Servers.CheckServer(ctx, *server)
+		result = &checked
+		diagnosis = s.diagEngine.DiagnoseServer(ctx, *server, checked, s.options.Servers)
+	}
 	command, _ := s.options.Servers.SSHCommand(server.Name)
 	s.render(w, http.StatusOK, "server.html", serverData{
 		Title:      server.Name,
-		Script:     "",
+		Script:     "server.js",
 		Server:     server,
-		Check:      &result,
-		Diagnosis:  s.diagEngine.DiagnoseServer(ctx, *server, result, s.options.Servers),
+		Check:      result,
+		Diagnosis:  diagnosis,
 		SSHCommand: command,
 		BackQuery:  r.URL.Query().Get("q"),
+		Checking:   !check,
 	})
 }
 

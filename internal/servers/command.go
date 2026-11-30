@@ -23,9 +23,7 @@ func (s *Service) RunCommand(ctx context.Context, server Server, command string)
 	if !server.SSHChecks {
 		return CommandResult{}, errors.New("SSH checks disabled")
 	}
-	args := append([]string{}, s.sshConfigArgs()...)
-	args = append(args, "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "LogLevel=ERROR")
-	args = append(args, sshTargetArgs(server)...)
+	args := s.sshArgs(server, "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "LogLevel=ERROR")
 	args = append(args, command)
 	commandCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()

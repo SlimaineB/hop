@@ -32,6 +32,7 @@ type configSummary struct {
 	Servers     int `json:"servers"`
 	Shortcuts   int `json:"shortcuts"`
 	Providers   int `json:"providers"`
+	Login       int `json:"login"`
 	Workspaces  int `json:"workspaces"`
 	Kubeconfigs int `json:"kubeconfigs"`
 	GitRoots    int `json:"git_roots"`
@@ -272,6 +273,7 @@ func summarizeConfig(data []byte) (configSummary, error) {
 		Servers:     len(cfg.Servers),
 		Shortcuts:   len(cfg.Shortcuts),
 		Providers:   len(cfg.Providers),
+		Login:       len(cfg.Login.Services),
 		Workspaces:  len(cfg.Workspaces),
 		Kubeconfigs: len(cfg.Kube.Kubeconfigs),
 		GitRoots:    len(cfg.Git.Roots),

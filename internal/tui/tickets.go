@@ -12,6 +12,7 @@ import (
 // TicketItem is one ticket shown by the ticket manager.
 type TicketItem struct {
 	Provider string
+	Type     string
 	Key      string
 	Title    string
 	Status   string
@@ -497,12 +498,32 @@ func (m TicketsModel) View() string {
 	height := max(18, m.height)
 	header := m.headerView(width)
 	footer := m.footerView(width)
-	bodyHeight := height - lipgloss.Height(header) - lipgloss.Height(footer) - 2
-	if bodyHeight < 5 {
-		bodyHeight = 5
+	bodyHeight := height - lipgloss.Height(header) - lipgloss.Height(footer) - 1
+	if bodyHeight < 6 {
+		bodyHeight = 6
 	}
-	body := m.listView(width, bodyHeight)
-	return styleBox.Width(max(56, width-2)).Render(header + "\n" + body + "\n" + footer)
+	listWidth := width * 50 / 100
+	if listWidth < 42 {
+		listWidth = 42
+	}
+	if listWidth > width-36 {
+		listWidth = width - 36
+	}
+	if listWidth < 30 {
+		listWidth = 30
+	}
+	previewWidth := width - listWidth - 1
+	if previewWidth < 30 {
+		previewWidth = 30
+		listWidth = max(28, width-previewWidth-1)
+	}
+	body := lipgloss.JoinHorizontal(
+		lipgloss.Top,
+		m.listView(listWidth, bodyHeight),
+		" ",
+		m.previewView(previewWidth, bodyHeight),
+	)
+	return strings.Join([]string{header, body, footer}, "\n")
 }
 
 func (m TicketsModel) headerView(width int) string {
@@ -520,12 +541,13 @@ func (m TicketsModel) headerView(width int) string {
 }
 
 func (m TicketsModel) listView(width, height int) string {
-	content := make([]string, 0, height)
+	rows := max(1, height-2)
+	content := []string{styleSection.Render(clip(fmt.Sprintf("TICKETS  %d", len(m.hits)), width-4))}
 	if len(m.hits) == 0 {
 		switch {
 		case len(m.opts.Providers) == 0:
 			content = append(content, styleMuted.Render("  no ticket providers configured"))
-			content = append(content, styleDim.Render("  add providers.jira or providers.gitlab to your hop config"))
+			content = append(content, styleDim.Render(clip("  add providers.jira, providers.gitlab or providers.github to your hop config", width-4)))
 		case m.searching:
 			content = append(content, styleMuted.Render("  searching…"))
 		default:
@@ -534,38 +556,63 @@ func (m TicketsModel) listView(width, height int) string {
 		}
 	}
 	start := m.offset
-	if start > len(m.hits)-1 {
-		start = max(0, len(m.hits)-1)
+	if start > len(m.hits) {
+		start = len(m.hits)
 	}
-	end := min(len(m.hits), start+height)
-	for i := start; i < end; i++ {
+	for i := start; i < len(m.hits) && len(content) < rows+1; i++ {
 		item := m.hits[i]
-		marker := "  "
-		if i == m.cursor {
-			marker = styleCursor.Render("› ")
-		}
-		key := item.Key
-		if i == m.cursor {
-			key = styleSelected.Render(" " + key + " ")
-		}
-		line := marker + key + "  " + item.Title
-		content = append(content, clip(line, width))
-		meta := []string{item.Provider}
+		badge := styleDim.Render("●")
 		if item.Status != "" {
-			meta = append(meta, item.Status)
+			badge = styleQuery.Render("●")
 		}
-		if item.Updated != "" {
-			meta = append(meta, item.Updated)
+		keyWidth := max(12, width/3-2)
+		line := badge + " " + padRight(clip(item.Key, keyWidth), keyWidth)
+		remaining := width - 4 - lipgloss.Width(line) - 2
+		if remaining > 4 {
+			line += " " + styleMuted.Render(clip(item.Title, remaining))
 		}
-		content = append(content, "  "+styleDim.Render(clip(strings.Join(meta, " · "), width-2)))
+		if i == m.cursor {
+			content = append(content, styleCursor.Render("▸ ")+styleSelected.Render(clip(line, width-6)))
+		} else {
+			content = append(content, "  "+clip(line, width-6))
+		}
 	}
-	for len(content) < height {
+	for len(content) < rows {
 		content = append(content, "")
 	}
-	if len(content) > height {
-		content = content[:height]
+	return styleBox.Width(width - 2).Height(height).Render(strings.Join(content, "\n"))
+}
+
+func (m TicketsModel) previewView(width, height int) string {
+	item, ok := m.selected()
+	if !ok {
+		return styleBox.Width(width - 2).Height(height).Render(styleMuted.Render("select a ticket"))
 	}
-	return strings.Join(content, "\n")
+	lines := []string{
+		styleTitle.Render(item.Key),
+		styleMuted.Render("ticket"),
+		"",
+		styleSection.Render("DETAIL"),
+		styleMuted.Render("provider ") + dashTUI(item.Provider),
+		styleMuted.Render("status   ") + dashTUI(item.Status),
+		styleMuted.Render("updated  ") + dashTUI(item.Updated),
+		"",
+		styleSection.Render("TITLE"),
+	}
+	for _, line := range wrapTicketText(item.Title, max(16, width-4)) {
+		lines = append(lines, line)
+	}
+	if item.URL != "" {
+		lines = append(lines, "", styleSection.Render("URL"), styleMuted.Render(clip(item.URL, max(16, width-4))))
+	}
+	lines = append(lines, "", styleDim.Render("enter opens · y copies the key · n creates a ticket"))
+	for len(lines) < height {
+		lines = append(lines, "")
+	}
+	if len(lines) > height {
+		lines = lines[:height]
+	}
+	return styleBox.Width(width - 2).Height(height).Render(strings.Join(lines, "\n"))
 }
 
 func (m TicketsModel) footerView(width int) string {
@@ -620,4 +667,33 @@ func (m TicketsModel) helpView() string {
 		styleHelpKey.Render("q") + styleDim.Render("           quit"),
 	}
 	return styleBox.Width(max(60, m.width-2)).Render(strings.Join(lines, "\n"))
+}
+
+func wrapTicketText(value string, width int) []string {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return []string{dashTUI("")}
+	}
+	words := strings.Fields(value)
+	lines := make([]string, 0, len(words)/4+1)
+	current := ""
+	for _, word := range words {
+		if current == "" {
+			current = word
+			continue
+		}
+		if lipgloss.Width(current)+1+lipgloss.Width(word) > width {
+			lines = append(lines, clip(current, width))
+			current = word
+			continue
+		}
+		current += " " + word
+	}
+	if current != "" {
+		lines = append(lines, clip(current, width))
+	}
+	if len(lines) == 0 {
+		lines = append(lines, "")
+	}
+	return lines
 }

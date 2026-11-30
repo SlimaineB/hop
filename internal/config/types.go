@@ -31,26 +31,27 @@ func (d Duration) MarshalYAML() (any, error) {
 }
 
 type Config struct {
-	Kube        Kube                      `yaml:"kube"`
-	UI          UI                        `yaml:"ui"`
-	Search      Search                    `yaml:"search"`
-	Links       Links                     `yaml:"links"`
-	Workspaces  []Workspace               `yaml:"workspaces"`
-	SSHConfig   string                    `yaml:"ssh_config,omitempty"`
-	Servers     []ServerConfig            `yaml:"servers,omitempty"`
-	Apps        []AppConfig               `yaml:"apps,omitempty"`
-	Containers  Containers                `yaml:"containers,omitempty"`
-	Shortcuts   []ShortcutConfig          `yaml:"shortcuts,omitempty"`
-	Issues      IssuesConfig              `yaml:"issues,omitempty"`
-	Providers   map[string]ProviderConfig `yaml:"providers,omitempty"`
-	Git         Git                       `yaml:"git,omitempty"`
-	Packages    Packages                  `yaml:"packages,omitempty"`
-	Plugins     []PluginConfig            `yaml:"plugins,omitempty"`
-	Files       Files                     `yaml:"files,omitempty"`
-	S3          S3Files                   `yaml:"s3,omitempty"`
-	Login       Login                     `yaml:"login,omitempty"`
-	Sources     Sources                   `yaml:"sources,omitempty"`
-	Diagnostics Diagnostics               `yaml:"diagnostics,omitempty"`
+	Kube         Kube                      `yaml:"kube"`
+	UI           UI                        `yaml:"ui"`
+	Search       Search                    `yaml:"search"`
+	Links        Links                     `yaml:"links"`
+	Workspaces   []Workspace               `yaml:"workspaces"`
+	SSHConfig    string                    `yaml:"ssh_config,omitempty"`
+	IdentityFile string                    `yaml:"identity_file,omitempty"`
+	Servers      []ServerConfig            `yaml:"servers,omitempty"`
+	Apps         []AppConfig               `yaml:"apps,omitempty"`
+	Containers   Containers                `yaml:"containers,omitempty"`
+	Shortcuts    []ShortcutConfig          `yaml:"shortcuts,omitempty"`
+	Issues       IssuesConfig              `yaml:"issues,omitempty"`
+	Providers    map[string]ProviderConfig `yaml:"providers,omitempty"`
+	Git          Git                       `yaml:"git,omitempty"`
+	Packages     Packages                  `yaml:"packages,omitempty"`
+	Plugins      []PluginConfig            `yaml:"plugins,omitempty"`
+	Files        Files                     `yaml:"files,omitempty"`
+	S3           S3Files                   `yaml:"s3,omitempty"`
+	Login        Login                     `yaml:"login,omitempty"`
+	Sources      Sources                   `yaml:"sources,omitempty"`
+	Diagnostics  Diagnostics               `yaml:"diagnostics,omitempty"`
 }
 
 type Sources struct {
@@ -135,19 +136,22 @@ type ContainerEngineConfig struct {
 }
 
 type ServerConfig struct {
-	Name          string   `yaml:"name"`
-	SSH           string   `yaml:"ssh,omitempty"`
-	Host          string   `yaml:"host,omitempty"`
-	User          string   `yaml:"user,omitempty"`
-	Port          int      `yaml:"port,omitempty"`
-	ProxyJump     string   `yaml:"proxy_jump,omitempty"`
-	Env           string   `yaml:"env,omitempty"`
-	Tags          []string `yaml:"tags,omitempty"`
-	MetricsURL    string   `yaml:"metrics_url,omitempty"`
-	HealthURL     string   `yaml:"health_url,omitempty"`
-	SSHChecks     *bool    `yaml:"ssh_checks,omitempty"`
-	NetworkChecks *bool    `yaml:"network_checks,omitempty"`
-	CheckPorts    []int    `yaml:"check_ports,omitempty"`
+	Name           string   `yaml:"name"`
+	SSH            string   `yaml:"ssh,omitempty"`
+	Host           string   `yaml:"host,omitempty"`
+	User           string   `yaml:"user,omitempty"`
+	Port           int      `yaml:"port,omitempty"`
+	ProxyJump      string   `yaml:"proxy_jump,omitempty"`
+	SSHConfig      string   `yaml:"ssh_config,omitempty"`
+	IdentityFile   string   `yaml:"identity_file,omitempty"`
+	Env            string   `yaml:"env,omitempty"`
+	Tags           []string `yaml:"tags,omitempty"`
+	MetricsURL     string   `yaml:"metrics_url,omitempty"`
+	DisableMetrics bool     `yaml:"disable_metrics,omitempty"`
+	HealthURL      string   `yaml:"health_url,omitempty"`
+	SSHChecks      *bool    `yaml:"ssh_checks,omitempty"`
+	NetworkChecks  *bool    `yaml:"network_checks,omitempty"`
+	CheckPorts     []int    `yaml:"check_ports,omitempty"`
 }
 
 type Kube struct {

@@ -16,7 +16,7 @@ func Catalog() []Info {
 		{ID: "containers", Title: "Containers", Kind: "containers", Description: "Docker and Podman containers", Selectors: []string{"container", "containers", "ctr", "docker", "podman"}},
 		{ID: "files", Title: "Files", Kind: "files", Description: "Local and SSH files; list, copy and serve over HTTP", Selectors: []string{"file", "files", "fs"}},
 		{ID: "s3", Title: "S3", Kind: "s3", Description: "S3 buckets and objects through the aws CLI", Selectors: []string{"s3", "bucket", "buckets"}},
-		{ID: "repos", Title: "Repositories", Kind: "repos", Description: "Local Git repositories with GitHub/GitLab links; GitLab search with hop git --remote", Selectors: []string{"git", "repos"}},
+		{ID: "repos", Title: "Repositories", Kind: "repos", Description: "Local Git repositories with GitHub/GitLab links; GitLab search and clone with hop git", Selectors: []string{"git", "repos"}},
 		{ID: "packages", Title: "Packages", Kind: "packages", Description: "Container images and tags from GHCR, GitLab, and registries", Selectors: []string{"pkg", "packages", "registry"}},
 		{ID: "tickets", Title: "Tickets", Kind: "tickets", Description: "Issue tracker tickets (network, opt-in per search)", Selectors: []string{"ticket", "tickets", "issue", "issues"}},
 		{ID: "shortcuts", Title: "Shortcuts", Kind: "shortcuts", Description: "Browser shortcuts from the hop config", Selectors: []string{"link", "links", "shortcut", "shortcuts"}},

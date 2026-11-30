@@ -245,6 +245,7 @@ func (a *App) runTicketsTUI(cfg *config.Config, set *providers.Set) error {
 			}
 			return tui.TicketItem{
 				Provider: ticket.Provider,
+				Type:     provider.Type(),
 				Key:      ticket.Key,
 				Title:    ticket.Title,
 				Status:   ticket.Status,
@@ -308,6 +309,7 @@ func searchTicketItems(ctx context.Context, set *providers.Set, query string) ([
 			}
 			items = append(items, tui.TicketItem{
 				Provider: ticket.Provider,
+				Type:     provider.Type(),
 				Key:      ticket.Key,
 				Title:    ticket.Title,
 				Status:   ticket.Status,
@@ -545,7 +547,7 @@ func ticketKeyLike(value string) bool {
 	if strings.ContainsAny(value, "#") || regexpTicketKey.MatchString(value) {
 		return true
 	}
-	return strings.Contains(value, "/-/issues/") || strings.Contains(value, "/browse/")
+	return strings.Contains(value, "/-/issues/") || strings.Contains(value, "/issues/") || strings.Contains(value, "/browse/")
 }
 
 func selectProvider(cmd *cobra.Command, set *providers.Set, defaultID, forced, action string) (providers.TicketProvider, error) {

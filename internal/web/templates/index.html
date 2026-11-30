@@ -2,11 +2,18 @@
 {{template "head" .}}
 {{if .ShowProviders}}<script type="application/json" id="provider-data">{{json .Providers}}</script>{{end}}
 <section class="page-head">
-  <div>
+  <div class="page-head-main">
     <p class="eyebrow">{{if .Eyebrow}}{{.Eyebrow}}{{else}}hop{{end}}</p>
     <h1>{{if .Heading}}{{.Heading}}{{else}}Search{{end}}</h1>
   </div>
-  {{if .Lede}}<p class="page-lede">{{.Lede}}</p>{{end}}
+  <div class="page-head-side">
+    {{if .Lede}}<p class="page-lede">{{.Lede}}</p>{{end}}
+    {{if .ConfigActions}}
+    <div class="page-head-actions">
+      {{range .ConfigActions}}<a class="{{if .Primary}}primary config-action{{else}}ghost config-action{{end}}" href="{{.Href}}">{{.Label}}</a>{{end}}
+    </div>
+    {{end}}
+  </div>
 </section>
 
 <section class="search-panel" aria-label="Search">
@@ -35,7 +42,7 @@
     <span><kbd>Space</kbd> or <kbd>Tab</kbd> separates filters</span>
     <span><kbd>Enter</kbd> starts the search</span>
     <span><kbd>⌫</kbd> removes the last filter</span>
-    {{if not .Source}}<span class="hint-mono">ns:dev · env:prod · label:app=api · vm supervision · git api · pkg ghcr</span>{{end}}
+    {{if not .Source}}<span class="hint-mono">ns:dev · env:prod · label:app=api · vm myapp · git api · pkg ghcr</span>{{end}}
   </div>
 </section>
 

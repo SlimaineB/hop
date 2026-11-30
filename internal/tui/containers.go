@@ -3,6 +3,7 @@ package tui
 import (
 	"fmt"
 	"os/exec"
+	"sort"
 	"strings"
 
 	"github.com/charmbracelet/bubbles/textinput"
@@ -12,13 +13,15 @@ import (
 
 // ContainerItem is one Docker or Podman container shown by the manager.
 type ContainerItem struct {
-	Engine  string
-	Name    string
-	Image   string
-	State   string
-	Status  string
-	Ports   string
-	Project string
+	Engine     string
+	EngineType string
+	Name       string
+	Image      string
+	State      string
+	Status     string
+	Ports      string
+	Project    string
+	Service    string
 }
 
 // ContainerOptions wires the container manager to the CLI.
@@ -287,7 +290,7 @@ func matchesContainer(item ContainerItem, terms []string) bool {
 		return true
 	}
 	haystack := strings.ToLower(strings.Join([]string{
-		item.Engine, item.Name, item.Image, item.State, item.Status, item.Ports, item.Project,
+		item.Engine, item.EngineType, item.Name, item.Image, item.State, item.Status, item.Ports, item.Project, item.Service,
 	}, " "))
 	for _, term := range terms {
 		if !strings.Contains(haystack, term) {
@@ -352,16 +355,54 @@ func (m ContainersModel) View() string {
 	height := max(18, m.height)
 	header := m.headerView(width)
 	footer := m.footerView(width)
-	bodyHeight := height - lipgloss.Height(header) - lipgloss.Height(footer) - 2
-	if bodyHeight < 5 {
-		bodyHeight = 5
+	bodyHeight := height - lipgloss.Height(header) - lipgloss.Height(footer) - 1
+	if bodyHeight < 6 {
+		bodyHeight = 6
 	}
-	body := m.listView(width, bodyHeight)
-	return styleBox.Width(max(56, width-2)).Render(header + "\n" + body + "\n" + footer)
+	listWidth := width * 50 / 100
+	if listWidth < 42 {
+		listWidth = 42
+	}
+	if listWidth > width-36 {
+		listWidth = width - 36
+	}
+	if listWidth < 30 {
+		listWidth = 30
+	}
+	previewWidth := width - listWidth - 1
+	if previewWidth < 30 {
+		previewWidth = 30
+		listWidth = max(28, width-previewWidth-1)
+	}
+	body := lipgloss.JoinHorizontal(
+		lipgloss.Top,
+		m.listView(listWidth, bodyHeight),
+		" ",
+		m.previewView(previewWidth, bodyHeight),
+	)
+	return strings.Join([]string{header, body, footer}, "\n")
 }
 
 func (m ContainersModel) headerView(width int) string {
 	line := styleTitle.Render("hop · containers") + "  " + styleChip.Render(fmt.Sprintf("%d found", len(m.all)))
+	counts := map[string]int{}
+	for _, item := range m.all {
+		label := item.EngineType
+		if label == "" {
+			label = item.Engine
+		}
+		if label != "" {
+			counts[label]++
+		}
+	}
+	labels := make([]string, 0, len(counts))
+	for label := range counts {
+		labels = append(labels, label)
+	}
+	sort.Strings(labels)
+	for _, label := range labels {
+		line += " " + styleChip.Render(fmt.Sprintf("%d %s", counts[label], label))
+	}
 	filter := styleMuted.Render("type to filter")
 	if m.editing {
 		filter = m.input.View()
@@ -372,55 +413,95 @@ func (m ContainersModel) headerView(width int) string {
 }
 
 func (m ContainersModel) listView(width, height int) string {
-	content := make([]string, 0, height)
+	rows := max(1, height-2)
+	content := []string{styleSection.Render(clip(fmt.Sprintf("CONTAINERS  %d", len(m.hits)), width-4))}
 	if len(m.hits) == 0 {
 		content = append(content, styleMuted.Render("  no containers found"))
 		hint := m.opts.EmptyHint
 		if hint == "" {
 			hint = "start a container with Docker or Podman, then press r"
 		}
-		content = append(content, styleDim.Render("  "+hint))
+		content = append(content, styleDim.Render(clip("  "+hint, width-4)))
 	}
 	start := m.offset
-	if start > len(m.hits)-1 {
-		start = max(0, len(m.hits)-1)
+	if start > len(m.hits) {
+		start = len(m.hits)
 	}
-	end := min(len(m.hits), start+height)
-	for i := start; i < end; i++ {
+	for i := start; i < len(m.hits) && len(content) < rows+1; i++ {
 		item := m.hits[i]
-		marker := "  "
-		if i == m.cursor {
-			marker = styleCursor.Render("› ")
-		}
-		name := item.Name
-		if i == m.cursor {
-			name = styleSelected.Render(" " + name + " ")
-		}
 		state := item.State
 		if state == "" {
 			state = "unknown"
 		}
-		line := marker + name + "  " + stateStyleForContainer(state).Render(state) + "  " + styleDim.Render(clip(item.Image, max(16, width-40)))
-		content = append(content, clip(line, width))
-		meta := []string{item.Engine}
-		if item.Status != "" {
-			meta = append(meta, item.Status)
+		badge := stateStyleForContainer(state).Render("●")
+		nameWidth := max(12, width/2-2)
+		line := badge + " " + padRight(clip(item.Name, nameWidth), nameWidth)
+		remaining := width - 4 - lipgloss.Width(line) - 2
+		if remaining > 4 {
+			label := state
+			if item.EngineType != "" {
+				label += " · " + item.EngineType
+			} else if item.Engine != "" {
+				label += " · " + item.Engine
+			}
+			line += " " + styleMuted.Render(clip(label, remaining))
 		}
-		if item.Ports != "" {
-			meta = append(meta, item.Ports)
+		if i == m.cursor {
+			content = append(content, styleCursor.Render("▸ ")+styleSelected.Render(clip(line, width-6)))
+		} else {
+			content = append(content, "  "+clip(line, width-6))
 		}
-		if item.Project != "" {
-			meta = append(meta, item.Project)
-		}
-		content = append(content, "  "+styleDim.Render(clip(strings.Join(meta, " · "), width-2)))
 	}
-	for len(content) < height {
+	for len(content) < rows {
 		content = append(content, "")
 	}
-	if len(content) > height {
-		content = content[:height]
+	return styleBox.Width(width - 2).Height(height).Render(strings.Join(content, "\n"))
+}
+
+func (m ContainersModel) previewView(width, height int) string {
+	item, ok := m.selected()
+	if !ok {
+		return styleBox.Width(width - 2).Height(height).Render(styleMuted.Render("select a container"))
 	}
-	return strings.Join(content, "\n")
+	state := item.State
+	if state == "" {
+		state = "unknown"
+	}
+	engineType := item.EngineType
+	if engineType == "" {
+		engineType = item.Engine
+	}
+	if engineType == "" {
+		engineType = "container engine"
+	}
+	lines := []string{
+		styleTitle.Render(clip(item.Name, max(16, width-4))),
+		stateStyleForContainer(state).Render(state),
+		"",
+		styleSection.Render("CONTAINER"),
+		styleMuted.Render("engine   ") + dashTUI(item.Engine),
+		styleMuted.Render("type     ") + dashTUI(engineType),
+		styleMuted.Render("state    ") + dashTUI(state),
+		styleMuted.Render("status   ") + dashTUI(item.Status),
+		styleMuted.Render("image    ") + clip(dashTUI(item.Image), max(16, width-13)),
+	}
+	if item.Ports != "" {
+		lines = append(lines, styleMuted.Render("ports    ")+clip(item.Ports, max(16, width-13)))
+	}
+	if item.Project != "" {
+		lines = append(lines, styleMuted.Render("project  ")+clip(item.Project, max(16, width-13)))
+	}
+	if item.Service != "" {
+		lines = append(lines, styleMuted.Render("service  ")+clip(item.Service, max(16, width-13)))
+	}
+	lines = append(lines, "", styleDim.Render("enter logs · L follow · s shell · I inspect · S stats · y copy"))
+	for len(lines) < height {
+		lines = append(lines, "")
+	}
+	if len(lines) > height {
+		lines = lines[:height]
+	}
+	return styleBox.Width(width - 2).Height(height).Render(strings.Join(lines, "\n"))
 }
 
 func stateStyleForContainer(state string) lipgloss.Style {

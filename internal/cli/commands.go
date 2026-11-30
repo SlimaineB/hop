@@ -342,6 +342,7 @@ func (a *App) newConfigServerCommand() *cobra.Command {
 		checkPorts []int
 		noSSH      bool
 		noNetwork  bool
+		noMetrics  bool
 		asJSON     bool
 	)
 	add := &cobra.Command{
@@ -362,17 +363,18 @@ func (a *App) newConfigServerCommand() *cobra.Command {
 			}
 			allTags := append(append([]string{}, tags...), positionalTags...)
 			entry := config.ServerConfig{
-				Name:       name,
-				SSH:        strings.TrimSpace(sshAlias),
-				Host:       strings.TrimSpace(host),
-				User:       strings.TrimSpace(user),
-				Port:       port,
-				ProxyJump:  strings.TrimSpace(proxyJump),
-				Env:        strings.TrimSpace(env),
-				Tags:       allTags,
-				MetricsURL: strings.TrimSpace(metrics),
-				HealthURL:  strings.TrimSpace(health),
-				CheckPorts: checkPorts,
+				Name:           name,
+				SSH:            strings.TrimSpace(sshAlias),
+				Host:           strings.TrimSpace(host),
+				User:           strings.TrimSpace(user),
+				Port:           port,
+				ProxyJump:      strings.TrimSpace(proxyJump),
+				Env:            strings.TrimSpace(env),
+				Tags:           allTags,
+				MetricsURL:     strings.TrimSpace(metrics),
+				DisableMetrics: noMetrics,
+				HealthURL:      strings.TrimSpace(health),
+				CheckPorts:     checkPorts,
 			}
 			if noSSH {
 				disabled := false
@@ -405,6 +407,7 @@ func (a *App) newConfigServerCommand() *cobra.Command {
 	add.Flags().IntSliceVar(&checkPorts, "check-port", nil, "TCP ports to probe (comma separated or repeated)")
 	add.Flags().BoolVar(&noSSH, "no-ssh-checks", false, "disable SSH machine checks")
 	add.Flags().BoolVar(&noNetwork, "no-network-checks", false, "disable ping and TCP probes")
+	add.Flags().BoolVar(&noMetrics, "no-metrics", false, "disable the /metrics endpoint check")
 
 	list := &cobra.Command{
 		Use:   "list",

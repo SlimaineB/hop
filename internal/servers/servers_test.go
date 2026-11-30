@@ -67,9 +67,98 @@ func TestListMergesSSHAndConfig(t *testing.T) {
 	}
 }
 
+func TestServerSSHConfigAndIdentityOverrides(t *testing.T) {
+	dir := t.TempDir()
+	globalPath := filepath.Join(dir, "ssh_config")
+	if err := os.WriteFile(globalPath, []byte("Host alias\n  User global\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	overridePath := filepath.Join(dir, "ssh_config_override")
+	overrideConfig := `Host alias
+  HostName 10.9.9.9
+  User override
+  Port 2200
+`
+	if err := os.WriteFile(overridePath, []byte(overrideConfig), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	keyPath := filepath.Join(dir, "id_override")
+	cfg := &config.Config{
+		SSHConfig: globalPath,
+		Servers: []config.ServerConfig{{
+			Name:         "override",
+			SSH:          "alias",
+			SSHConfig:    overridePath,
+			IdentityFile: keyPath,
+		}},
+	}
+	cfg.Normalize()
+	service := New(cfg)
+
+	server, err := service.Find("override")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if server.Host != "10.9.9.9" || server.User != "override" || server.Port != 2200 {
+		t.Fatalf("server overrides not applied: %+v", server)
+	}
+	if server.SSHConfig != overridePath || server.IdentityFile != keyPath {
+		t.Fatalf("server paths = %+v", server)
+	}
+
+	args, err := service.SSHArgs("override")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(args) < 2 || args[0] != "-F" || args[1] != overridePath {
+		t.Fatalf("args = %v, want -F %s", args, overridePath)
+	}
+	if !contains(args, "-i") || !contains(args, keyPath) {
+		t.Fatalf("args = %v, want -i %s", args, keyPath)
+	}
+}
+
+func TestServerDisableMetrics(t *testing.T) {
+	cfg := &config.Config{
+		Servers: []config.ServerConfig{{
+			Name:           "db",
+			Host:           "10.0.0.9",
+			DisableMetrics: true,
+		}},
+	}
+	cfg.Normalize()
+	service := New(cfg)
+	server, err := service.Find("db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if server.MetricsURL != "" || !server.MetricsDisabled {
+		t.Fatalf("metrics = %q disabled=%t, want disabled", server.MetricsURL, server.MetricsDisabled)
+	}
+}
+
+func TestServerIdentityFallsBackToGlobal(t *testing.T) {
+	dir := t.TempDir()
+	globalKey := filepath.Join(dir, "id_global")
+	cfg := &config.Config{
+		IdentityFile: globalKey,
+		Servers:      []config.ServerConfig{{Name: "web", Host: "10.0.0.5", User: "ubuntu"}},
+	}
+	cfg.Normalize()
+	service := New(cfg)
+
+	args, err := service.SSHArgs("web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !contains(args, "-i") || !contains(args, globalKey) {
+		t.Fatalf("args = %v, want global -i %s", args, globalKey)
+	}
+}
+
 func TestSearchTagsAndVMSelector(t *testing.T) {
 	service := testService(t)
-	hits, err := service.Search("supervision uat vm", 20)
+	hits, err := service.Search("myapp uat vm", 20)
 	if err != nil {
 		t.Fatal(err)
 	}

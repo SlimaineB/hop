@@ -16,12 +16,13 @@ type S3Files struct {
 }
 
 type S3SourceConfig struct {
-	Name     string `yaml:"name,omitempty"`
-	Bucket   string `yaml:"bucket,omitempty"`
-	Prefix   string `yaml:"prefix,omitempty"`
-	Region   string `yaml:"region,omitempty"`
-	Profile  string `yaml:"profile,omitempty"`
-	Endpoint string `yaml:"endpoint,omitempty"`
+	Name      string `yaml:"name,omitempty"`
+	Bucket    string `yaml:"bucket,omitempty"`
+	Prefix    string `yaml:"prefix,omitempty"`
+	Region    string `yaml:"region,omitempty"`
+	Profile   string `yaml:"profile,omitempty"`
+	Endpoint  string `yaml:"endpoint,omitempty"`
+	PathStyle bool   `yaml:"path_style,omitempty"`
 }
 
 func normalizeS3(s3 *S3Files) {

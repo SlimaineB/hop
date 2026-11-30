@@ -336,9 +336,7 @@ func (s *Service) checkMachine(ctx context.Context, server Server) MachineInfo {
 	if isLocalHost(server.Host) {
 		cmd = exec.CommandContext(commandCtx, "sh", "-c", machineScript)
 	} else {
-		args := append([]string{}, s.sshConfigArgs()...)
-		args = append(args, "-o", "BatchMode=yes", "-o", "ConnectTimeout=3", "-o", "LogLevel=ERROR")
-		args = append(args, sshTargetArgs(server)...)
+		args := s.sshArgs(server, "-o", "BatchMode=yes", "-o", "ConnectTimeout=3", "-o", "LogLevel=ERROR")
 		cmd = exec.CommandContext(commandCtx, "ssh", args...)
 		cmd.Stdin = strings.NewReader(machineScript)
 	}

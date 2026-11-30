@@ -18,7 +18,7 @@ func TestReposEmptyViewAndAdd(t *testing.T) {
 	})
 	updated, _ := model.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	view := updated.View()
-	for _, needle := range []string{"hop · git", "no git repos found", "add a git repo path"} {
+	for _, needle := range []string{"hop · git", "no git repos found", "add a git repo"} {
 		if !strings.Contains(view, needle) {
 			t.Fatalf("view missing %q: %q", needle, view)
 		}
@@ -28,7 +28,7 @@ func TestReposEmptyViewAndAdd(t *testing.T) {
 	if form.form == nil {
 		t.Fatal("a did not open the add form")
 	}
-	form.form.input.SetValue("/tmp/repo")
+	form.form.inputs[0].SetValue("/tmp/repo")
 	updated, _ = form.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	if added != "/tmp/repo" {
 		t.Fatalf("added = %q", added)
@@ -108,5 +108,46 @@ func TestContainersEmptyView(t *testing.T) {
 		if !strings.Contains(view, needle) {
 			t.Fatalf("view missing %q: %q", needle, view)
 		}
+	}
+}
+
+func TestPackagesRegistryModeAndSave(t *testing.T) {
+	var saved map[string]any
+	model := NewPackages(PackageOptions{
+		Registries: []RegistryItem{{Name: "ghcr", Host: "ghcr.io", Type: "ghcr"}},
+		SaveRegistry: func(item map[string]any) error {
+			saved = item
+			return nil
+		},
+		ReloadRegistries: func() ([]RegistryItem, error) {
+			return []RegistryItem{{Name: "quay", Host: "quay.io", Type: "docker"}}, nil
+		},
+	})
+	updated, _ := model.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	updated, _ = updated.Update(keyRunes("R"))
+	view := updated.View()
+	for _, needle := range []string{"hop · registries", "REGISTRIES", "ghcr"} {
+		if !strings.Contains(view, needle) {
+			t.Fatalf("view missing %q: %q", needle, view)
+		}
+	}
+	updated, _ = updated.Update(keyRunes("a"))
+	form := updated.(PackagesModel)
+	if form.registryForm == nil {
+		t.Fatal("a did not open the registry form")
+	}
+	form.registryForm.fields[0].input.SetValue("quay")
+	form.registryForm.fields[1].input.SetValue("quay.io")
+	form.registryForm.fields[2].input.SetValue("docker")
+	updated, _ = form.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if saved == nil || saved["name"] != "quay" || saved["host"] != "quay.io" {
+		t.Fatalf("saved = %+v", saved)
+	}
+	got := updated.(PackagesModel)
+	if got.registryForm != nil {
+		t.Fatal("registry form still open")
+	}
+	if !strings.Contains(got.status, "saved registry quay") {
+		t.Fatalf("status = %q", got.status)
 	}
 }

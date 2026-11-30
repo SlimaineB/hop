@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"strings"
@@ -479,13 +480,32 @@ func (m HopContextsModel) View() string {
 	height := max(18, m.height)
 	header := m.headerView(width)
 	footer := m.footerView(width)
-	bodyHeight := height - lipgloss.Height(header) - lipgloss.Height(footer) - 2
-	if bodyHeight < 5 {
-		bodyHeight = 5
+	bodyHeight := height - lipgloss.Height(header) - lipgloss.Height(footer) - 1
+	if bodyHeight < 6 {
+		bodyHeight = 6
 	}
-	body := m.listView(width, bodyHeight)
-	content := header + "\n" + body + "\n" + footer
-	return styleBox.Width(max(56, width-2)).Render(content)
+	listWidth := width * 50 / 100
+	if listWidth < 42 {
+		listWidth = 42
+	}
+	if listWidth > width-36 {
+		listWidth = width - 36
+	}
+	if listWidth < 30 {
+		listWidth = 30
+	}
+	previewWidth := width - listWidth - 1
+	if previewWidth < 30 {
+		previewWidth = 30
+		listWidth = max(28, width-previewWidth-1)
+	}
+	body := lipgloss.JoinHorizontal(
+		lipgloss.Top,
+		m.listView(listWidth, bodyHeight),
+		" ",
+		m.previewView(previewWidth, bodyHeight),
+	)
+	return strings.Join([]string{header, body, footer}, "\n")
 }
 
 func (m HopContextsModel) headerView(width int) string {
@@ -506,43 +526,77 @@ func (m HopContextsModel) headerView(width int) string {
 }
 
 func (m HopContextsModel) listView(width, height int) string {
-	content := make([]string, 0, height)
+	rows := max(1, height-2)
+	content := []string{styleSection.Render(clip(fmt.Sprintf("HOP CONTEXTS  %d", len(m.hits)), width-4))}
 	if len(m.hits) == 0 {
 		content = append(content, styleMuted.Render("  no hop contexts"))
 	}
 	start := m.offset
-	if start > len(m.hits)-1 {
-		start = max(0, len(m.hits)-1)
+	if start > len(m.hits) {
+		start = len(m.hits)
 	}
-	end := min(len(m.hits), start+height)
-	for i := start; i < end; i++ {
+	for i := start; i < len(m.hits) && len(content) < rows+1; i++ {
 		item := m.hits[i]
-		marker := "  "
-		if i == m.cursor {
-			marker = styleCursor.Render("› ")
-		}
-		name := item.Name
-		if i == m.cursor {
-			name = styleSelected.Render(" " + name + " ")
-		}
-		badges := ""
-		if item.Default {
-			badges += " " + styleChipInfo.Render("default")
-		}
+		badge := styleDim.Render("●")
+		meta := item.Path
 		if item.Active {
-			badges += " " + styleChipOK.Render("active")
+			badge = styleOK.Render("●")
+			meta = "active · " + meta
 		}
-		pathWidth := max(12, width-30-len(item.Name))
-		line := marker + name + badges + "  " + styleDim.Render(clip(item.Path, pathWidth))
-		content = append(content, clip(line, width))
+		if item.Default {
+			meta = "default · " + meta
+		}
+		nameWidth := max(10, width/2-4)
+		line := badge + " " + padRight(clip(item.Name, nameWidth), nameWidth)
+		remaining := width - 4 - lipgloss.Width(line) - 2
+		if remaining > 4 && meta != "" {
+			line += " " + styleMuted.Render(clip(meta, remaining))
+		}
+		if i == m.cursor {
+			content = append(content, styleCursor.Render("▸ ")+styleSelected.Render(clip(line, width-6)))
+		} else {
+			content = append(content, "  "+clip(line, width-6))
+		}
 	}
-	for len(content) < height {
+	for len(content) < rows {
 		content = append(content, "")
 	}
-	if len(content) > height {
-		content = content[:height]
+	if len(content) > rows {
+		content = content[:rows]
 	}
-	return strings.Join(content, "\n")
+	return styleBox.Width(width - 2).Height(height).Render(strings.Join(content, "\n"))
+}
+
+func (m HopContextsModel) previewView(width, height int) string {
+	item, ok := m.selected()
+	if !ok {
+		return styleBox.Width(width - 2).Height(height).Render(styleMuted.Render("select a hop context"))
+	}
+	kind := "hop context"
+	if item.Default {
+		kind = "default hop context"
+	}
+	lines := []string{
+		styleTitle.Render(clip(item.Name, max(16, width-4))),
+		styleMuted.Render(kind),
+		"",
+		styleSection.Render("CONTEXT"),
+		styleMuted.Render("name     ") + dashTUI(item.Name),
+		styleMuted.Render("path     ") + clip(dashTUI(item.Path), max(8, width-13)),
+	}
+	state := "inactive"
+	if item.Active {
+		state = "active"
+	}
+	lines = append(lines, styleMuted.Render("state    ")+dashTUI(state))
+	lines = append(lines, "", styleDim.Render("enter uses · e renames · E edits file · d deletes"))
+	for len(lines) < height {
+		lines = append(lines, "")
+	}
+	if len(lines) > height {
+		lines = lines[:height]
+	}
+	return styleBox.Width(width - 2).Height(height).Render(strings.Join(lines, "\n"))
 }
 
 func (m HopContextsModel) footerView(width int) string {

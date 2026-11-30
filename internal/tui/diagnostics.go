@@ -601,7 +601,13 @@ func (m DiagnosticsModel) View() string {
 		panelWidth = 42
 		listWidth = max(30, width-panelWidth-1)
 	}
-	body := lipgloss.JoinHorizontal(lipgloss.Top, m.listView(listWidth, bodyHeight), " ", diagPanelView(m.selectedReport(), m.loading, m.err, panelWidth, bodyHeight, m.offset))
+	var links []config.RenderedAppLink
+	if report := m.selectedReport(); report != nil {
+		if entry, ok := m.appByName(report.Target); ok {
+			links = entry.RenderedLinks()
+		}
+	}
+	body := lipgloss.JoinHorizontal(lipgloss.Top, m.listView(listWidth, bodyHeight), " ", diagPanelView(m.selectedReport(), m.loading, m.err, links, panelWidth, bodyHeight, m.offset))
 	return strings.Join([]string{header, body, footer}, "\n")
 }
 

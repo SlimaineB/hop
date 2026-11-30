@@ -134,7 +134,11 @@ func (a *App) newServerCommand() *cobra.Command {
 			fmt.Fprintf(cmd.OutOrStdout(), "user: %s\n", dash(server.User))
 			fmt.Fprintf(cmd.OutOrStdout(), "port: %d\n", server.Port)
 			fmt.Fprintf(cmd.OutOrStdout(), "tags: %s\n", dash(strings.Join(server.Tags, ",")))
-			fmt.Fprintf(cmd.OutOrStdout(), "metrics: %s\n", dash(server.MetricsURL))
+			metricsValue := dash(server.MetricsURL)
+			if server.MetricsDisabled {
+				metricsValue = "disabled"
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "metrics: %s\n", metricsValue)
 			fmt.Fprintf(cmd.OutOrStdout(), "health: %s\n", dash(server.HealthURL))
 			fmt.Fprintf(cmd.OutOrStdout(), "network checks: %t · ports: %s\n", server.NetworkChecks, portList(server.CheckPorts))
 			fmt.Fprintf(cmd.OutOrStdout(), "ssh command: %s\n", command)
@@ -188,13 +192,51 @@ func runServerTUI(service *servers.Service, launcher *webLauncher, query string)
 	if diagErr != nil {
 		return diagErr
 	}
+	opts := tui.ServerOptions{
+		Service:     service,
+		Initial:     query,
+		OpenWeb:     launcher.OpenServer,
+		Diagnostics: engine,
+	}
+	if launcher.configPath != "" && launcher.svc == nil {
+		path := launcher.configPath
+		opts.LoadServer = func(name string) (map[string]any, bool) {
+			views, err := config.LoadOptionSections(path)
+			if err != nil {
+				return nil, false
+			}
+			for _, view := range views {
+				if view.ID != "servers" {
+					continue
+				}
+				for _, item := range view.Items {
+					if item.Name == name {
+						return item.Values, true
+					}
+				}
+			}
+			return nil, false
+		}
+		opts.SaveServer = func(item map[string]any) error {
+			_, err := config.SaveOptionItem(path, "servers", item)
+			return err
+		}
+		opts.DeleteServer = func(name string) error {
+			_, err := config.DeleteOptionItem(path, "servers", name)
+			return err
+		}
+		opts.Reload = func() (*servers.Service, error) {
+			cfg, _, err := config.Load(path)
+			if err != nil {
+				return nil, err
+			}
+			launcher.cfg = cfg
+			launcher.servers = servers.New(cfg)
+			return launcher.servers, nil
+		}
+	}
 	program := tea.NewProgram(
-		tui.NewServers(tui.ServerOptions{
-			Service:     service,
-			Initial:     query,
-			OpenWeb:     launcher.OpenServer,
-			Diagnostics: engine,
-		}),
+		tui.NewServers(opts),
 		tea.WithAltScreen(),
 	)
 	_, err := program.Run()

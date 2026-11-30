@@ -26,12 +26,13 @@ import (
 // ~/.aws/credentials), environment variables, SSO or instance roles, so no
 // external "aws" CLI binary is required.
 type S3 struct {
-	name     string
-	bucket   string
-	prefix   string
-	profile  string
-	region   string
-	endpoint string
+	name      string
+	bucket    string
+	prefix    string
+	profile   string
+	region    string
+	endpoint  string
+	pathStyle bool
 
 	client    *s3.Client
 	clientErr error
@@ -39,12 +40,13 @@ type S3 struct {
 
 func NewS3Source(source config.S3SourceConfig) *S3 {
 	return &S3{
-		name:     source.Name,
-		bucket:   source.Bucket,
-		prefix:   source.Prefix,
-		profile:  source.Profile,
-		region:   source.Region,
-		endpoint: source.Endpoint,
+		name:      source.Name,
+		bucket:    source.Bucket,
+		prefix:    source.Prefix,
+		profile:   source.Profile,
+		region:    source.Region,
+		endpoint:  source.Endpoint,
+		pathStyle: source.PathStyle,
 	}
 }
 
@@ -61,21 +63,41 @@ func NewS3(cfg *config.Config) (*Service, error) {
 	if service.timeout <= 0 {
 		service.timeout = 8 * time.Second
 	}
-	sources := cfg.S3.Sources
-	if len(sources) == 0 {
-		for _, profile := range AWSProfiles() {
-			sources = append(sources, config.S3SourceConfig{Name: profile, Profile: profile})
-		}
-	}
-	if len(sources) == 0 {
-		sources = append(sources, config.S3SourceConfig{Name: "s3"})
-	}
-	for _, source := range sources {
+	for _, source := range mergeS3Sources(cfg.S3.Sources) {
 		backend := NewS3Source(source)
 		service.sources = append(service.sources, backend)
 		service.byName[strings.ToLower(source.Name)] = backend
 	}
 	return service, nil
+}
+
+// mergeS3Sources combines explicit sources with the AWS profiles discovered in
+// ~/.aws. A configured source that reuses a profile (or name) replaces the
+// discovered entry instead of hiding every other profile.
+func mergeS3Sources(configured []config.S3SourceConfig) []config.S3SourceConfig {
+	out := make([]config.S3SourceConfig, 0, len(configured))
+	seenName := map[string]bool{}
+	seenProfile := map[string]bool{}
+	for _, source := range configured {
+		out = append(out, source)
+		if source.Name != "" {
+			seenName[strings.ToLower(source.Name)] = true
+		}
+		if source.Profile != "" {
+			seenProfile[strings.ToLower(source.Profile)] = true
+		}
+	}
+	for _, profile := range AWSProfiles() {
+		key := strings.ToLower(profile)
+		if seenName[key] || seenProfile[key] {
+			continue
+		}
+		out = append(out, config.S3SourceConfig{Name: profile, Profile: profile})
+	}
+	if len(out) == 0 {
+		out = append(out, config.S3SourceConfig{Name: "s3"})
+	}
+	return out
 }
 
 func (s *S3) Name() string { return s.name }
@@ -127,9 +149,13 @@ func (s *S3) buildClient() (*s3.Client, error) {
 	}
 	if s.endpoint != "" {
 		cfg.BaseEndpoint = aws.String(s.endpoint)
+	}
+	if s.endpoint != "" || s.pathStyle {
 		s3Opts = append(s3Opts, func(o *s3.Options) {
-			o.BaseEndpoint = aws.String(s.endpoint)
 			o.UsePathStyle = true
+			if s.endpoint != "" {
+				o.BaseEndpoint = aws.String(s.endpoint)
+			}
 		})
 	}
 	return s3.NewFromConfig(cfg, s3Opts...), nil

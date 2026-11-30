@@ -295,12 +295,32 @@ func (m FeaturesModel) View() string {
 	height := max(18, m.height)
 	header := m.headerView(width)
 	footer := m.footerView(width)
-	bodyHeight := height - lipgloss.Height(header) - lipgloss.Height(footer) - 2
-	if bodyHeight < 5 {
-		bodyHeight = 5
+	bodyHeight := height - lipgloss.Height(header) - lipgloss.Height(footer) - 1
+	if bodyHeight < 6 {
+		bodyHeight = 6
 	}
-	body := m.listView(width, bodyHeight)
-	return styleBox.Width(max(56, width-2)).Render(header + "\n" + body + "\n" + footer)
+	listWidth := width * 50 / 100
+	if listWidth < 42 {
+		listWidth = 42
+	}
+	if listWidth > width-36 {
+		listWidth = width - 36
+	}
+	if listWidth < 30 {
+		listWidth = 30
+	}
+	previewWidth := width - listWidth - 1
+	if previewWidth < 30 {
+		previewWidth = 30
+		listWidth = max(28, width-previewWidth-1)
+	}
+	body := lipgloss.JoinHorizontal(
+		lipgloss.Top,
+		m.listView(listWidth, bodyHeight),
+		" ",
+		m.previewView(previewWidth, bodyHeight),
+	)
+	return strings.Join([]string{header, body, footer}, "\n")
 }
 
 func (m FeaturesModel) headerView(width int) string {
@@ -323,46 +343,87 @@ func (m FeaturesModel) headerView(width int) string {
 }
 
 func (m FeaturesModel) listView(width, height int) string {
-	content := make([]string, 0, height)
+	rows := max(1, height-2)
+	content := []string{styleSection.Render(clip(fmt.Sprintf("FEATURES  %d", len(m.hits)), width-4))}
 	if len(m.hits) == 0 {
 		content = append(content, styleMuted.Render("  no features"))
 	}
 	start := m.offset
-	if start > len(m.hits)-1 {
-		start = max(0, len(m.hits)-1)
+	if start > len(m.hits) {
+		start = len(m.hits)
 	}
-	end := min(len(m.hits), start+height)
-	for i := start; i < end; i++ {
+	for i := start; i < len(m.hits) && len(content) < rows+1; i++ {
 		item := m.hits[i]
-		marker := "  "
-		if i == m.cursor {
-			marker = styleCursor.Render("› ")
-		}
 		box := "[ ]"
 		boxStyle := styleDim
 		if item.Enabled {
 			box = "[x]"
 			boxStyle = styleChipOK
 		}
-		id := item.ID
+		nameWidth := max(12, width/2-4)
+		line := boxStyle.Render(box) + " " + padRight(clip(item.ID, nameWidth), nameWidth)
+		remaining := width - 4 - lipgloss.Width(line) - 2
+		if remaining > 4 {
+			detail := item.Detail
+			if len(item.Selectors) > 0 {
+				detail = "(" + strings.Join(item.Selectors, ", ") + ") " + detail
+			}
+			line += " " + styleDim.Render(clip(detail, remaining))
+		}
 		if i == m.cursor {
-			id = styleSelected.Render(" " + id + " ")
+			content = append(content, styleCursor.Render("▸ ")+styleSelected.Render(clip(line, width-6)))
+		} else {
+			content = append(content, "  "+clip(line, width-6))
 		}
-		detailWidth := max(12, width-36-len(item.ID))
-		detail := item.Detail
-		if len(item.Selectors) > 0 {
-			detail = "(" + strings.Join(item.Selectors, ", ") + ") " + detail
-		}
-		line := marker + boxStyle.Render(box) + " " + id + "  " + styleDim.Render(clip(detail, detailWidth))
-		content = append(content, clip(line, width))
 	}
-	for len(content) < height {
+	for len(content) < rows {
 		content = append(content, "")
 	}
-	if len(content) > height {
-		content = content[:height]
+	if len(content) > rows {
+		content = content[:rows]
 	}
-	return strings.Join(content, "\n")
+	return styleBox.Width(width - 2).Height(height).Render(strings.Join(content, "\n"))
+}
+
+func (m FeaturesModel) previewView(width, height int) string {
+	item, ok := m.selected()
+	if !ok {
+		return styleBox.Width(width - 2).Height(height).Render(styleMuted.Render("select a feature"))
+	}
+	state := styleErr.Render("disabled")
+	if item.Enabled {
+		state = styleOK.Render("enabled")
+	}
+	kind := "custom"
+	if item.Builtin {
+		kind = "builtin"
+	}
+	title := item.Title
+	if title == "" {
+		title = item.ID
+	}
+	lines := []string{
+		styleTitle.Render(clip(title, max(16, width-4))),
+		state,
+		"",
+		styleSection.Render("FEATURE"),
+		styleMuted.Render("id        ") + dashTUI(item.ID),
+		styleMuted.Render("type      ") + dashTUI(kind),
+	}
+	if len(item.Selectors) > 0 {
+		lines = append(lines, styleMuted.Render("selectors ")+clip(strings.Join(item.Selectors, ", "), max(8, width-14)))
+	}
+	if item.Detail != "" {
+		lines = append(lines, "", styleSection.Render("DETAIL"), styleMuted.Render(clip(item.Detail, max(16, width-4))))
+	}
+	lines = append(lines, "", styleDim.Render("space toggles · r reloads"))
+	for len(lines) < height {
+		lines = append(lines, "")
+	}
+	if len(lines) > height {
+		lines = lines[:height]
+	}
+	return styleBox.Width(width - 2).Height(height).Render(strings.Join(lines, "\n"))
 }
 
 func (m FeaturesModel) footerView(width int) string {

@@ -201,7 +201,28 @@ func (m MenuModel) View() string {
 	if bodyHeight < 8 {
 		bodyHeight = 8
 	}
-	return strings.Join([]string{header, m.listView(width, bodyHeight), footer}, "\n")
+	listWidth := width * 50 / 100
+	if listWidth < 42 {
+		listWidth = 42
+	}
+	if listWidth > width-36 {
+		listWidth = width - 36
+	}
+	if listWidth < 30 {
+		listWidth = 30
+	}
+	previewWidth := width - listWidth - 1
+	if previewWidth < 30 {
+		previewWidth = 30
+		listWidth = max(28, width-previewWidth-1)
+	}
+	body := lipgloss.JoinHorizontal(
+		lipgloss.Top,
+		m.listView(listWidth, bodyHeight),
+		" ",
+		m.previewView(previewWidth, bodyHeight),
+	)
+	return strings.Join([]string{header, body, footer}, "\n")
 }
 
 func (m MenuModel) headerView(width int) string {
@@ -249,6 +270,45 @@ func (m MenuModel) listView(width, height int) string {
 		content = content[:rows]
 	}
 	return styleBox.Width(width - 2).Height(rows).Render(strings.Join(content, "\n"))
+}
+
+func (m MenuModel) previewView(width, height int) string {
+	entry, ok := m.selected()
+	if !ok {
+		return styleBox.Width(width - 2).Height(height).Render(styleMuted.Render("select a command"))
+	}
+	executable := m.opts.Executable
+	if executable == "" {
+		executable = "hop"
+	}
+	run := "in-process"
+	if m.opts.Exec == nil {
+		run = executable
+		for _, arg := range m.opts.BaseArgs {
+			run += " " + arg
+		}
+		for _, arg := range entry.Args {
+			run += " " + arg
+		}
+	}
+	lines := []string{
+		styleTitle.Render(clip(entry.Label, max(16, width-4))),
+		"",
+		styleSection.Render("COMMAND"),
+		styleMuted.Render("label    ") + dashTUI(entry.Label),
+		styleMuted.Render("run      ") + clip(run, max(8, width-13)),
+	}
+	if entry.Desc != "" {
+		lines = append(lines, "", styleSection.Render("ABOUT"), styleMuted.Render(clip(entry.Desc, max(16, width-4))))
+	}
+	lines = append(lines, "", styleDim.Render("enter runs · 1-9 jumps to a command"))
+	for len(lines) < height {
+		lines = append(lines, "")
+	}
+	if len(lines) > height {
+		lines = lines[:height]
+	}
+	return styleBox.Width(width - 2).Height(height).Render(strings.Join(lines, "\n"))
 }
 
 func (m MenuModel) footerView(width int) string {

@@ -30,6 +30,7 @@ type Image struct {
 	Reference  string   `json:"reference"`
 	Registry   string   `json:"registry"`
 	Repository string   `json:"repository"`
+	Type       string   `json:"type,omitempty"`
 	Provider   string   `json:"provider,omitempty"`
 	Tags       []string `json:"tags,omitempty"`
 	WebURL     string   `json:"web_url,omitempty"`
@@ -281,6 +282,7 @@ func (s *Service) candidate(ref string) (candidate, bool) {
 		Reference:  ref,
 		Registry:   host,
 		Repository: repository,
+		Type:       provider,
 		Provider:   provider,
 		Pull:       "docker pull " + ref,
 	}

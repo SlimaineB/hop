@@ -6,6 +6,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/SlimaineB/hop/internal/config"
 	"github.com/SlimaineB/hop/internal/diag"
 )
 
@@ -15,12 +16,18 @@ type diagnosticsData struct {
 	AppCount int
 }
 
+type diagnosticAppMeta struct {
+	Icon  string                   `json:"icon"`
+	Title string                   `json:"title"`
+	Links []config.RenderedAppLink `json:"links,omitempty"`
+}
+
 func (s *Server) handleDiagnostics(w http.ResponseWriter, r *http.Request) {
 	if !onlyGET(w, r) {
 		return
 	}
 	s.render(w, http.StatusOK, "diagnostics.html", diagnosticsData{
-		Title:    "Diagnostics",
+		Title:    "Applications",
 		Script:   "diagnostics.js",
 		AppCount: len(s.options.Apps),
 	})
@@ -46,9 +53,9 @@ func (s *Server) handleAPIDiagnosticsApps(w http.ResponseWriter, r *http.Request
 		}
 		return reports[i].Target < reports[j].Target
 	})
-	meta := make(map[string]map[string]string, len(s.options.Apps))
+	meta := make(map[string]diagnosticAppMeta, len(s.options.Apps))
 	for _, app := range s.options.Apps {
-		meta[app.Name] = map[string]string{"icon": app.Icon, "title": app.Title}
+		meta[app.Name] = diagnosticAppMeta{Icon: app.Icon, Title: app.Title, Links: app.RenderedLinks()}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"apps":       reports,

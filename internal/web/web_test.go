@@ -113,6 +113,25 @@ func TestDomainPagesExposeProviders(t *testing.T) {
 		}
 	}
 
+	actionCases := []struct {
+		path string
+		want string
+	}{
+		{"/git", "section=git_repos"},
+		{"/packages", "section=packages_images"},
+		{"/tickets", "section=providers"},
+	}
+	for _, tc := range actionCases {
+		recorder := httptest.NewRecorder()
+		server.Handler().ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, tc.path, nil))
+		if recorder.Code != http.StatusOK {
+			t.Fatalf("%s status = %d", tc.path, recorder.Code)
+		}
+		if body := recorder.Body.String(); !strings.Contains(body, tc.want) {
+			t.Fatalf("%s body missing config action %q", tc.path, tc.want)
+		}
+	}
+
 	for _, path := range []string{"/kubernetes", "/containers", "/search"} {
 		recorder := httptest.NewRecorder()
 		server.Handler().ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, path, nil))
@@ -162,7 +181,7 @@ func TestTemplatesRender(t *testing.T) {
 		if cockpitPage.Code != http.StatusOK {
 			t.Fatalf("cockpit %s status = %d, body=%s", path, cockpitPage.Code, cockpitPage.Body.String())
 		}
-		for _, needle := range []string{"cx-app-field", "cockpit.js", "cockpit.css", "cx-rail-left", "cx-rail-right", "Monitoring", "Kubernetes", "Diagnostics", "side-switch", "frame-view"} {
+		for _, needle := range []string{"cx-app-field", "cockpit.js", "cockpit.css", "cx-rail-left", "cx-rail-right", "Monitoring", "Kubernetes", "Applications", "side-switch", "frame-view"} {
 			if !strings.Contains(cockpitPage.Body.String(), needle) {
 				t.Fatalf("cockpit %s body missing %q", path, needle)
 			}

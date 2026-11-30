@@ -1,0 +1,376 @@
+package bitbucket
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/SlimaineB/hop/internal/config"
+	"github.com/SlimaineB/hop/internal/providers"
+)
+
+var (
+	relativeKeyPattern = regexp.MustCompile(`^#?([0-9]+)$`)
+	projectKeyPattern  = regexp.MustCompile(`^([^#\s]+)#([0-9]+)$`)
+	issuePathPattern   = regexp.MustCompile(`^(.*)/issues/([0-9]+)/?$`)
+)
+
+type Provider struct {
+	id         string
+	baseURL    string
+	apiURL     string
+	username   string
+	token      string
+	keywords   []string
+	projects   []string
+	project    string
+	httpClient *http.Client
+}
+
+type issue struct {
+	ID        int    `json:"id"`
+	Title     string `json:"title"`
+	State     string `json:"state"`
+	UpdatedOn string `json:"updated_on"`
+	Content   struct {
+		Raw string `json:"raw"`
+	} `json:"content"`
+	Links struct {
+		HTML struct {
+			Href string `json:"href"`
+		} `json:"html"`
+	} `json:"links"`
+}
+
+type issuePage struct {
+	Values []issue `json:"values"`
+}
+
+func New(id string, cfg config.ProviderConfig) (providers.TicketProvider, error) {
+	baseURL := strings.TrimRight(strings.TrimSpace(cfg.BaseURL), "/")
+	if baseURL == "" {
+		baseURL = "https://bitbucket.org"
+	}
+	parsed, err := url.Parse(baseURL)
+	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+		return nil, fmt.Errorf("Bitbucket provider %q: invalid base_url %q", id, cfg.BaseURL)
+	}
+	apiURL := ""
+	switch {
+	case parsed.Host == "api.bitbucket.org":
+		apiURL = baseURL
+	case strings.Contains(parsed.Path, "/2.0"):
+		apiURL = baseURL
+	case parsed.Host == "bitbucket.org" || parsed.Host == "www.bitbucket.org":
+		apiURL = "https://api.bitbucket.org/2.0"
+	default:
+		apiURL = baseURL + "/2.0"
+	}
+	token := strings.TrimSpace(cfg.Token)
+	if token == "" {
+		tokenEnv := strings.TrimSpace(cfg.TokenEnv)
+		if tokenEnv == "" {
+			tokenEnv = "BITBUCKET_TOKEN"
+		}
+		token = strings.TrimSpace(os.Getenv(tokenEnv))
+		if token == "" {
+			token = strings.TrimSpace(os.Getenv("BITBUCKET_APP_PASSWORD"))
+		}
+	}
+	username := strings.TrimSpace(cfg.Username)
+	if username == "" {
+		usernameEnv := strings.TrimSpace(cfg.UsernameEnv)
+		if usernameEnv == "" {
+			usernameEnv = "BITBUCKET_USERNAME"
+		}
+		username = strings.TrimSpace(os.Getenv(usernameEnv))
+	}
+	timeout := cfg.Timeout.Get()
+	if timeout <= 0 {
+		timeout = 15 * time.Second
+	}
+	projects := cleanProjects(cfg.Projects)
+	project := strings.Trim(strings.TrimSpace(cfg.Defaults["project"]), "/")
+	if project == "" && len(projects) == 1 {
+		project = projects[0]
+	}
+	return &Provider{
+		id:         id,
+		baseURL:    baseURL,
+		apiURL:     apiURL,
+		username:   username,
+		token:      token,
+		keywords:   append([]string(nil), cfg.Keywords...),
+		projects:   projects,
+		project:    project,
+		httpClient: &http.Client{Timeout: timeout},
+	}, nil
+}
+
+func (p *Provider) ID() string         { return p.id }
+func (p *Provider) Type() string       { return "bitbucket" }
+func (p *Provider) Keywords() []string { return append([]string(nil), p.keywords...) }
+
+func (p *Provider) IsKey(value string) bool {
+	_, ok := p.NormalizeKey(value)
+	return ok
+}
+
+func (p *Provider) NormalizeKey(value string) (string, bool) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return "", false
+	}
+	if parsed, err := url.Parse(value); err == nil && parsed.Scheme != "" && parsed.Host != "" {
+		match := issuePathPattern.FindStringSubmatch(strings.TrimRight(parsed.Path, "/"))
+		if match == nil {
+			return "", false
+		}
+		segments := strings.Split(strings.Trim(match[1], "/"), "/")
+		if len(segments) < 2 {
+			return "", false
+		}
+		project := segments[len(segments)-2] + "/" + segments[len(segments)-1]
+		number, err := strconv.Atoi(match[2])
+		if err != nil || number <= 0 {
+			return "", false
+		}
+		return project + "#" + strconv.Itoa(number), true
+	}
+	if match := projectKeyPattern.FindStringSubmatch(value); match != nil {
+		project := strings.Trim(strings.TrimSpace(match[1]), "/")
+		number, err := strconv.Atoi(match[2])
+		if err != nil || number <= 0 || !strings.Contains(project, "/") {
+			return "", false
+		}
+		return project + "#" + strconv.Itoa(number), true
+	}
+	if match := relativeKeyPattern.FindStringSubmatch(value); match != nil {
+		number, err := strconv.Atoi(match[1])
+		if err != nil || number <= 0 {
+			return "", false
+		}
+		if p.project == "" {
+			return "#" + strconv.Itoa(number), true
+		}
+		return p.project + "#" + strconv.Itoa(number), true
+	}
+	return "", false
+}
+
+func (p *Provider) URL(key string) string {
+	normalized, ok := p.NormalizeKey(key)
+	if !ok {
+		return ""
+	}
+	project, number := splitKey(normalized)
+	if project == "" {
+		project = p.project
+	}
+	if project == "" {
+		return ""
+	}
+	return p.baseURL + "/" + escapeProject(project) + "/issues/" + number
+}
+
+func (p *Provider) Search(ctx context.Context, query string, limit int) ([]providers.Ticket, error) {
+	if limit <= 0 {
+		limit = 10
+	}
+	if limit > 50 {
+		limit = 50
+	}
+	query = strings.ToLower(strings.TrimSpace(query))
+	projects := p.projects
+	if len(projects) == 0 && p.project != "" {
+		projects = []string{p.project}
+	}
+	if len(projects) == 0 {
+		return nil, fmt.Errorf("Bitbucket provider %q: projects are required (set providers.%s.projects)", p.id, p.id)
+	}
+	seen := map[string]bool{}
+	tickets := make([]providers.Ticket, 0, limit)
+	successes := 0
+	var lastErr error
+	for _, project := range projects {
+		params := url.Values{}
+		params.Set("pagelen", strconv.Itoa(limit))
+		params.Set("sort", "-updated_on")
+		var page issuePage
+		endpoint := p.apiURL + "/repositories/" + escapeProject(project) + "/issues?" + params.Encode()
+		if err := p.do(ctx, http.MethodGet, endpoint, nil, &page); err != nil {
+			lastErr = err
+			continue
+		}
+		successes++
+		for _, item := range page.Values {
+			if query != "" && !strings.Contains(strings.ToLower(item.Title+" "+item.Content.Raw), query) {
+				continue
+			}
+			ticket := p.ticket(item, project)
+			key := ticket.Provider + "|" + ticket.Key
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			tickets = append(tickets, ticket)
+		}
+	}
+	if successes == 0 && lastErr != nil {
+		return nil, lastErr
+	}
+	sort.SliceStable(tickets, func(i, j int) bool {
+		return tickets[i].Updated > tickets[j].Updated
+	})
+	if len(tickets) > limit {
+		tickets = tickets[:limit]
+	}
+	return tickets, nil
+}
+
+func (p *Provider) Get(ctx context.Context, key string) (providers.Ticket, error) {
+	normalized, ok := p.NormalizeKey(key)
+	if !ok {
+		return providers.Ticket{}, fmt.Errorf("Bitbucket provider %q: invalid issue key %q", p.id, key)
+	}
+	project, number := splitKey(normalized)
+	if project == "" {
+		project = p.project
+	}
+	if project == "" {
+		return providers.Ticket{}, fmt.Errorf("Bitbucket provider %q: repository is required (set providers.%s.projects or pass --project)", p.id, p.id)
+	}
+	var response issue
+	endpoint := p.apiURL + "/repositories/" + escapeProject(project) + "/issues/" + number
+	if err := p.do(ctx, http.MethodGet, endpoint, nil, &response); err != nil {
+		return providers.Ticket{}, err
+	}
+	return p.ticket(response, project), nil
+}
+
+func (p *Provider) Create(ctx context.Context, draft providers.TicketDraft) (providers.Ticket, error) {
+	title := strings.TrimSpace(draft.Title)
+	if title == "" {
+		return providers.Ticket{}, fmt.Errorf("Bitbucket provider %q: title is required", p.id)
+	}
+	project := strings.Trim(strings.TrimSpace(draft.Fields["project"]), "/")
+	if project == "" {
+		project = p.project
+	}
+	if project == "" {
+		return providers.Ticket{}, fmt.Errorf("Bitbucket provider %q: repository is required (set providers.%s.projects or pass --project)", p.id, p.id)
+	}
+	payload := map[string]any{"title": title}
+	if body := strings.TrimSpace(draft.Body); body != "" {
+		payload["content"] = map[string]any{"raw": body}
+	}
+	var response issue
+	endpoint := p.apiURL + "/repositories/" + escapeProject(project) + "/issues"
+	if err := p.do(ctx, http.MethodPost, endpoint, payload, &response); err != nil {
+		return providers.Ticket{}, err
+	}
+	return p.ticket(response, project), nil
+}
+
+func (p *Provider) ticket(item issue, project string) providers.Ticket {
+	key := ""
+	if project != "" && item.ID > 0 {
+		key = project + "#" + strconv.Itoa(item.ID)
+	}
+	if key == "" {
+		key = "#" + strconv.Itoa(item.ID)
+	}
+	target := item.Links.HTML.Href
+	if target == "" && project != "" {
+		target = p.baseURL + "/" + escapeProject(project) + "/issues/" + strconv.Itoa(item.ID)
+	}
+	return providers.Ticket{
+		Provider: p.id,
+		Key:      key,
+		Title:    item.Title,
+		Status:   item.State,
+		URL:      target,
+		Updated:  item.UpdatedOn,
+	}
+}
+
+func (p *Provider) do(ctx context.Context, method, endpoint string, body any, out any) error {
+	var reader io.Reader
+	if body != nil {
+		data, err := json.Marshal(body)
+		if err != nil {
+			return fmt.Errorf("encode Bitbucket request: %w", err)
+		}
+		reader = bytes.NewReader(data)
+	}
+	request, err := http.NewRequestWithContext(ctx, method, endpoint, reader)
+	if err != nil {
+		return fmt.Errorf("build Bitbucket request: %w", err)
+	}
+	request.Header.Set("Accept", "application/json")
+	if body != nil {
+		request.Header.Set("Content-Type", "application/json")
+	}
+	if p.token != "" {
+		if p.username != "" {
+			request.Header.Set("Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte(p.username+":"+p.token)))
+		} else {
+			request.Header.Set("Authorization", "Bearer "+p.token)
+		}
+	}
+	response, err := p.httpClient.Do(request)
+	if err != nil {
+		return fmt.Errorf("Bitbucket %s %s: %w", method, endpoint, err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		data, _ := io.ReadAll(io.LimitReader(response.Body, 4096))
+		return fmt.Errorf("Bitbucket %s %s: HTTP %d: %s", method, endpoint, response.StatusCode, strings.TrimSpace(string(data)))
+	}
+	if out == nil {
+		_, _ = io.Copy(io.Discard, response.Body)
+		return nil
+	}
+	if err := json.NewDecoder(response.Body).Decode(out); err != nil {
+		return fmt.Errorf("decode Bitbucket response: %w", err)
+	}
+	return nil
+}
+
+func splitKey(key string) (string, string) {
+	project, number, _ := strings.Cut(strings.TrimSpace(key), "#")
+	return strings.Trim(project, "/"), strings.TrimSpace(number)
+}
+
+func escapeProject(project string) string {
+	segments := strings.Split(strings.Trim(project, "/"), "/")
+	for i := range segments {
+		segments[i] = url.PathEscape(segments[i])
+	}
+	return strings.Join(segments, "/")
+}
+
+func cleanProjects(values []string) []string {
+	projects := make([]string, 0, len(values))
+	seen := map[string]bool{}
+	for _, value := range values {
+		value = strings.Trim(strings.TrimSpace(value), "/")
+		if value == "" || seen[value] {
+			continue
+		}
+		seen[value] = true
+		projects = append(projects, value)
+	}
+	return projects
+}

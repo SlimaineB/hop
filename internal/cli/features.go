@@ -51,8 +51,8 @@ In a terminal this opens the feature manager: toggle sources with space or enter
 Otherwise it prints a table.
 
 Features: pods (Kubernetes), servers (VMs/SSH), files (local/SSH), s3
-(buckets), containers, repos (Git), packages, tickets (Jira/GitLab) and
-shortcuts.
+(buckets), containers, repos (Git), packages, tickets
+(Jira/GitLab/GitHub/Bitbucket) and shortcuts.
 
 Examples:
   hop features

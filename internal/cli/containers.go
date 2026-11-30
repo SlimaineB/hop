@@ -207,13 +207,15 @@ func containerItems(hits []containers.Hit) []tui.ContainerItem {
 	for _, hit := range hits {
 		item := hit.Container
 		items = append(items, tui.ContainerItem{
-			Engine:  item.Engine,
-			Name:    item.Name,
-			Image:   item.Image,
-			State:   item.State,
-			Status:  item.Status,
-			Ports:   item.Ports,
-			Project: item.Project,
+			Engine:     item.Engine,
+			EngineType: item.EngineType,
+			Name:       item.Name,
+			Image:      item.Image,
+			State:      item.State,
+			Status:     item.Status,
+			Ports:      item.Ports,
+			Project:    item.Project,
+			Service:    item.Service,
 		})
 	}
 	return items

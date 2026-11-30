@@ -32,6 +32,14 @@ type indexData struct {
 	Placeholder   string
 	EmptyHint     string
 	ShowStats     bool
+	ConfigActions []ConfigAction
+}
+
+// ConfigAction is a shortcut from an inventory page to the visual config editor.
+type ConfigAction struct {
+	Label   string
+	Href    string
+	Primary bool
 }
 
 type podData struct {
@@ -152,14 +160,15 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 }
 
 var domainPages = map[string]struct {
-	Source      string
-	Title       string
-	Eyebrow     string
-	Heading     string
-	Lede        string
-	Placeholder string
-	EmptyHint   string
-	ShowStats   bool
+	Source        string
+	Title         string
+	Eyebrow       string
+	Heading       string
+	Lede          string
+	Placeholder   string
+	EmptyHint     string
+	ShowStats     bool
+	ConfigActions []ConfigAction
 }{
 	"/kubernetes": {
 		Source:      "pods",
@@ -170,6 +179,10 @@ var domainPages = map[string]struct {
 		Placeholder: "Filter pods…",
 		EmptyHint:   "No pod matches this filter.",
 		ShowStats:   true,
+		ConfigActions: []ConfigAction{
+			{Label: "Manage", Href: "/config?section=kubeconfigs"},
+			{Label: "Add kubeconfig", Href: "/config?section=kubeconfigs&add=1", Primary: true},
+		},
 	},
 	"/containers": {
 		Source:      "containers",
@@ -188,6 +201,11 @@ var domainPages = map[string]struct {
 		Lede:        "Local checkouts with branch, commit and remote status.",
 		Placeholder: "Filter repositories, branches or commits…",
 		EmptyHint:   "No Git repo matches this filter.",
+		ConfigActions: []ConfigAction{
+			{Label: "Manage", Href: "/config?section=git_repos"},
+			{Label: "Add repo", Href: "/config?section=git_repos&add=1", Primary: true},
+			{Label: "Add root", Href: "/config?section=git_roots&add=1", Primary: true},
+		},
 	},
 	"/packages": {
 		Source:      "packages",
@@ -197,15 +215,24 @@ var domainPages = map[string]struct {
 		Lede:        "Container images and tags discovered from pods and registries.",
 		Placeholder: "Filter images, registries or tags…",
 		EmptyHint:   "No package matches this filter.",
+		ConfigActions: []ConfigAction{
+			{Label: "Manage", Href: "/config?section=registries"},
+			{Label: "Add image", Href: "/config?section=packages_images&add=1", Primary: true},
+			{Label: "Add registry", Href: "/config?section=registries&add=1", Primary: true},
+		},
 	},
 	"/tickets": {
 		Source:      "tickets",
 		Title:       "Tickets",
 		Eyebrow:     "Issue trackers",
 		Heading:     "Tickets",
-		Lede:        "Search Jira and GitLab tickets by key, title or status.",
+		Lede:        "Search Jira, GitLab, GitHub and Bitbucket tickets by key, title or status.",
 		Placeholder: "Search ticket key or title…",
 		EmptyHint:   "Type a ticket key or title to search.",
+		ConfigActions: []ConfigAction{
+			{Label: "Manage", Href: "/config?section=providers"},
+			{Label: "Add provider", Href: "/config?section=providers&add=1", Primary: true},
+		},
 	},
 }
 
@@ -231,6 +258,7 @@ func (s *Server) handleDomain(w http.ResponseWriter, r *http.Request) {
 		Placeholder:   page.Placeholder,
 		EmptyHint:     page.EmptyHint,
 		ShowStats:     page.ShowStats,
+		ConfigActions: page.ConfigActions,
 	})
 }
 

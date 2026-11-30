@@ -15,20 +15,23 @@ import (
 )
 
 type Server struct {
-	Name          string   `json:"name"`
-	SSH           string   `json:"ssh,omitempty"`
-	Host          string   `json:"host,omitempty"`
-	User          string   `json:"user,omitempty"`
-	Port          int      `json:"port,omitempty"`
-	ProxyJump     string   `json:"proxy_jump,omitempty"`
-	Env           string   `json:"env,omitempty"`
-	Tags          []string `json:"tags,omitempty"`
-	MetricsURL    string   `json:"metrics_url,omitempty"`
-	HealthURL     string   `json:"health_url,omitempty"`
-	SSHChecks     bool     `json:"ssh_checks"`
-	NetworkChecks bool     `json:"network_checks"`
-	CheckPorts    []int    `json:"check_ports,omitempty"`
-	Source        string   `json:"source,omitempty"`
+	Name            string   `json:"name"`
+	SSH             string   `json:"ssh,omitempty"`
+	Host            string   `json:"host,omitempty"`
+	User            string   `json:"user,omitempty"`
+	Port            int      `json:"port,omitempty"`
+	ProxyJump       string   `json:"proxy_jump,omitempty"`
+	SSHConfig       string   `json:"ssh_config,omitempty"`
+	IdentityFile    string   `json:"identity_file,omitempty"`
+	Env             string   `json:"env,omitempty"`
+	Tags            []string `json:"tags,omitempty"`
+	MetricsURL      string   `json:"metrics_url,omitempty"`
+	MetricsDisabled bool     `json:"metrics_disabled,omitempty"`
+	HealthURL       string   `json:"health_url,omitempty"`
+	SSHChecks       bool     `json:"ssh_checks"`
+	NetworkChecks   bool     `json:"network_checks"`
+	CheckPorts      []int    `json:"check_ports,omitempty"`
+	Source          string   `json:"source,omitempty"`
 }
 
 type Hit struct {
@@ -40,8 +43,9 @@ type Hit struct {
 }
 
 type Service struct {
-	cfg     *config.Config
-	sshPath string
+	cfg          *config.Config
+	sshPath      string
+	identityPath string
 
 	mu          sync.RWMutex
 	snapshot    []Server
@@ -58,7 +62,7 @@ func New(cfg *config.Config) *Service {
 			path = filepath.Join(home, ".ssh", "config")
 		}
 	}
-	return &Service{cfg: cfg, sshPath: path}
+	return &Service{cfg: cfg, sshPath: path, identityPath: cfg.IdentityFile}
 }
 
 func (s *Service) Config() *config.Config {
@@ -72,13 +76,26 @@ func (s *Service) List() ([]Server, error) {
 	}
 	entries := map[string]serverEntry{}
 	ssh := loadSSHConfig(s.sshPath)
+	sshConfigs := map[string]*sshConfig{s.sshPath: ssh}
+	configFor := func(entry config.ServerConfig) *sshConfig {
+		if entry.SSHConfig == "" || entry.SSHConfig == s.sshPath {
+			return ssh
+		}
+		if cached, ok := sshConfigs[entry.SSHConfig]; ok {
+			return cached
+		}
+		loaded := loadSSHConfig(entry.SSHConfig)
+		sshConfigs[entry.SSHConfig] = loaded
+		return loaded
+	}
 	for _, alias := range ssh.aliases {
 		server := serverFromSSH(alias, ssh.resolve(alias))
 		server.Source = "ssh"
 		entries[strings.ToLower(server.Name)] = serverEntry{server: server}
 	}
 	for i := range s.cfg.Servers {
-		server, err := s.serverFromConfig(s.cfg.Servers[i], ssh)
+		entry := s.cfg.Servers[i]
+		server, err := s.serverFromConfig(entry, configFor(entry))
 		if err != nil {
 			return nil, err
 		}
@@ -100,18 +117,21 @@ func (s *Service) serverFromConfig(entry config.ServerConfig, ssh *sshConfig) (S
 		return Server{}, fmt.Errorf("server entry without a name")
 	}
 	server := Server{
-		Name:       name,
-		SSH:        strings.TrimSpace(entry.SSH),
-		Host:       strings.TrimSpace(entry.Host),
-		User:       strings.TrimSpace(entry.User),
-		Port:       entry.Port,
-		ProxyJump:  strings.TrimSpace(entry.ProxyJump),
-		Env:        strings.TrimSpace(entry.Env),
-		Tags:       entry.Tags,
-		MetricsURL: strings.TrimSpace(entry.MetricsURL),
-		HealthURL:  strings.TrimSpace(entry.HealthURL),
-		CheckPorts: normalizePorts(entry.CheckPorts),
-		Source:     "config",
+		Name:            name,
+		SSH:             strings.TrimSpace(entry.SSH),
+		Host:            strings.TrimSpace(entry.Host),
+		User:            strings.TrimSpace(entry.User),
+		Port:            entry.Port,
+		ProxyJump:       strings.TrimSpace(entry.ProxyJump),
+		SSHConfig:       strings.TrimSpace(entry.SSHConfig),
+		IdentityFile:    strings.TrimSpace(entry.IdentityFile),
+		Env:             strings.TrimSpace(entry.Env),
+		Tags:            entry.Tags,
+		MetricsURL:      strings.TrimSpace(entry.MetricsURL),
+		MetricsDisabled: entry.DisableMetrics,
+		HealthURL:       strings.TrimSpace(entry.HealthURL),
+		CheckPorts:      normalizePorts(entry.CheckPorts),
+		Source:          "config",
 	}
 	if server.SSH == "" && server.Host == "" {
 		server.SSH = name
@@ -123,7 +143,11 @@ func (s *Service) serverFromConfig(entry config.ServerConfig, ssh *sshConfig) (S
 	server.Tags = mergeTags(server.Tags, aliasTokens(server.Name, server.SSH))
 	server.SSHChecks = entry.SSHChecks == nil || *entry.SSHChecks
 	server.NetworkChecks = entry.NetworkChecks == nil || *entry.NetworkChecks
-	server.MetricsURL = defaultMetricsURL(server)
+	if server.MetricsDisabled {
+		server.MetricsURL = ""
+	} else {
+		server.MetricsURL = defaultMetricsURL(server)
+	}
 	return server, nil
 }
 
@@ -366,18 +390,43 @@ func (s *Service) SSHArgs(name string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	args := s.sshConfigArgs()
-	return append(args, sshArgsFor(*server)...), nil
+	return s.sshArgs(*server, "-o", "ConnectTimeout=10"), nil
 }
 
-func (s *Service) sshConfigArgs() []string {
-	if s.sshPath == "" {
+// sshArgs builds the ssh argument list for a server, honouring per-server
+// ssh_config and identity_file overrides before any extra options.
+func (s *Service) sshArgs(server Server, extra ...string) []string {
+	args := s.sshConfigArgsFor(server)
+	args = append(args, s.identityArgs(server)...)
+	args = append(args, extra...)
+	return append(args, sshTargetArgs(server)...)
+}
+
+func (s *Service) sshConfigArgsFor(server Server) []string {
+	path := strings.TrimSpace(server.SSHConfig)
+	if path == "" {
+		path = s.sshPath
+	}
+	if path == "" {
 		return nil
 	}
-	if _, err := os.Stat(s.sshPath); err != nil {
+	if _, err := os.Stat(path); err != nil {
 		return nil
 	}
-	return []string{"-F", s.sshPath}
+	return []string{"-F", path}
+}
+
+// identityArgs returns the per-server SSH key override, falling back to the
+// global identity_file configured at the top level.
+func (s *Service) identityArgs(server Server) []string {
+	path := strings.TrimSpace(server.IdentityFile)
+	if path == "" {
+		path = strings.TrimSpace(s.identityPath)
+	}
+	if path == "" {
+		return nil
+	}
+	return []string{"-i", path}
 }
 
 func (s *Service) SSHCommand(name string) (string, error) {
@@ -391,12 +440,6 @@ func (s *Service) SSHCommand(name string) (string, error) {
 		parts = append(parts, shellQuote(arg))
 	}
 	return strings.Join(parts, " "), nil
-}
-
-func sshArgsFor(server Server) []string {
-	args := []string{"-o", "ConnectTimeout=10"}
-	args = append(args, sshTargetArgs(server)...)
-	return args
 }
 
 func sshTargetArgs(server Server) []string {
