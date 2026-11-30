@@ -1053,7 +1053,9 @@ The UI is split by domain instead of forcing every object type into one search:
   and a triage list;
 - `/config` is the local config studio: inspect/edit the hop YAML file, see a
   section inventory, validate before writing, reject stale saves, and create a
-  missing config file safely;
+  missing config file safely. The Visual tab edits servers, apps, shortcuts,
+  issue providers, git roots, kubeconfigs, registries, files/S3 sources,
+  workspaces and plugins without touching YAML;
 - `/kubernetes` is the pod inventory with its own filter, stats and context
   pills;
 - `/servers` is the server dashboard: inventory, HTTP/SSH checks, ping/TCP

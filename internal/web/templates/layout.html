@@ -6,10 +6,10 @@
     {{range .Contexts}}<option value="{{.Name}}"{{if eq .Name $.Active}} selected{{end}}>{{.Label}}</option>{{end}}
   </select>
 </label>
-{{else if .Contexts}}
+{{else}}
 <div class="context-switch context-badge" title="Active hop context">
   <span class="context-switch-label">hop context</span>
-  <strong>{{(index .Contexts 0).Label}}</strong>
+  <strong>{{if .Active}}{{.Active}}{{else if .Contexts}}{{(index .Contexts 0).Label}}{{else}}default{{end}}</strong>
 </div>
 {{end}}
 {{end}}

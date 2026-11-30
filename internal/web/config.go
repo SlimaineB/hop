@@ -36,6 +36,8 @@ type configSummary struct {
 	Kubeconfigs int `json:"kubeconfigs"`
 	GitRoots    int `json:"git_roots"`
 	Registries  int `json:"registries"`
+	S3Sources   int `json:"s3_sources"`
+	FileSources int `json:"file_sources"`
 	Plugins     int `json:"plugins"`
 }
 
@@ -274,6 +276,8 @@ func summarizeConfig(data []byte) (configSummary, error) {
 		Kubeconfigs: len(cfg.Kube.Kubeconfigs),
 		GitRoots:    len(cfg.Git.Roots),
 		Registries:  len(cfg.Packages.Registries),
+		S3Sources:   len(cfg.S3.Sources),
+		FileSources: len(cfg.Files.Sources),
 		Plugins:     len(cfg.Plugins),
 	}
 	return summary, nil

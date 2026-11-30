@@ -39,6 +39,8 @@
     ["workspaces", "Workspaces"],
     ["git_roots", "Git roots"],
     ["registries", "Registries"],
+    ["s3_sources", "S3 sources"],
+    ["file_sources", "File sources"],
     ["plugins", "Plugins"]
   ];
   const state = {
@@ -342,8 +344,13 @@
 
   function itemSummary(section, item) {
     const parts = [];
+    if (item.base_url) parts.push(item.base_url);
     if (item.host) parts.push(item.host + (item.port ? ":" + item.port : ""));
+    if (item.bucket) parts.push(item.bucket);
+    if (item.endpoint) parts.push(item.endpoint);
+    if (item.root) parts.push(item.root);
     if (item.env) parts.push(item.env);
+    if (item.context) parts.push(item.context);
     if (item.url) parts.push(item.url);
     if (item.command) parts.push(item.command);
     if (item.title && item.title !== item.name) parts.push(item.title);
@@ -468,21 +475,23 @@
         card.appendChild(name);
         card.appendChild(meta);
         if (!state.visualReadOnly) {
-          const edit = document.createElement("button");
-          edit.type = "button";
-          edit.className = "config-visual-action";
-          edit.textContent = "Edit";
-          edit.addEventListener("click", function () {
-            const existing = block.querySelector(".config-visual-form");
-            if (existing) existing.remove();
-            block.appendChild(buildForm(section, item));
-          });
+          if (!section.immutable) {
+            const edit = document.createElement("button");
+            edit.type = "button";
+            edit.className = "config-visual-action";
+            edit.textContent = "Edit";
+            edit.addEventListener("click", function () {
+              const existing = block.querySelector(".config-visual-form");
+              if (existing) existing.remove();
+              block.appendChild(buildForm(section, item));
+            });
+            card.appendChild(edit);
+          }
           const remove = document.createElement("button");
           remove.type = "button";
           remove.className = "config-visual-action config-visual-remove";
           remove.textContent = "Delete";
           remove.addEventListener("click", function () { deleteVisualItem(section.id, item.name); });
-          card.appendChild(edit);
           card.appendChild(remove);
         }
         list.appendChild(card);
