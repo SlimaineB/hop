@@ -867,8 +867,9 @@
   }
 
   function sshCommand(server) {
-    if (server.ssh) return "ssh " + helpers.shellQuote(server.ssh);
     let command = "ssh";
+    if (server.proxy_jump) command += " -J " + helpers.shellQuote(server.proxy_jump);
+    if (server.ssh) return command + " " + helpers.shellQuote(server.ssh);
     if (server.port && server.port !== 22) command += " -p " + server.port;
     const target = (server.user ? server.user + "@" : "") + (server.host || server.name);
     return command + " " + helpers.shellQuote(target);

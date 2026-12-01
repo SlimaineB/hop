@@ -14,8 +14,12 @@ func (s *Service) PodStats(ctx context.Context, ref kube.PodRef) (*kube.PodStats
 	}
 	node := ""
 	s.mu.RLock()
-	if pod, ok := s.podsByID[PodIDFromRef(ref)]; ok {
-		node = pod.Node
+	snap := s.snapshot
+	index := s.podIndex
+	if snap != nil {
+		if pos, ok := index[PodIDFromRef(ref)]; ok && pos >= 0 && pos < len(snap.Pods) {
+			node = snap.Pods[pos].Node
+		}
 	}
 	s.mu.RUnlock()
 	return provider.GetPodStats(ctx, ref, node)

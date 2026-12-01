@@ -5,11 +5,11 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 	"time"
 
 	"github.com/SlimaineB/hop/internal/config"
+	"github.com/SlimaineB/hop/internal/secret"
 )
 
 type bitbucketRemote struct {
@@ -81,24 +81,32 @@ func newBitbucketRemote(id string, cfg config.ProviderConfig) (*bitbucketRemote,
 	default:
 		apiURL = base + "/2.0"
 	}
-	token := strings.TrimSpace(cfg.Token)
-	if token == "" {
-		tokenEnv := strings.TrimSpace(cfg.TokenEnv)
-		if tokenEnv == "" {
-			tokenEnv = "BITBUCKET_TOKEN"
-		}
-		token = strings.TrimSpace(os.Getenv(tokenEnv))
-		if token == "" {
-			token = strings.TrimSpace(os.Getenv("BITBUCKET_APP_PASSWORD"))
-		}
+	tokenEnv := strings.TrimSpace(cfg.TokenEnv)
+	if tokenEnv == "" {
+		tokenEnv = "BITBUCKET_TOKEN"
 	}
-	username := strings.TrimSpace(cfg.Username)
-	if username == "" {
-		usernameEnv := strings.TrimSpace(cfg.UsernameEnv)
-		if usernameEnv == "" {
-			usernameEnv = "BITBUCKET_USERNAME"
-		}
-		username = strings.TrimSpace(os.Getenv(usernameEnv))
+	token, err := secret.Resolve(context.Background(), secret.Spec{
+		Literal:    cfg.Token,
+		Env:        tokenEnv,
+		DefaultEnv: "BITBUCKET_APP_PASSWORD",
+		Command:    cfg.TokenCommand,
+		Timeout:    cfg.Timeout.Get(),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("Bitbucket provider %q: %w", id, err)
+	}
+	usernameEnv := strings.TrimSpace(cfg.UsernameEnv)
+	if strings.TrimSpace(cfg.Username) == "" && usernameEnv == "" {
+		usernameEnv = "BITBUCKET_USERNAME"
+	}
+	username, err := secret.Resolve(context.Background(), secret.Spec{
+		Literal: cfg.Username,
+		Env:     usernameEnv,
+		Command: cfg.UsernameCommand,
+		Timeout: cfg.Timeout.Get(),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("Bitbucket provider %q: %w", id, err)
 	}
 	headers := map[string]string{}
 	switch {

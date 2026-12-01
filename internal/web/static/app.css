@@ -4723,6 +4723,16 @@ body.palette-open {
   font-weight: 500;
 }
 
+.diag-link-icon {
+  display: inline-block;
+  width: 1.1em;
+  height: 1.1em;
+  flex: 0 0 auto;
+  object-fit: contain;
+  font-size: 1em;
+  line-height: 1;
+}
+
 .diag-probes {
   display: grid;
   gap: 0;

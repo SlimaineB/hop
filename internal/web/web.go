@@ -187,6 +187,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/dashboard", s.handleAPIDashboard)
 	s.mux.HandleFunc("/api/dashboard/servers", s.handleAPIDashboardServers)
 	s.mux.HandleFunc("/api/diagnostics/apps", s.handleAPIDiagnosticsApps)
+	s.mux.HandleFunc("/api/diagnostics/app/logs", s.handleAPIDiagnosticsAppLog)
+	s.mux.HandleFunc("/api/diagnostics/app/dependency", s.handleAPIDiagnosticsAppDependency)
 	s.mux.HandleFunc("/api/search", s.handleAPISearch)
 	s.mux.HandleFunc("/api/unified", s.handleAPIUnified)
 	s.mux.HandleFunc("/api/pod", s.handleAPIPod)

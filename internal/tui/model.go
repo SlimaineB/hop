@@ -208,6 +208,7 @@ func (m Model) searchCmd(force bool) tea.Cmd {
 		Env:          m.opts.Env,
 		Limit:        m.opts.Limit,
 		ForceRefresh: force || m.opts.ForceRefresh,
+		FullSnapshot: true,
 	}
 	svc := m.svc
 	return func() tea.Msg {

@@ -224,9 +224,9 @@ func writeAppSummaries(cmd *cobra.Command, summaries []appSummary, asJSON bool, 
 		if len(summary.Links) > 0 {
 			fmt.Fprintln(out, "  links")
 			for _, link := range summary.Links {
-				name := link.Name
+				name := link.DisplayName()
 				if link.Kind != "" && link.Kind != link.Name {
-					name = link.Name + " (" + link.Kind + ")"
+					name = name + " (" + link.Kind + ")"
 				}
 				value := link.URL
 				if link.Command != "" {

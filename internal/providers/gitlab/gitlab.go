@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"regexp"
 	"sort"
 	"strconv"
@@ -17,6 +16,7 @@ import (
 
 	"github.com/SlimaineB/hop/internal/config"
 	"github.com/SlimaineB/hop/internal/providers"
+	"github.com/SlimaineB/hop/internal/secret"
 )
 
 var (
@@ -96,13 +96,18 @@ func NewClient(id string, cfg config.ProviderConfig) (*Provider, error) {
 	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
 		return nil, fmt.Errorf("GitLab provider %q: invalid base_url %q", id, cfg.BaseURL)
 	}
-	token := strings.TrimSpace(cfg.Token)
-	if token == "" {
-		tokenEnv := cfg.TokenEnv
-		if tokenEnv == "" {
-			tokenEnv = "GITLAB_TOKEN"
-		}
-		token = strings.TrimSpace(os.Getenv(tokenEnv))
+	tokenEnv := strings.TrimSpace(cfg.TokenEnv)
+	if tokenEnv == "" {
+		tokenEnv = "GITLAB_TOKEN"
+	}
+	token, err := secret.Resolve(context.Background(), secret.Spec{
+		Literal: cfg.Token,
+		Env:     tokenEnv,
+		Command: cfg.TokenCommand,
+		Timeout: cfg.Timeout.Get(),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("GitLab provider %q: %w", id, err)
 	}
 	authScheme := strings.ToLower(strings.TrimSpace(cfg.AuthScheme))
 	if authScheme == "" {

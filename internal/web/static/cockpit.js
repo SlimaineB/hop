@@ -125,6 +125,33 @@
     return text || "unknown";
   }
 
+  function isImageIcon(icon) {
+    return /^(?:https?:)?\/\//i.test(icon) || /^\/(?!\/)/.test(icon) || /^data:image\//i.test(icon);
+  }
+
+  function fillSigil(node, app) {
+    if (!node) return;
+    node.textContent = "";
+    node.classList.toggle("is-glyph", false);
+    node.classList.toggle("has-image", false);
+    const icon = String(app.icon || "").trim();
+    if (icon && isImageIcon(icon)) {
+      const img = document.createElement("img");
+      img.src = icon;
+      img.alt = "";
+      img.loading = "lazy";
+      node.appendChild(img);
+      node.classList.add("has-image");
+      return;
+    }
+    if (icon) {
+      node.textContent = icon;
+      node.classList.add("is-glyph");
+      return;
+    }
+    node.textContent = app.short || initials(app.title);
+  }
+
   function sideFor(bucket, key) {
     const envs = bucket.envs || {};
     let dev = 0;
@@ -182,6 +209,7 @@
   function buildMenus() {
     return MENU_ITEMS.map(function (item) {
       return {
+        id: "menu:" + item.key,
         key: item.key,
         title: item.title,
         short: item.short,
@@ -222,8 +250,11 @@
       });
       const side = sideFor(bucket, key);
       const app = {
+        id: "app:" + key,
         key: key,
         title: displayName(bucket.title || key),
+        icon: String(bucket.icon || "").trim(),
+        links: Array.isArray(bucket.links) ? bucket.links : [],
         side: side,
         status: statusFor(bucket),
         hue: hueFor(key, side),
@@ -258,13 +289,24 @@
     });
   }
 
+  function layoutMenus(apps) {
+    const count = apps.length;
+    if (!count) return;
+    const radius = 118;
+    apps.forEach(function (app, index) {
+      const angle = -Math.PI / 2 + (index * Math.PI * 2) / count;
+      app.x = 700 + Math.cos(angle) * radius;
+      app.y = 480 + Math.sin(angle) * radius;
+    });
+  }
+
   function layoutApps(apps) {
     const count = apps.length;
     if (!count) return;
-    const spacing = Math.min(56, 332 / Math.sqrt(Math.max(1, count)));
+    const spacing = Math.min(52, 310 / Math.sqrt(Math.max(1, count)));
     apps.forEach(function (app, index) {
       const angle = index * GOLDEN;
-      const radius = 126 + spacing * Math.sqrt(index + 0.5);
+      const radius = 190 + spacing * Math.sqrt(index + 0.5);
       app.x = 700 + Math.cos(angle) * radius;
       app.y = 480 + Math.sin(angle) * radius;
     });
@@ -295,7 +337,7 @@
 
     const sigil = document.createElement("span");
     sigil.className = "app-sigil";
-    sigil.textContent = app.short || initials(app.title);
+    fillSigil(sigil, app);
     button.appendChild(sigil);
 
     const label = document.createElement("span");
@@ -314,7 +356,7 @@
         showView(app.view, app.href, app.title);
         return;
       }
-      selectApp(app.key);
+      selectApp(app.id);
     });
 
     return button;
@@ -323,6 +365,7 @@
   function applyNode(button, app) {
     const status = effectiveStatus(app);
     const diag = diagFor(app.key);
+    button.dataset.id = app.id;
     button.dataset.key = app.key;
     button.dataset.side = app.side;
     button.style.left = app.x.toFixed(1) + "px";
@@ -337,49 +380,59 @@
     button.classList.toggle("is-warning", status === "warning");
     button.classList.toggle("is-ok", status === "ok");
     button.classList.toggle("is-scanned", Boolean(diag));
-    button.classList.toggle("is-selected", state.selected === app.key);
+    button.classList.toggle("is-selected", state.selected === app.id);
     button.classList.toggle("is-dim", !matchesFilter(app));
     const label = button.querySelector(".app-label");
     if (label) label.textContent = app.title;
+    fillSigil(button.querySelector(".app-sigil"), app);
     app.el = button;
   }
 
+  function allNodes() {
+    return state.menus.concat(state.apps);
+  }
+
+  function findNode(id) {
+    return allNodes().find(function (item) { return item.id === id; });
+  }
+
   function renderApps() {
+    const items = allNodes();
     const seen = new Set();
-    state.menus.forEach(function (app) {
-      seen.add(app.key);
-      let button = nodes.get(app.key);
+    items.forEach(function (app) {
+      seen.add(app.id);
+      let button = nodes.get(app.id);
       if (!button) {
         button = createNode(app);
         applyNode(button, app);
-        nodes.set(app.key, button);
+        nodes.set(app.id, button);
         field.appendChild(button);
       } else {
         applyNode(button, app);
       }
     });
-    nodes.forEach(function (button, key) {
-      if (seen.has(key)) return;
+    nodes.forEach(function (button, id) {
+      if (seen.has(id)) return;
       button.remove();
-      nodes.delete(key);
+      nodes.delete(id);
     });
-    empty.hidden = state.menus.length > 0;
+    empty.hidden = items.length > 0;
     applyFilter();
-    if (state.selected && !state.menus.some(function (app) { return app.key === state.selected; })) {
+    if (state.selected && !findNode(state.selected)) {
       closeInspector();
     } else if (state.selected) {
-      const app = state.menus.find(function (item) { return item.key === state.selected; });
+      const app = findNode(state.selected);
       if (app) renderInspector(app);
     }
   }
 
   function applyFilter() {
-    state.menus.forEach(function (app) {
+    allNodes().forEach(function (app) {
       if (!app.el) return;
       app.el.classList.toggle("is-dim", !matchesFilter(app));
     });
     if (state.selected) {
-      const app = state.menus.find(function (item) { return item.key === state.selected; });
+      const app = findNode(state.selected);
       if (app) renderInspector(app);
     }
   }
@@ -423,12 +476,12 @@
     tooltip.hidden = true;
   }
 
-  function selectApp(key) {
-    state.selected = key;
-    const app = state.menus.find(function (item) { return item.key === key; });
+  function selectApp(id) {
+    state.selected = id;
+    const app = findNode(id);
     if (!app) return;
-    state.menus.forEach(function (item) {
-      if (item.el) item.el.classList.toggle("is-selected", item.key === key);
+    allNodes().forEach(function (item) {
+      if (item.el) item.el.classList.toggle("is-selected", item.id === id);
     });
     renderInspector(app);
     if (app.el) app.el.focus({ preventScroll: true });
@@ -440,7 +493,7 @@
     const diag = diagFor(app.key);
     box.hidden = false;
     box.style.setProperty("--inspect-hue", String(app.hue));
-    el("inspect-sigil").textContent = app.short || initials(app.title);
+    fillSigil(el("inspect-sigil"), app);
     el("inspect-name").textContent = app.title;
     el("inspect-side").textContent = sideLabel(app.side) + (app.menu ? " menu" : " application");
     el("inspect-summary").textContent = app.menu ? app.summary : (diag ? diag.summary + " · " + app.summary : app.summary);
@@ -472,6 +525,39 @@
         envBox.appendChild(chip);
       });
     }
+    const linksBox = el("inspect-links");
+    linksBox.textContent = "";
+    if (!app.menu) {
+      (app.links || []).forEach(function (item) {
+        if (!item || !item.url) return;
+        const href = document.createElement("a");
+        href.className = "cx-inspector-link-row";
+        href.href = item.url;
+        href.target = "_blank";
+        href.rel = "noopener";
+        const icon = String(item.icon || "").trim();
+        if (icon) {
+          if (isImageIcon(icon)) {
+            const img = document.createElement("img");
+            img.className = "cx-link-icon";
+            img.src = icon;
+            img.alt = "";
+            img.loading = "lazy";
+            href.appendChild(img);
+          } else {
+            const glyph = document.createElement("span");
+            glyph.className = "cx-link-icon";
+            glyph.textContent = icon;
+            href.appendChild(glyph);
+          }
+        }
+        const label = document.createElement("span");
+        label.textContent = item.name || item.kind || "open";
+        href.appendChild(label);
+        if (item.command) href.title = item.command;
+        linksBox.appendChild(href);
+      });
+    }
     const link = el("inspect-link");
     if (app.menu) {
       link.href = app.href;
@@ -492,7 +578,7 @@
   function closeInspector() {
     state.selected = null;
     el("inspector").hidden = true;
-    state.menus.forEach(function (app) {
+    allNodes().forEach(function (app) {
       if (app.el) app.el.classList.remove("is-selected");
     });
   }
@@ -1076,7 +1162,7 @@
     bindControls();
     bindKeys();
     state.menus = buildMenus();
-    layoutApps(state.menus);
+    layoutMenus(state.menus);
     renderApps();
     setLive(true);
     loadOverview(false);

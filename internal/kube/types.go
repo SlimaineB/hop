@@ -226,6 +226,7 @@ type ListResult struct {
 type ListOptions struct {
 	Contexts          []string
 	Namespaces        []string
+	LabelSelector     string
 	ExcludeNamespaces []string
 	Concurrency       int
 	Timeout           time.Duration

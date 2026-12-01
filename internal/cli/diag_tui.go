@@ -3,6 +3,7 @@ package cli
 import (
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/SlimaineB/hop/internal/actions"
 	"github.com/SlimaineB/hop/internal/config"
 	"github.com/SlimaineB/hop/internal/diag"
 	"github.com/SlimaineB/hop/internal/tui"
@@ -46,6 +47,13 @@ func runManagedAppsTUI(a *App, engine *diag.Engine, apps []config.AppConfig) err
 				}
 				return cfg.Apps, nil
 			},
+			OpenLog: func(path string) tea.Cmd {
+				return func() tea.Msg {
+					_ = openLocalPath(path)
+					return nil
+				}
+			},
+			CopyText: actions.Copy,
 		}),
 		tea.WithAltScreen(),
 	)

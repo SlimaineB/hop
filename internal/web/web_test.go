@@ -628,3 +628,36 @@ users:
 		}
 	}
 }
+
+func TestDiagnosticsAppDependencyEndpoint(t *testing.T) {
+	t.Setenv("CHECKOUT_CACHE_DSN", "redis://cache:6379")
+	cfg := config.Config{Apps: []config.AppConfig{{
+		Name: "checkout",
+		Dependencies: []config.AppDependencyConfig{{
+			Name:   "cache",
+			Type:   "redis",
+			DSNEnv: "CHECKOUT_CACHE_DSN",
+		}},
+	}}}
+	cfg.Normalize()
+	server, err := New(&fakeBackend{}, Options{Apps: cfg.Apps, Diagnostics: cfg.Diagnostics})
+	if err != nil {
+		t.Fatalf("new server: %v", err)
+	}
+	response := httptest.NewRecorder()
+	server.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/diagnostics/app/dependency?app=checkout&index=0", nil))
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, body=%s", response.Code, response.Body.String())
+	}
+	var payload struct {
+		Name string `json:"name"`
+		Type string `json:"type"`
+		DSN  string `json:"dsn"`
+	}
+	if err := json.NewDecoder(response.Body).Decode(&payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload.Name != "cache" || payload.Type != "redis" || payload.DSN != "redis://cache:6379" {
+		t.Fatalf("payload = %+v", payload)
+	}
+}

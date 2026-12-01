@@ -72,7 +72,7 @@ func diagDuration(value time.Duration) string {
 	return value.Round(time.Millisecond).String()
 }
 
-func diagPanelContent(report *diag.Report, loading bool, err error, links []config.RenderedAppLink, width, height, offset int) string {
+func diagPanelContent(report *diag.Report, loading bool, err error, links []config.RenderedAppLink, logPaths []string, dependencies []config.AppDependencyConfig, width, height, offset int) string {
 	width = max(30, width)
 	height = max(8, height)
 	lines := []string{}
@@ -96,18 +96,34 @@ func diagPanelContent(report *diag.Report, loading bool, err error, links []conf
 		if len(links) > 0 {
 			lines = append(lines, styleSection.Render("LINKS"))
 			for _, link := range links {
-				label := link.Name
-				if label == "" {
-					label = link.Kind
-				}
-				if label == "" {
-					label = "link"
-				}
+				label := link.DisplayName()
 				value := link.URL
 				if link.Command != "" {
 					value = link.Command
 				}
 				lines = append(lines, styleHelpCmd.Render(padRight(clip(label, max(8, width/3)), max(8, width/3)))+" "+styleMuted.Render(clip(value, max(10, width-max(8, width/3)-6))))
+			}
+			lines = append(lines, "")
+		}
+		if len(dependencies) > 0 {
+			lines = append(lines, styleSection.Render("DEPENDENCIES"))
+			for i, dep := range dependencies {
+				label := dep.Name
+				if dep.Type != "" && dep.Type != dep.Name {
+					label += " · " + dep.Type
+				}
+				prefix := "  "
+				if i == 0 {
+					prefix = "y "
+				}
+				lines = append(lines, styleHelpCmd.Render(prefix)+styleMuted.Render(clip(label, max(10, width-8))))
+			}
+			lines = append(lines, "")
+		}
+		if len(logPaths) > 0 {
+			lines = append(lines, styleSection.Render("LOGS"))
+			for i, path := range logPaths {
+				lines = append(lines, styleHelpCmd.Render(fmt.Sprintf("[%d]", i+1))+" "+styleMuted.Render(clip(path, max(10, width-8))))
 			}
 			lines = append(lines, "")
 		}
@@ -174,10 +190,10 @@ func diagFindingLines(finding diag.Finding, width int) []string {
 	return lines
 }
 
-func diagPanelView(report *diag.Report, loading bool, err error, links []config.RenderedAppLink, width, height, offset int) string {
+func diagPanelView(report *diag.Report, loading bool, err error, links []config.RenderedAppLink, logPaths []string, dependencies []config.AppDependencyConfig, width, height, offset int) string {
 	width = max(30, width)
 	height = max(8, height)
-	return styleBox.Width(width - 2).Height(height).Render(diagPanelContent(report, loading, err, links, width-4, height-2, offset))
+	return styleBox.Width(width - 2).Height(height).Render(diagPanelContent(report, loading, err, links, logPaths, dependencies, width-4, height-2, offset))
 }
 
 func diagScreenView(title, target string, report *diag.Report, loading bool, err error, width, height, offset int, hints string) string {
@@ -191,7 +207,7 @@ func diagScreenView(title, target string, report *diag.Report, loading bool, err
 	if bodyHeight < 6 {
 		bodyHeight = 6
 	}
-	body := diagPanelView(report, loading, err, nil, width, bodyHeight, offset)
+	body := diagPanelView(report, loading, err, nil, nil, nil, width, bodyHeight, offset)
 	return strings.Join([]string{header, body, footer}, "\n")
 }
 

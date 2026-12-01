@@ -5,105 +5,63 @@ import (
 	"testing"
 	"time"
 
-	"github.com/SlimaineB/hop/internal/cache"
 	"github.com/SlimaineB/hop/internal/config"
 	"github.com/SlimaineB/hop/internal/kube"
 )
 
-func TestMergeCachedContextsKeepsPodsForFailedContext(t *testing.T) {
-	current := &Snapshot{
-		Pods: []kube.Pod{
-			{Context: "ok", Namespace: "apps", Name: "api"},
-		},
-		Errors: []kube.ContextError{{Context: "broken", Error: "timeout"}},
-	}
-	cached := &Snapshot{
-		Pods: []kube.Pod{
-			{Context: "ok", Namespace: "apps", Name: "api"},
-			{Context: "broken", Namespace: "apps", Name: "worker"},
-		},
-	}
-
-	mergeCachedContexts(current, cached)
-
-	if len(current.Pods) != 2 {
-		t.Fatalf("pods = %d, want 2", len(current.Pods))
-	}
-	found := false
-	for _, pod := range current.Pods {
-		if pod.Context == "broken" && pod.Name == "worker" {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatal("cached pod for failed context was not merged")
-	}
-}
-
-func TestMergeCachedContextsIgnoresHealthyContexts(t *testing.T) {
-	current := &Snapshot{Pods: []kube.Pod{{Context: "ok", Namespace: "apps", Name: "api"}}}
-	cached := &Snapshot{Pods: []kube.Pod{
-		{Context: "ok", Namespace: "apps", Name: "old"},
-		{Context: "broken", Namespace: "apps", Name: "worker"},
-	}}
-
-	mergeCachedContexts(current, cached)
-
-	if len(current.Pods) != 1 || current.Pods[0].Name != "api" {
-		t.Fatalf("unexpected pods: %+v", current.Pods)
-	}
-}
-
-type errorProvider struct {
+type scriptedProvider struct {
 	contexts []kube.Context
+	calls    int
+	seen     []kube.ListOptions
+	list     func(kube.ListOptions) (*kube.ListResult, error)
 }
 
-func (p *errorProvider) Contexts(context.Context) ([]kube.Context, error) {
+func (p *scriptedProvider) Contexts(context.Context) ([]kube.Context, error) {
 	return p.contexts, nil
 }
 
-func (p *errorProvider) ListPods(context.Context, kube.ListOptions) (*kube.ListResult, error) {
-	return &kube.ListResult{
-		Contexts:  p.contexts,
-		Errors:    []kube.ContextError{{Context: "broken", Error: "timeout"}},
-		FetchedAt: time.Now(),
-	}, nil
+func (p *scriptedProvider) ListPods(_ context.Context, opts kube.ListOptions) (*kube.ListResult, error) {
+	p.calls++
+	p.seen = append(p.seen, opts)
+	if p.list != nil {
+		return p.list(opts)
+	}
+	return &kube.ListResult{Contexts: p.contexts, FetchedAt: time.Now()}, nil
 }
 
-func (p *errorProvider) ListMetrics(context.Context, kube.ListOptions) (*kube.MetricsResult, error) {
+func (p *scriptedProvider) ListMetrics(context.Context, kube.ListOptions) (*kube.MetricsResult, error) {
 	return &kube.MetricsResult{}, nil
 }
 
-func (p *errorProvider) GetPod(context.Context, kube.PodRef) (*kube.PodDetail, error) {
+func (p *scriptedProvider) GetPod(context.Context, kube.PodRef) (*kube.PodDetail, error) {
 	return nil, nil
 }
 
-func (p *errorProvider) Close() error { return nil }
+func (p *scriptedProvider) Close() error { return nil }
 
-func TestWarmMergesCachedPodsWhenContextFails(t *testing.T) {
+func TestWarmKeepsCachedPodsForFailedContext(t *testing.T) {
 	cfg := config.Default()
 	cfg.Kube.CacheTTL = config.Duration(time.Minute)
-	dir := t.TempDir()
-	store, err := cache.NewAt(dir)
-	if err != nil {
-		t.Fatal(err)
+	provider := &scriptedProvider{
+		contexts: []kube.Context{{Name: "broken", Env: "prod"}},
+		list: func(kube.ListOptions) (*kube.ListResult, error) {
+			return &kube.ListResult{
+				Contexts:  providerContexts("broken"),
+				Errors:    []kube.ContextError{{Context: "broken", Error: "timeout"}},
+				FetchedAt: time.Now(),
+			}, nil
+		},
 	}
-	provider := &errorProvider{contexts: []kube.Context{{Name: "broken", Env: "prod"}}}
 	service, err := NewWithProvider(cfg, provider)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = service.Close() })
-	service.cache = store
-
-	key := service.cacheKey(WarmRequest{})
-	stale := &Snapshot{
-		Contexts:  provider.contexts,
+	service.cache = nil
+	service.contextCache["broken"] = contextSnapshot{
+		Context:   "broken",
 		Pods:      []kube.Pod{{Context: "broken", Namespace: "apps", Name: "api"}},
-		FetchedAt: time.Now().Add(-time.Minute),
-	}
-	if err := store.Save(key, stale); err != nil {
-		t.Fatal(err)
+		FetchedAt: time.Now().Add(-2 * time.Minute),
 	}
 
 	snapshot, err := service.Warm(context.Background(), WarmRequest{ForceRefresh: true})
@@ -116,4 +74,86 @@ func TestWarmMergesCachedPodsWhenContextFails(t *testing.T) {
 	if len(snapshot.Pods) != 1 || snapshot.Pods[0].Name != "api" {
 		t.Fatalf("pods = %+v, want cached api pod", snapshot.Pods)
 	}
+}
+
+func TestWarmRefreshesOnlyStaleContexts(t *testing.T) {
+	cfg := config.Default()
+	cfg.Kube.CacheTTL = config.Duration(time.Minute)
+	provider := &scriptedProvider{
+		contexts: []kube.Context{{Name: "ok"}, {Name: "stale"}},
+		list: func(opts kube.ListOptions) (*kube.ListResult, error) {
+			pods := make([]kube.Pod, 0, len(opts.Contexts))
+			for _, name := range opts.Contexts {
+				pods = append(pods, kube.Pod{Context: name, Namespace: "apps", Name: "new"})
+			}
+			return &kube.ListResult{Contexts: providerContexts("ok", "stale"), Pods: pods, FetchedAt: time.Now()}, nil
+		},
+	}
+	service, err := NewWithProvider(cfg, provider)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = service.Close() })
+	service.cache = nil
+	service.contextCache["ok"] = contextSnapshot{
+		Context:   "ok",
+		Pods:      []kube.Pod{{Context: "ok", Namespace: "apps", Name: "old"}},
+		FetchedAt: time.Now(),
+	}
+	service.contextCache["stale"] = contextSnapshot{
+		Context:   "stale",
+		Pods:      []kube.Pod{{Context: "stale", Namespace: "apps", Name: "old"}},
+		FetchedAt: time.Now().Add(-2 * time.Minute),
+	}
+
+	snapshot, err := service.Warm(context.Background(), WarmRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(provider.seen) != 1 {
+		t.Fatalf("provider calls = %d, want 1", len(provider.seen))
+	}
+	if got := provider.seen[0].Contexts; len(got) != 1 || got[0] != "stale" {
+		t.Fatalf("listed contexts = %v, want [stale]", got)
+	}
+	if len(snapshot.Pods) != 2 {
+		t.Fatalf("pods = %+v, want ok old and stale new", snapshot.Pods)
+	}
+	names := map[string]string{}
+	for _, pod := range snapshot.Pods {
+		names[pod.Context] = pod.Name
+	}
+	if names["ok"] != "old" || names["stale"] != "new" {
+		t.Fatalf("pod names = %v", names)
+	}
+}
+
+func TestWarmReusesFreshSnapshot(t *testing.T) {
+	cfg := config.Default()
+	cfg.Kube.CacheTTL = config.Duration(time.Minute)
+	provider := &scriptedProvider{contexts: []kube.Context{{Name: "ok"}}}
+	service, err := NewWithProvider(cfg, provider)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = service.Close() })
+	service.cache = nil
+
+	if _, err := service.Warm(context.Background(), WarmRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Warm(context.Background(), WarmRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	if provider.calls != 1 {
+		t.Fatalf("provider calls = %d, want 1", provider.calls)
+	}
+}
+
+func providerContexts(names ...string) []kube.Context {
+	contexts := make([]kube.Context, 0, len(names))
+	for _, name := range names {
+		contexts = append(contexts, kube.Context{Name: name})
+	}
+	return contexts
 }

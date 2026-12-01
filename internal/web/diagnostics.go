@@ -2,8 +2,13 @@ package web
 
 import (
 	"context"
+	"fmt"
+	"io"
 	"net/http"
+	"os"
 	"sort"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/SlimaineB/hop/internal/config"
@@ -17,9 +22,16 @@ type diagnosticsData struct {
 }
 
 type diagnosticAppMeta struct {
-	Icon  string                   `json:"icon"`
-	Title string                   `json:"title"`
-	Links []config.RenderedAppLink `json:"links,omitempty"`
+	Icon         string                   `json:"icon"`
+	Title        string                   `json:"title"`
+	Links        []config.RenderedAppLink `json:"links,omitempty"`
+	LogPaths     []string                 `json:"log_paths,omitempty"`
+	Dependencies []diagnosticDependency   `json:"dependencies,omitempty"`
+}
+
+type diagnosticDependency struct {
+	Name string `json:"name"`
+	Type string `json:"type,omitempty"`
 }
 
 func (s *Server) handleDiagnostics(w http.ResponseWriter, r *http.Request) {
@@ -55,7 +67,17 @@ func (s *Server) handleAPIDiagnosticsApps(w http.ResponseWriter, r *http.Request
 	})
 	meta := make(map[string]diagnosticAppMeta, len(s.options.Apps))
 	for _, app := range s.options.Apps {
-		meta[app.Name] = diagnosticAppMeta{Icon: app.Icon, Title: app.Title, Links: app.RenderedLinks()}
+		deps := make([]diagnosticDependency, 0, len(app.Dependencies))
+		for _, dep := range app.Dependencies {
+			deps = append(deps, diagnosticDependency{Name: dep.Name, Type: dep.Type})
+		}
+		meta[app.Name] = diagnosticAppMeta{
+			Icon:         app.Icon,
+			Title:        app.Title,
+			Links:        app.RenderedLinks(),
+			LogPaths:     app.LogFiles(),
+			Dependencies: deps,
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"apps":       reports,
@@ -75,4 +97,103 @@ func diagnosticRank(severity diag.Severity) int {
 	default:
 		return 2
 	}
+}
+
+func (s *Server) handleAPIDiagnosticsAppLog(w http.ResponseWriter, r *http.Request) {
+	if !onlyGET(w, r) {
+		return
+	}
+	name := strings.TrimSpace(r.URL.Query().Get("app"))
+	if name == "" {
+		writeError(w, http.StatusBadRequest, errText("app is required"))
+		return
+	}
+	var app *config.AppConfig
+	for i := range s.options.Apps {
+		if strings.EqualFold(s.options.Apps[i].Name, name) {
+			app = &s.options.Apps[i]
+			break
+		}
+	}
+	if app == nil {
+		writeError(w, http.StatusNotFound, errText("app not found"))
+		return
+	}
+	index, err := strconv.Atoi(strings.TrimSpace(r.URL.Query().Get("path")))
+	if err != nil {
+		index = 0
+	}
+	files := app.LogFiles()
+	if index < 0 || index >= len(files) {
+		writeError(w, http.StatusNotFound, errText("log path not found"))
+		return
+	}
+	file, err := os.Open(files[index])
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err)
+		return
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err)
+		return
+	}
+	const tailBytes = 256 * 1024
+	if info.Size() > tailBytes {
+		if _, err := file.Seek(info.Size()-tailBytes, io.SeekStart); err != nil {
+			writeError(w, http.StatusBadGateway, err)
+			return
+		}
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Hop-Log-Path", files[index])
+	w.Header().Set("Content-Disposition", fmt.Sprintf("inline; filename=%q", "app.log"))
+	_, _ = io.Copy(w, file)
+}
+
+func (s *Server) handleAPIDiagnosticsAppDependency(w http.ResponseWriter, r *http.Request) {
+	if !onlyGET(w, r) {
+		return
+	}
+	name := strings.TrimSpace(r.URL.Query().Get("app"))
+	if name == "" {
+		writeError(w, http.StatusBadRequest, errText("app is required"))
+		return
+	}
+	var app *config.AppConfig
+	for i := range s.options.Apps {
+		if strings.EqualFold(s.options.Apps[i].Name, name) {
+			app = &s.options.Apps[i]
+			break
+		}
+	}
+	if app == nil {
+		writeError(w, http.StatusNotFound, errText("app not found"))
+		return
+	}
+	index, err := strconv.Atoi(strings.TrimSpace(r.URL.Query().Get("index")))
+	if err != nil {
+		index = 0
+	}
+	if index < 0 || index >= len(app.Dependencies) {
+		writeError(w, http.StatusNotFound, errText("dependency not found"))
+		return
+	}
+	dep := app.Dependencies[index]
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	dsn, err := dep.Resolve(ctx)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, map[string]any{
+		"app":  app.Name,
+		"name": dep.Name,
+		"type": dep.Type,
+		"dsn":  dsn,
+	})
 }

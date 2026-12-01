@@ -9,7 +9,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"regexp"
 	"sort"
 	"strconv"
@@ -18,6 +17,7 @@ import (
 
 	"github.com/SlimaineB/hop/internal/config"
 	"github.com/SlimaineB/hop/internal/providers"
+	"github.com/SlimaineB/hop/internal/secret"
 )
 
 var (
@@ -77,24 +77,32 @@ func New(id string, cfg config.ProviderConfig) (providers.TicketProvider, error)
 	default:
 		apiURL = baseURL + "/2.0"
 	}
-	token := strings.TrimSpace(cfg.Token)
-	if token == "" {
-		tokenEnv := strings.TrimSpace(cfg.TokenEnv)
-		if tokenEnv == "" {
-			tokenEnv = "BITBUCKET_TOKEN"
-		}
-		token = strings.TrimSpace(os.Getenv(tokenEnv))
-		if token == "" {
-			token = strings.TrimSpace(os.Getenv("BITBUCKET_APP_PASSWORD"))
-		}
+	tokenEnv := strings.TrimSpace(cfg.TokenEnv)
+	if tokenEnv == "" {
+		tokenEnv = "BITBUCKET_TOKEN"
 	}
-	username := strings.TrimSpace(cfg.Username)
-	if username == "" {
-		usernameEnv := strings.TrimSpace(cfg.UsernameEnv)
-		if usernameEnv == "" {
-			usernameEnv = "BITBUCKET_USERNAME"
-		}
-		username = strings.TrimSpace(os.Getenv(usernameEnv))
+	token, err := secret.Resolve(context.Background(), secret.Spec{
+		Literal:    cfg.Token,
+		Env:        tokenEnv,
+		DefaultEnv: "BITBUCKET_APP_PASSWORD",
+		Command:    cfg.TokenCommand,
+		Timeout:    cfg.Timeout.Get(),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("Bitbucket provider %q: %w", id, err)
+	}
+	usernameEnv := strings.TrimSpace(cfg.UsernameEnv)
+	if strings.TrimSpace(cfg.Username) == "" && usernameEnv == "" {
+		usernameEnv = "BITBUCKET_USERNAME"
+	}
+	username, err := secret.Resolve(context.Background(), secret.Spec{
+		Literal: cfg.Username,
+		Env:     usernameEnv,
+		Command: cfg.UsernameCommand,
+		Timeout: cfg.Timeout.Get(),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("Bitbucket provider %q: %w", id, err)
 	}
 	timeout := cfg.Timeout.Get()
 	if timeout <= 0 {

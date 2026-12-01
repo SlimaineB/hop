@@ -67,13 +67,16 @@ type Packages struct {
 }
 
 type RegistryConfig struct {
-	Name        string   `yaml:"name"`
-	Host        string   `yaml:"host"`
-	Type        string   `yaml:"type,omitempty"`
-	Username    string   `yaml:"username,omitempty"`
-	UsernameEnv string   `yaml:"username_env,omitempty"`
-	TokenEnv    string   `yaml:"token_env,omitempty"`
-	Images      []string `yaml:"images,omitempty"`
+	Name            string   `yaml:"name"`
+	Host            string   `yaml:"host"`
+	Type            string   `yaml:"type,omitempty"`
+	Username        string   `yaml:"username,omitempty"`
+	UsernameEnv     string   `yaml:"username_env,omitempty"`
+	UsernameCommand string   `yaml:"username_command,omitempty"`
+	Token           string   `yaml:"token,omitempty"`
+	TokenEnv        string   `yaml:"token_env,omitempty"`
+	TokenCommand    string   `yaml:"token_command,omitempty"`
+	Images          []string `yaml:"images,omitempty"`
 }
 
 type PluginConfig struct {
@@ -101,18 +104,20 @@ type IssuesConfig struct {
 }
 
 type ProviderConfig struct {
-	Type        string            `yaml:"type,omitempty"`
-	BaseURL     string            `yaml:"base_url,omitempty"`
-	Username    string            `yaml:"username,omitempty"`
-	UsernameEnv string            `yaml:"username_env,omitempty"`
-	Token       string            `yaml:"token,omitempty"`
-	TokenEnv    string            `yaml:"token_env,omitempty"`
-	AuthScheme  string            `yaml:"auth_scheme,omitempty"`
-	Keywords    []string          `yaml:"keywords,omitempty"`
-	Projects    []string          `yaml:"projects,omitempty"`
-	Groups      []string          `yaml:"groups,omitempty"`
-	Defaults    map[string]string `yaml:"defaults,omitempty"`
-	Timeout     Duration          `yaml:"timeout,omitempty"`
+	Type            string            `yaml:"type,omitempty"`
+	BaseURL         string            `yaml:"base_url,omitempty"`
+	Username        string            `yaml:"username,omitempty"`
+	UsernameEnv     string            `yaml:"username_env,omitempty"`
+	UsernameCommand string            `yaml:"username_command,omitempty"`
+	Token           string            `yaml:"token,omitempty"`
+	TokenEnv        string            `yaml:"token_env,omitempty"`
+	TokenCommand    string            `yaml:"token_command,omitempty"`
+	AuthScheme      string            `yaml:"auth_scheme,omitempty"`
+	Keywords        []string          `yaml:"keywords,omitempty"`
+	Projects        []string          `yaml:"projects,omitempty"`
+	Groups          []string          `yaml:"groups,omitempty"`
+	Defaults        map[string]string `yaml:"defaults,omitempty"`
+	Timeout         Duration          `yaml:"timeout,omitempty"`
 }
 
 type ShortcutConfig struct {

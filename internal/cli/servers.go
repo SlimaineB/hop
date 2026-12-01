@@ -133,6 +133,7 @@ func (a *App) newServerCommand() *cobra.Command {
 			fmt.Fprintf(cmd.OutOrStdout(), "host: %s\n", dash(server.Host))
 			fmt.Fprintf(cmd.OutOrStdout(), "user: %s\n", dash(server.User))
 			fmt.Fprintf(cmd.OutOrStdout(), "port: %d\n", server.Port)
+			fmt.Fprintf(cmd.OutOrStdout(), "bastion: %s\n", dash(server.ProxyJump))
 			fmt.Fprintf(cmd.OutOrStdout(), "tags: %s\n", dash(strings.Join(server.Tags, ",")))
 			metricsValue := dash(server.MetricsURL)
 			if server.MetricsDisabled {

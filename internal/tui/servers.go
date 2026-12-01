@@ -974,6 +974,7 @@ func (m ServerModel) previewView(width, height int) string {
 		styleMuted.Render("target  ") + dashTUI(server.SSH),
 		styleMuted.Render("host    ") + dashTUI(server.Host) + styleDim.Render(fmt.Sprintf(":%d", server.Port)),
 		styleMuted.Render("user    ") + dashTUI(server.User),
+		styleMuted.Render("bastion ") + dashTUI(server.ProxyJump),
 		styleMuted.Render("command ") + styleQuery.Render(fmt.Sprintf("ssh %s", dashTUI(server.SSH))),
 		"",
 		styleSection.Render("TAGS"),
@@ -1128,6 +1129,7 @@ func (m ServerModel) detailView(width, height int) string {
 	lines = append(lines,
 		detailKV("target", clip(dashTUI(server.SSH), width-12)),
 		detailKV("user", clip(dashTUI(server.User), width-12)),
+		detailKV("bastion", clip(dashTUI(server.ProxyJump), width-12)),
 		detailKV("command", clip("ssh "+dashTUI(server.SSH), width-12)),
 	)
 	if len(server.Tags) > 0 {

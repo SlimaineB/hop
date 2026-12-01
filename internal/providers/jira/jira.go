@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"path"
 	"regexp"
 	"strings"
@@ -16,6 +15,7 @@ import (
 
 	"github.com/SlimaineB/hop/internal/config"
 	"github.com/SlimaineB/hop/internal/providers"
+	"github.com/SlimaineB/hop/internal/secret"
 )
 
 var keyPattern = regexp.MustCompile(`^[A-Z][A-Z0-9_]+-[0-9]+$`)
@@ -39,21 +39,31 @@ func New(id string, cfg config.ProviderConfig) (providers.TicketProvider, error)
 	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
 		return nil, fmt.Errorf("Jira provider %q: invalid base_url %q", id, cfg.BaseURL)
 	}
-	token := strings.TrimSpace(cfg.Token)
-	if token == "" {
-		tokenEnv := cfg.TokenEnv
-		if tokenEnv == "" {
-			tokenEnv = "JIRA_TOKEN"
-		}
-		token = strings.TrimSpace(os.Getenv(tokenEnv))
+	tokenEnv := strings.TrimSpace(cfg.TokenEnv)
+	if tokenEnv == "" {
+		tokenEnv = "JIRA_TOKEN"
 	}
-	username := cfg.Username
-	usernameEnv := cfg.UsernameEnv
-	if username == "" && usernameEnv == "" {
+	token, err := secret.Resolve(context.Background(), secret.Spec{
+		Literal: cfg.Token,
+		Env:     tokenEnv,
+		Command: cfg.TokenCommand,
+		Timeout: cfg.Timeout.Get(),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("Jira provider %q: %w", id, err)
+	}
+	usernameEnv := strings.TrimSpace(cfg.UsernameEnv)
+	if strings.TrimSpace(cfg.Username) == "" && usernameEnv == "" {
 		usernameEnv = "JIRA_USER"
 	}
-	if username == "" && usernameEnv != "" {
-		username = os.Getenv(usernameEnv)
+	username, err := secret.Resolve(context.Background(), secret.Spec{
+		Literal: cfg.Username,
+		Env:     usernameEnv,
+		Command: cfg.UsernameCommand,
+		Timeout: cfg.Timeout.Get(),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("Jira provider %q: %w", id, err)
 	}
 	authScheme := strings.ToLower(strings.TrimSpace(cfg.AuthScheme))
 	if authScheme == "" {

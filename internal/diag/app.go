@@ -111,19 +111,25 @@ func AppFacts(app config.AppConfig, probes []ProbeResult) map[string]any {
 	for _, tag := range app.Tags {
 		tags = append(tags, tag)
 	}
+	logPaths := make([]any, 0, len(app.LogFiles()))
+	for _, path := range app.LogFiles() {
+		logPaths = append(logPaths, path)
+	}
 	facts := map[string]any{
-		"app.name":        app.Name,
-		"app.title":       app.Title,
-		"app.description": app.Description,
-		"app.env":         app.Env,
-		"app.host":        app.Host,
-		"app.port":        app.Port,
-		"app.health_url":  app.HealthURL,
-		"app.metrics_url": app.MetricsURL,
-		"app.log_path":    app.LogPath,
-		"app.log_pattern": app.LogPattern,
-		"app.tags":        tags,
-		"app.probe_count": len(probes),
+		"app.name":         app.Name,
+		"app.title":        app.Title,
+		"app.description":  app.Description,
+		"app.env":          app.Env,
+		"app.host":         app.Host,
+		"app.port":         app.Port,
+		"app.health_url":   app.HealthURL,
+		"app.metrics_url":  app.MetricsURL,
+		"app.log_path":     app.LogPath,
+		"app.log_paths":    logPaths,
+		"app.log_pattern":  app.LogPattern,
+		"app.log_keywords": app.LogKeywords,
+		"app.tags":         tags,
+		"app.probe_count":  len(probes),
 	}
 	probeMap := map[string]any{}
 	failed := []any{}
@@ -212,14 +218,20 @@ func appDiagnosticProbes(app config.AppConfig) []config.AppProbeConfig {
 			Remedy:   "Check that the application is listening and that no firewall blocks the port.",
 		})
 	}
-	if app.LogPath != "" {
+	for i, path := range app.LogFiles() {
+		id := "logs"
+		title := "Application logs"
+		if i > 0 {
+			id = fmt.Sprintf("logs-%d", i+1)
+			title = fmt.Sprintf("Application logs %d", i+1)
+		}
 		add(config.AppProbeConfig{
-			ID:       "logs",
-			Title:    "Application logs",
+			ID:       id,
+			Title:    title,
 			Type:     "log",
 			Severity: "warning",
-			Path:     app.LogPath,
-			Pattern:  app.LogPattern,
+			Path:     path,
+			Pattern:  app.LogPatternWithKeywords(),
 			Since:    app.LogSince,
 			Timeout:  timeout,
 			Remedy:   "Inspect the matching log lines and fix the underlying errors.",

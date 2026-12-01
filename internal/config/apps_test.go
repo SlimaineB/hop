@@ -1,6 +1,7 @@
 package config
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -69,6 +70,7 @@ apps:
     links:
       - name: UI
         kind: ui
+        icon: " http://cdn.example.com/{name}.svg "
         url: " http://{host}:{port} "
       - url: https://gitlab.example.com/acme/checkout
       - name: ui
@@ -90,7 +92,7 @@ apps:
 	if len(app.Links) != 3 {
 		t.Fatalf("links = %d, want 3: %+v", len(app.Links), app.Links)
 	}
-	if app.Links[0].Name != "UI" || app.Links[0].Kind != "ui" {
+	if app.Links[0].Name != "UI" || app.Links[0].Kind != "ui" || app.Links[0].Icon != "http://cdn.example.com/{name}.svg" {
 		t.Fatalf("first link = %+v", app.Links[0])
 	}
 	if app.Links[1].Name != "link" {
@@ -100,8 +102,8 @@ apps:
 		t.Fatalf("duplicate link = %+v", app.Links[2])
 	}
 	rendered := app.RenderedLinks()
-	if rendered[0].URL != "http://127.0.0.1:8080" {
-		t.Fatalf("rendered ui = %q", rendered[0].URL)
+	if rendered[0].URL != "http://127.0.0.1:8080" || rendered[0].Icon != "http://cdn.example.com/checkout.svg" {
+		t.Fatalf("rendered ui = %+v", rendered[0])
 	}
 	if rendered[2].URL != "http://127.0.0.1:8080/swagger" {
 		t.Fatalf("rendered swagger = %q", rendered[2].URL)
@@ -128,5 +130,53 @@ func TestRenderedAppHostingLinks(t *testing.T) {
 	}
 	if links[1].Command != "hop pod --context prod-eu --namespace payments" {
 		t.Fatalf("kube command = %q", links[1].Command)
+	}
+}
+
+func TestNormalizeAppLogsKeywordsAndDependencies(t *testing.T) {
+	t.Setenv("ORDERS_DSN", "postgres://orders")
+	raw := `
+apps:
+  - name: checkout
+    log_path: /tmp/app.log
+    log_paths: ["/tmp/worker.log", "/tmp/app.log"]
+    log_keywords: ["connection refused", "OOM"]
+    dependencies:
+      - name: orders-db
+        type: Postgres
+        dsn_env: ORDERS_DSN
+      - name: cache
+        dsn: redis://cache:6379
+      - name: orders-db
+        type: postgres
+        dsn: postgres://duplicate
+`
+	var cfg Config
+	if err := yaml.Unmarshal([]byte(raw), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	cfg.Normalize()
+	app := cfg.Apps[0]
+	if got := app.LogFiles(); len(got) != 2 || got[0] != "/tmp/app.log" || got[1] != "/tmp/worker.log" {
+		t.Fatalf("log files = %+v", got)
+	}
+	pattern := app.LogPatternWithKeywords()
+	for _, want := range []string{"error", "connection refused", "OOM"} {
+		if !strings.Contains(pattern, want) {
+			t.Fatalf("pattern %q missing %q", pattern, want)
+		}
+	}
+	if len(app.Dependencies) != 2 {
+		t.Fatalf("dependencies = %+v", app.Dependencies)
+	}
+	if app.Dependencies[0].Type != "postgres" {
+		t.Fatalf("dependency type = %q", app.Dependencies[0].Type)
+	}
+	dsn, err := app.Dependencies[0].Resolve(t.Context())
+	if err != nil || dsn != "postgres://orders" {
+		t.Fatalf("resolve = %q, %v", dsn, err)
+	}
+	if app.Dependencies[1].Name != "cache" || app.Dependencies[1].Type != "cache" {
+		t.Fatalf("dependency defaults = %+v", app.Dependencies[1])
 	}
 }

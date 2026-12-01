@@ -184,3 +184,28 @@ func (f fakeRunner) RunCommand(context.Context, servers.Server, string) (servers
 }
 
 func intPtr(value int) *int { return &value }
+
+func TestAppLogKeywordsAcrossMultipleFiles(t *testing.T) {
+	dir := t.TempDir()
+	appLog := filepath.Join(dir, "app.log")
+	workerLog := filepath.Join(dir, "worker.log")
+	if err := os.WriteFile(appLog, []byte(time.Now().Format(time.RFC3339)+" INFO ready\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(workerLog, []byte(time.Now().Format(time.RFC3339)+" WARN pool exhausted\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.Config{Apps: []config.AppConfig{{
+		Name:        "checkout",
+		LogPath:     appLog,
+		LogPaths:    []string{workerLog},
+		LogKeywords: []string{"pool exhausted"},
+	}}}
+	cfg.Normalize()
+	engine, err := NewEngine(cfg.Diagnostics)
+	if err != nil {
+		t.Fatal(err)
+	}
+	report := engine.DiagnoseApp(context.Background(), cfg.Apps[0])
+	assertFinding(t, report, "probe-logs-2")
+}

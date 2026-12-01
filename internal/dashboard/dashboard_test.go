@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/SlimaineB/hop/internal/app"
+	"github.com/SlimaineB/hop/internal/config"
 	"github.com/SlimaineB/hop/internal/kube"
 	"github.com/SlimaineB/hop/internal/servers"
 )
@@ -233,4 +234,39 @@ func findServer(cards []ServerCard, name string) *ServerCard {
 		}
 	}
 	return nil
+}
+
+func TestOverviewAppIconAndLinks(t *testing.T) {
+	pods := &fakePods{snapshot: &app.Snapshot{Pods: []kube.Pod{{
+		Context: "prod", Namespace: "apps", Name: "api-1", Phase: "Running", Ready: true,
+		Labels: map[string]string{"app": "checkout"},
+	}}}}
+	cfg := &config.Config{Apps: []config.AppConfig{{
+		Name:  "checkout",
+		Title: "Checkout API",
+		Icon:  "🛒",
+		Host:  "checkout.local",
+		Port:  8080,
+		Links: []config.AppLinkConfig{{
+			Name: "ui",
+			Icon: "https://cdn.example.com/ui.svg",
+			URL:  "http://{host}:{port}",
+		}},
+	}}}
+	cfg.Normalize()
+	service := New(pods, nil, cfg)
+	overview, err := service.Overview(context.Background(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bucket := findBucket(overview.Groups["app"], "checkout")
+	if bucket == nil {
+		t.Fatalf("checkout bucket missing: %+v", overview.Groups["app"])
+	}
+	if bucket.Title != "Checkout API" || bucket.Icon != "🛒" {
+		t.Fatalf("app meta = %+v", bucket)
+	}
+	if len(bucket.Links) != 1 || bucket.Links[0].Icon != "https://cdn.example.com/ui.svg" || bucket.Links[0].URL != "http://checkout.local:8080" {
+		t.Fatalf("app links = %+v", bucket.Links)
+	}
 }

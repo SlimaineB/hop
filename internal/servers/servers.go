@@ -396,6 +396,7 @@ func (s *Service) SSHArgs(name string) ([]string, error) {
 // sshArgs builds the ssh argument list for a server, honouring per-server
 // ssh_config and identity_file overrides before any extra options.
 func (s *Service) sshArgs(server Server, extra ...string) []string {
+	server = s.resolveProxyJump(server)
 	args := s.sshConfigArgsFor(server)
 	args = append(args, s.identityArgs(server)...)
 	args = append(args, extra...)
@@ -442,10 +443,39 @@ func (s *Service) SSHCommand(name string) (string, error) {
 	return strings.Join(parts, " "), nil
 }
 
-func sshTargetArgs(server Server) []string {
-	if server.SSH != "" {
-		return []string{server.SSH}
+func (s *Service) resolveProxyJump(server Server) Server {
+	jump := strings.TrimSpace(server.ProxyJump)
+	if jump == "" || strings.ContainsAny(jump, "@:,.") {
+		return server
 	}
+	other, err := s.Find(jump)
+	if err != nil {
+		return server
+	}
+	if spec := proxyJumpSpec(*other); spec != "" {
+		server.ProxyJump = spec
+	}
+	return server
+}
+
+func proxyJumpSpec(server Server) string {
+	target := strings.TrimSpace(server.SSH)
+	if target == "" {
+		target = strings.TrimSpace(server.Host)
+	}
+	if target == "" {
+		return ""
+	}
+	if server.User != "" {
+		target = server.User + "@" + target
+	}
+	if server.Port > 0 && server.Port != 22 {
+		target += ":" + strconv.Itoa(server.Port)
+	}
+	return target
+}
+
+func sshTargetArgs(server Server) []string {
 	var args []string
 	if server.User != "" {
 		args = append(args, "-l", server.User)
@@ -456,7 +486,11 @@ func sshTargetArgs(server Server) []string {
 	if server.ProxyJump != "" {
 		args = append(args, "-J", server.ProxyJump)
 	}
-	return append(args, server.Host)
+	target := strings.TrimSpace(server.SSH)
+	if target == "" {
+		target = strings.TrimSpace(server.Host)
+	}
+	return append(args, target)
 }
 
 func shellQuote(value string) string {

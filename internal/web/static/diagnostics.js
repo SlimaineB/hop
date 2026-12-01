@@ -51,12 +51,13 @@
       '</article>';
   }
 
-  function appIcon(icon) {
+  function appIcon(icon, className) {
     if (!icon) return "";
+    const cls = className || "diag-app-icon";
     if (/^(?:https?:)?\/\//i.test(icon) || /^\/(?!\/)/.test(icon) || /^data:image\//i.test(icon)) {
-      return '<img class="diag-app-icon" src="' + h(icon) + '" alt="" loading="lazy">';
+      return '<img class="' + cls + '" src="' + h(icon) + '" alt="" loading="lazy">';
     }
-    return '<span class="diag-app-icon" aria-hidden="true">' + h(icon) + '</span>';
+    return '<span class="' + cls + '" aria-hidden="true">' + h(icon) + '</span>';
   }
 
   function appLinks(links) {
@@ -64,13 +65,35 @@
     return '<div class="diag-app-links">' + links.map(function (link) {
       const label = link.name || link.kind || "link";
       const kind = link.kind && link.kind !== label ? ' <small>' + h(link.kind) + '</small>' : "";
-      return '<a class="diag-link" href="' + h(link.url) + '" target="_blank" rel="noopener">' + h(label) + kind + '</a>';
+      const icon = appIcon(link.icon, "diag-link-icon");
+      return '<a class="diag-link" href="' + h(link.url) + '" target="_blank" rel="noopener">' + icon + h(label) + kind + '</a>';
+    }).join("") + '</div>';
+  }
+
+  function appLogs(report, meta) {
+    const paths = (meta && meta.log_paths) || [];
+    if (!paths.length) return "";
+    return '<div class="diag-app-links">' + paths.map(function (path, index) {
+      return '<a class="diag-link" href="/api/diagnostics/app/logs?app=' +
+        encodeURIComponent(report.target) + '&path=' + index +
+        '" target="_blank" rel="noopener">logs ' + (index + 1) + '</a>';
+    }).join("") + '</div>';
+  }
+
+  function appDependencies(report, meta) {
+    const deps = (meta && meta.dependencies) || [];
+    if (!deps.length) return "";
+    return '<div class="diag-app-links">' + deps.map(function (dep, index) {
+      const label = (dep.name || dep.type || "dependency") + (dep.type && dep.type !== dep.name ? " · " + dep.type : "");
+      return '<a class="diag-link" href="/api/diagnostics/app/dependency?app=' +
+        encodeURIComponent(report.target) + '&index=' + index +
+        '" target="_blank" rel="noopener">' + h(label) + '</a>';
     }).join("") + '</div>';
   }
 
   function appCard(report, meta) {
     const probeList = (report.probes || []).map(probeRow).join("");
-    const links = appLinks(meta && meta.links);
+    const links = appLinks(meta && meta.links) + appLogs(report, meta) + appDependencies(report, meta);
     const findings = (report.findings || []).map(findingBlock).join("");
     const verdict = report.verdict || "info";
     const icon = appIcon(meta && meta.icon);

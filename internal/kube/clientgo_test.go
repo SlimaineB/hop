@@ -23,7 +23,7 @@ func TestListPodsInNamespaceCapsResults(t *testing.T) {
 	}
 	client := fake.NewClientset(objects...)
 
-	pods, estimate, err := listPodsInNamespace(context.Background(), client, metav1.NamespaceAll, 550)
+	pods, estimate, err := listPodsInNamespace(context.Background(), client, metav1.NamespaceAll, 550, "")
 	if err != nil {
 		t.Fatalf("listPodsInNamespace: %v", err)
 	}
@@ -34,7 +34,7 @@ func TestListPodsInNamespaceCapsResults(t *testing.T) {
 		t.Fatalf("estimate = %d, want >= 550", estimate)
 	}
 
-	all, estimate, err := listPodsInNamespace(context.Background(), client, metav1.NamespaceAll, 0)
+	all, estimate, err := listPodsInNamespace(context.Background(), client, metav1.NamespaceAll, 0, "")
 	if err != nil {
 		t.Fatalf("listPodsInNamespace unlimited: %v", err)
 	}

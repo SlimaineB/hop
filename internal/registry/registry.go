@@ -11,7 +11,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"sort"
 	"strings"
 	"sync"
@@ -19,6 +18,7 @@ import (
 
 	"github.com/SlimaineB/hop/internal/config"
 	"github.com/SlimaineB/hop/internal/search"
+	"github.com/SlimaineB/hop/internal/secret"
 )
 
 type Links struct {
@@ -357,7 +357,10 @@ func (s *Service) fetchTags(ctx context.Context, host, repository string) ([]str
 	}
 	request.Header.Set("Accept", "application/json")
 	cfg := s.registries[host]
-	username, token := credentials(cfg)
+	username, token, err := credentials(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
 
 	response, err := s.client.Do(request)
 	if err != nil {
@@ -447,19 +450,27 @@ func (s *Service) fetchToken(ctx context.Context, challenge, host, repository, u
 	return payload.Token, nil
 }
 
-func credentials(cfg config.RegistryConfig) (string, string) {
-	username := strings.TrimSpace(cfg.Username)
-	if username == "" && cfg.UsernameEnv != "" {
-		username = strings.TrimSpace(os.Getenv(cfg.UsernameEnv))
+func credentials(ctx context.Context, cfg config.RegistryConfig) (string, string, error) {
+	username, err := secret.Resolve(ctx, secret.Spec{
+		Literal: cfg.Username,
+		Env:     cfg.UsernameEnv,
+		Command: cfg.UsernameCommand,
+	})
+	if err != nil {
+		return "", "", fmt.Errorf("registry %q username: %w", cfg.Name, err)
 	}
-	token := ""
-	if cfg.TokenEnv != "" {
-		token = strings.TrimSpace(os.Getenv(cfg.TokenEnv))
+	token, err := secret.Resolve(ctx, secret.Spec{
+		Literal: cfg.Token,
+		Env:     cfg.TokenEnv,
+		Command: cfg.TokenCommand,
+	})
+	if err != nil {
+		return "", "", fmt.Errorf("registry %q token: %w", cfg.Name, err)
 	}
 	if username == "" && token != "" {
 		username = "oauth2"
 	}
-	return username, token
+	return username, token, nil
 }
 
 func parseChallenge(header string) (string, map[string]string) {

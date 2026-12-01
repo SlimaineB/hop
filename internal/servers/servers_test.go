@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/SlimaineB/hop/internal/config"
@@ -335,4 +336,18 @@ func contains(values []string, value string) bool {
 		}
 	}
 	return false
+}
+
+func TestSSHArgsIncludeProxyJumpWithAlias(t *testing.T) {
+	service := testService(t)
+	args, err := service.SSHArgs("sup-uat-vm-01")
+	if err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(args, " ")
+	for _, want := range []string{"-J bastion", "-l deploy", "-p 2222", "sup-uat-vm-01"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("args = %v, missing %q", args, want)
+		}
+	}
 }

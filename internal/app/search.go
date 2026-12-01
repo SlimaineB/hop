@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/SlimaineB/hop/internal/config"
+	"github.com/SlimaineB/hop/internal/glob"
 	"github.com/SlimaineB/hop/internal/kube"
 	"github.com/SlimaineB/hop/internal/search"
 )
@@ -22,6 +23,7 @@ type SearchRequest struct {
 	Limit        int
 	ForceRefresh bool
 	WarmContexts []string
+	FullSnapshot bool
 }
 
 type HitView struct {
@@ -75,11 +77,82 @@ func (s *Service) Search(ctx context.Context, req SearchRequest) (*SearchResult,
 	if err != nil {
 		return nil, err
 	}
+	query := search.Parse(req.Query)
+	scope := scopeForRequest(query, req)
+	if !req.FullSnapshot && scope.Targeted() {
+		if entry, err := s.warmScoped(ctx, warmContexts, scope, req.ForceRefresh); err == nil {
+			return s.rankScoped(entry, req, start), nil
+		}
+	}
 	snap, err := s.Warm(ctx, WarmRequest{Contexts: warmContexts, ForceRefresh: req.ForceRefresh})
 	if err != nil {
 		return nil, err
 	}
 	return s.rank(snap, req, start), nil
+}
+
+type queryScope struct {
+	Namespaces    []string
+	LabelSelector string
+}
+
+func (q queryScope) Targeted() bool {
+	return len(q.Namespaces) > 0 || q.LabelSelector != ""
+}
+
+func scopeForRequest(query search.Query, req SearchRequest) queryScope {
+	scope := scopeFromQuery(query)
+	if len(req.Namespaces) > 0 && allPushableNamespaces(req.Namespaces) {
+		scope.Namespaces = append([]string(nil), req.Namespaces...)
+	}
+	return scope
+}
+
+func scopeFromQuery(query search.Query) queryScope {
+	var scope queryScope
+	namespaces := query.Filters[search.FieldNamespace]
+	if allPushableNamespaces(namespaces) {
+		scope.Namespaces = append(scope.Namespaces, namespaces...)
+	}
+	var selectors []string
+	for _, value := range query.Filters[search.FieldLabel] {
+		if selector, ok := pushableLabel(value); ok {
+			selectors = append(selectors, selector)
+		}
+	}
+	if len(selectors) > 0 {
+		scope.LabelSelector = strings.Join(selectors, ",")
+	}
+	return scope
+}
+
+func allPushableNamespaces(values []string) bool {
+	if len(values) == 0 {
+		return false
+	}
+	for _, value := range values {
+		if !pushableNamespace(value) {
+			return false
+		}
+	}
+	return true
+}
+
+func pushableNamespace(value string) bool {
+	value = strings.TrimSpace(value)
+	return value != "" && !strings.HasPrefix(value, "!") && !strings.ContainsAny(value, "*?[")
+}
+
+func pushableLabel(value string) (string, bool) {
+	value = strings.TrimSpace(value)
+	if value == "" || strings.HasPrefix(value, "!") || strings.ContainsAny(value, "*?[") {
+		return "", false
+	}
+	key, val, ok := strings.Cut(value, "=")
+	if !ok || strings.TrimSpace(key) == "" || strings.TrimSpace(val) == "" {
+		return "", false
+	}
+	return strings.TrimSpace(key) + "=" + strings.TrimSpace(val), true
 }
 
 func (s *Service) requestEnv(req SearchRequest) string {
@@ -125,6 +198,29 @@ func (s *Service) warmContexts(ctx context.Context, req SearchRequest, env strin
 	if len(req.Contexts) > 0 {
 		return req.Contexts, nil
 	}
+	parsed := search.Parse(req.Query)
+	var contextPatterns []string
+	for _, value := range parsed.Filters[search.FieldContext] {
+		if value != "" && !strings.HasPrefix(strings.TrimSpace(value), "!") {
+			contextPatterns = append(contextPatterns, value)
+		}
+	}
+	if len(contextPatterns) > 0 {
+		contexts, err := s.Contexts(ctx)
+		if err != nil {
+			return nil, err
+		}
+		names := make([]string, 0, len(contexts))
+		for _, clusterCtx := range contexts {
+			if glob.MatchAny(contextPatterns, clusterCtx.Name) {
+				names = append(names, clusterCtx.Name)
+			}
+		}
+		if len(names) == 0 {
+			return nil, fmt.Errorf("no Kubernetes context matches %s", strings.Join(contextPatterns, ","))
+		}
+		return names, nil
+	}
 	if env == "" || strings.EqualFold(env, "all") || env == "*" {
 		return nil, nil
 	}
@@ -153,6 +249,19 @@ func (s *Service) SearchLocal(req SearchRequest) (*SearchResult, error) {
 }
 
 func (s *Service) rank(snap *Snapshot, req SearchRequest, start time.Time) *SearchResult {
+	s.mu.RLock()
+	candidates := s.candidates
+	index := s.podIndex
+	version := s.snapshotVersion
+	s.mu.RUnlock()
+	return s.rankCandidates(snap, candidates, index, version, req, start, true)
+}
+
+func (s *Service) rankScoped(entry *scopedSnapshot, req SearchRequest, start time.Time) *SearchResult {
+	return s.rankCandidates(entry.Snapshot, entry.Candidates, entry.Index, 0, req, start, false)
+}
+
+func (s *Service) rankCandidates(snap *Snapshot, candidates []search.Candidate, index map[string]int, version uint64, req SearchRequest, start time.Time, useCache bool) *SearchResult {
 	if strings.EqualFold(strings.TrimSpace(req.Env), "all") || strings.TrimSpace(req.Env) == "*" {
 		req.Env = ""
 	}
@@ -161,13 +270,12 @@ func (s *Service) rank(snap *Snapshot, req SearchRequest, start time.Time) *Sear
 	}
 	query := search.Parse(req.Query)
 
-	s.mu.RLock()
-	candidates := s.candidates
-	index := s.podsByID
-	version := s.snapshotVersion
-	s.mu.RUnlock()
-
-	filtered := s.filteredCandidates(candidates, index, version, req)
+	var filtered []search.Candidate
+	if useCache {
+		filtered = s.filteredCandidates(candidates, index, snap.Pods, version, req)
+	} else {
+		filtered = filterCandidates(candidates, index, snap.Pods, req)
+	}
 	limit := req.Limit
 	if limit <= 0 {
 		limit = s.cfg.Search.Limit
@@ -176,10 +284,11 @@ func (s *Service) rank(snap *Snapshot, req SearchRequest, start time.Time) *Sear
 
 	views := make([]HitView, 0, len(hits))
 	for _, hit := range hits {
-		pod, ok := index[hit.Candidate.ID]
-		if !ok {
+		pos, ok := index[hit.Candidate.ID]
+		if !ok || pos < 0 || pos >= len(snap.Pods) {
 			continue
 		}
+		pod := snap.Pods[pos]
 		views = append(views, HitView{
 			Hit:   hit,
 			Pod:   pod,
@@ -209,12 +318,12 @@ func (s *Service) rank(snap *Snapshot, req SearchRequest, start time.Time) *Sear
 		Eligible:       len(filtered),
 		Matched:        len(views),
 		Meta:           meta,
-		Stats:          s.Stats(),
+		Stats:          statsFromSnapshot(snap),
 		SearchDuration: time.Since(start),
 	}
 }
 
-func (s *Service) filteredCandidates(candidates []search.Candidate, index map[string]kube.Pod, version uint64, req SearchRequest) []search.Candidate {
+func (s *Service) filteredCandidates(candidates []search.Candidate, index map[string]int, pods []kube.Pod, version uint64, req SearchRequest) []search.Candidate {
 	if len(req.Contexts) == 0 && len(req.Namespaces) == 0 && req.Env == "" {
 		return candidates
 	}
@@ -224,11 +333,90 @@ func (s *Service) filteredCandidates(candidates []search.Candidate, index map[st
 	if s.filterVersion == version && s.filterKey == key {
 		return s.filtered
 	}
-	filtered := filterCandidates(candidates, index, req)
+	filtered := filterCandidates(candidates, index, pods, req)
 	s.filterVersion = version
 	s.filterKey = key
 	s.filtered = filtered
 	return filtered
+}
+
+func (s *Service) warmScoped(ctx context.Context, contexts []string, scope queryScope, force bool) (*scopedSnapshot, error) {
+	ttl := s.cfg.Kube.CacheTTL.Get()
+	key := scopedKey(contexts, scope)
+	if !force {
+		if entry := s.freshScoped(key); entry != nil {
+			return entry, nil
+		}
+	}
+
+	s.fetchMu.Lock()
+	defer s.fetchMu.Unlock()
+
+	if !force {
+		if entry := s.freshScoped(key); entry != nil {
+			return entry, nil
+		}
+	}
+
+	result, err := s.provider.ListPods(ctx, kube.ListOptions{
+		Contexts:          contexts,
+		Namespaces:        scope.Namespaces,
+		LabelSelector:     scope.LabelSelector,
+		ExcludeNamespaces: s.cfg.Kube.ExcludeNamespaces,
+		Concurrency:       s.cfg.Kube.Concurrency,
+		Timeout:           s.cfg.Kube.RequestTimeout.Get(),
+		ResolveOwners:     s.cfg.Kube.ResolveOwners,
+		MaxPods:           s.cfg.Kube.MaxPods,
+		MaxPodsPerContext: s.cfg.Kube.MaxPodsPerContext,
+	})
+	if err != nil {
+		return nil, err
+	}
+	snap := &Snapshot{
+		Pods:           result.Pods,
+		Contexts:       result.Contexts,
+		Errors:         result.Errors,
+		FetchedAt:      result.FetchedAt,
+		Duration:       result.Duration,
+		Truncated:      result.Truncated,
+		EstimatedTotal: result.EstimatedTotal,
+	}
+	s.enrich(snap)
+	applyMaxPods(snap, s.cfg.Kube.MaxPods)
+	candidates, index := buildCandidates(snap.Pods)
+	entry := &scopedSnapshot{
+		Snapshot:   snap,
+		Candidates: candidates,
+		Index:      index,
+		FetchedAt:  snap.FetchedAt,
+	}
+	if ttl > 0 {
+		s.mu.Lock()
+		s.scoped[key] = entry
+		s.mu.Unlock()
+	}
+	return entry, nil
+}
+
+func scopedKey(contexts []string, scope queryScope) string {
+	return strings.Join(contexts, ",") + "\x1f" + strings.Join(scope.Namespaces, ",") + "\x1f" + scope.LabelSelector
+}
+
+func (s *Service) freshScoped(key string) *scopedSnapshot {
+	ttl := s.cfg.Kube.CacheTTL.Get()
+	if ttl <= 0 {
+		return nil
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	entry, ok := s.scoped[key]
+	if !ok || entry.Snapshot == nil || len(entry.Snapshot.Errors) > 0 {
+		return nil
+	}
+	if time.Since(entry.FetchedAt) >= ttl {
+		return nil
+	}
+	return entry
 }
 
 func (s *Service) LinksFor(pod kube.Pod, rng *search.TimeRange) config.RenderedLinks {
@@ -259,7 +447,10 @@ func (s *Service) LinksFor(pod kube.Pod, rng *search.TimeRange) config.RenderedL
 }
 
 func (s *Service) Stats() Stats {
-	snap := s.Snapshot()
+	return statsFromSnapshot(s.Snapshot())
+}
+
+func statsFromSnapshot(snap *Snapshot) Stats {
 	stats := Stats{}
 	if snap == nil {
 		return stats

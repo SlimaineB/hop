@@ -68,23 +68,25 @@ type Totals struct {
 }
 
 type Bucket struct {
-	Key        string         `json:"key"`
-	Title      string         `json:"title"`
-	Kind       string         `json:"kind"`
-	Pods       int            `json:"pods"`
-	Ready      int            `json:"ready"`
-	NotReady   int            `json:"not_ready"`
-	Running    int            `json:"running"`
-	Pending    int            `json:"pending"`
-	Failed     int            `json:"failed"`
-	Completed  int            `json:"completed"`
-	Restarts   int            `json:"restarts"`
-	Contexts   int            `json:"contexts"`
-	Namespaces int            `json:"namespaces"`
-	Apps       int            `json:"apps"`
-	CPU        int64          `json:"cpu_millicores"`
-	Memory     int64          `json:"memory_bytes"`
-	Envs       map[string]int `json:"envs,omitempty"`
+	Key        string                   `json:"key"`
+	Title      string                   `json:"title"`
+	Kind       string                   `json:"kind"`
+	Icon       string                   `json:"icon,omitempty"`
+	Links      []config.RenderedAppLink `json:"links,omitempty"`
+	Pods       int                      `json:"pods"`
+	Ready      int                      `json:"ready"`
+	NotReady   int                      `json:"not_ready"`
+	Running    int                      `json:"running"`
+	Pending    int                      `json:"pending"`
+	Failed     int                      `json:"failed"`
+	Completed  int                      `json:"completed"`
+	Restarts   int                      `json:"restarts"`
+	Contexts   int                      `json:"contexts"`
+	Namespaces int                      `json:"namespaces"`
+	Apps       int                      `json:"apps"`
+	CPU        int64                    `json:"cpu_millicores"`
+	Memory     int64                    `json:"memory_bytes"`
+	Envs       map[string]int           `json:"envs,omitempty"`
 }
 
 type NodeCard struct {
@@ -376,6 +378,9 @@ func (s *Service) aggregate(overview *Overview, snapshot *app.Snapshot, metrics 
 			}
 			buckets = append(buckets, aggregate.Bucket)
 		}
+		if kind == "app" {
+			s.applyAppMeta(buckets)
+		}
 		sortBuckets(buckets)
 		overview.Groups[kind] = buckets
 	}
@@ -427,6 +432,31 @@ func applyPod(bucket *Bucket, pod kube.Pod, usage kube.PodMetrics) {
 	}
 	if !pod.Ready && pod.Phase == "Running" {
 		bucket.NotReady++
+	}
+}
+
+func (s *Service) applyAppMeta(buckets []Bucket) {
+	if s.cfg == nil || len(buckets) == 0 {
+		return
+	}
+	apps := make(map[string]config.AppConfig, len(s.cfg.Apps))
+	for _, app := range s.cfg.Apps {
+		apps[strings.ToLower(app.Name)] = app
+	}
+	for i := range buckets {
+		app, ok := apps[strings.ToLower(buckets[i].Key)]
+		if !ok {
+			continue
+		}
+		if app.Icon != "" {
+			buckets[i].Icon = app.Icon
+		}
+		if app.Title != "" {
+			buckets[i].Title = app.Title
+		}
+		if links := app.RenderedLinks(); len(links) > 0 {
+			buckets[i].Links = links
+		}
 	}
 }
 

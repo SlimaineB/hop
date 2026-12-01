@@ -269,8 +269,8 @@ func TestServerAddVMForm(t *testing.T) {
 	next.form.fields[0].input.SetValue("db01")
 	next.form.fields[4].input.SetValue("10.0.0.12")
 	next.form.fields[5].input.SetValue("deploy")
-	next.form.fields[9].checked = true
-	next.form.fields[11].input.SetValue("db, prod")
+	next.form.fields[10].checked = true
+	next.form.fields[12].input.SetValue("db, prod")
 	updated, _ = next.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	next = updated.(ServerModel)
 	if next.form != nil {

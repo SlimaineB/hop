@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"regexp"
 	"sort"
 	"strconv"
@@ -17,6 +16,7 @@ import (
 
 	"github.com/SlimaineB/hop/internal/config"
 	"github.com/SlimaineB/hop/internal/providers"
+	"github.com/SlimaineB/hop/internal/secret"
 )
 
 var (
@@ -71,16 +71,19 @@ func New(id string, cfg config.ProviderConfig) (providers.TicketProvider, error)
 	default:
 		apiURL = baseURL + "/api/v3"
 	}
-	token := strings.TrimSpace(cfg.Token)
-	if token == "" {
-		tokenEnv := strings.TrimSpace(cfg.TokenEnv)
-		if tokenEnv == "" {
-			tokenEnv = "GITHUB_TOKEN"
-		}
-		token = strings.TrimSpace(os.Getenv(tokenEnv))
-		if token == "" {
-			token = strings.TrimSpace(os.Getenv("GH_TOKEN"))
-		}
+	tokenEnv := strings.TrimSpace(cfg.TokenEnv)
+	if tokenEnv == "" {
+		tokenEnv = "GITHUB_TOKEN"
+	}
+	token, err := secret.Resolve(context.Background(), secret.Spec{
+		Literal:    cfg.Token,
+		Env:        tokenEnv,
+		DefaultEnv: "GH_TOKEN",
+		Command:    cfg.TokenCommand,
+		Timeout:    cfg.Timeout.Get(),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("GitHub provider %q: %w", id, err)
 	}
 	timeout := cfg.Timeout.Get()
 	if timeout <= 0 {

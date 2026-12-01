@@ -485,6 +485,8 @@ func (a *App) newConfigAppCommand() *cobra.Command {
 		health      string
 		metrics     string
 		logPath     string
+		logPaths    []string
+		logKeywords []string
 		versionURL  string
 		versionCmd  string
 		tags        []string
@@ -526,6 +528,8 @@ func (a *App) newConfigAppCommand() *cobra.Command {
 				HealthURL:      strings.TrimSpace(health),
 				MetricsURL:     strings.TrimSpace(metrics),
 				LogPath:        strings.TrimSpace(logPath),
+				LogPaths:       logPaths,
+				LogKeywords:    logKeywords,
 				VersionURL:     strings.TrimSpace(versionURL),
 				VersionCommand: strings.TrimSpace(versionCmd),
 				Tags:           tags,
@@ -547,6 +551,8 @@ func (a *App) newConfigAppCommand() *cobra.Command {
 	add.Flags().StringVar(&health, "health-url", "", "health endpoint URL")
 	add.Flags().StringVar(&metrics, "metrics-url", "", "Prometheus metrics URL")
 	add.Flags().StringVar(&logPath, "log-path", "", "log file path")
+	add.Flags().StringSliceVar(&logPaths, "log-paths", nil, "additional log file paths (comma separated or repeated)")
+	add.Flags().StringSliceVar(&logKeywords, "log-keywords", nil, "log keywords that indicate a problem (comma separated or repeated)")
 	add.Flags().StringVar(&versionURL, "version-url", "", "version endpoint URL")
 	add.Flags().StringVar(&versionCmd, "version-command", "", "version command")
 	add.Flags().StringSliceVar(&tags, "tags", nil, "tags (comma separated or repeated)")

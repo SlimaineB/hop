@@ -24,14 +24,16 @@ type DiagnosticsOptions struct {
 	Apps   []config.AppConfig
 	Live   bool
 
-	Save   func(config.AppConfig) error
-	Remove func(string) error
-	Reload func() ([]config.AppConfig, error)
+	Save     func(config.AppConfig) error
+	Remove   func(string) error
+	Reload   func() ([]config.AppConfig, error)
+	OpenLog  func(string) tea.Cmd
+	CopyText func(string) error
 }
 
 var appFieldLabels = []string{
 	"name", "title", "icon", "description", "env", "host", "port",
-	"health_url", "metrics_url", "log_path", "version_url", "tags",
+	"health_url", "metrics_url", "log_path", "version_url", "tags", "log_keywords",
 }
 
 type appForm struct {
@@ -55,18 +57,19 @@ func newAppForm(app *config.AppConfig) *appForm {
 		}
 		values[7] = app.HealthURL
 		values[8] = app.MetricsURL
-		values[9] = app.LogPath
+		values[9] = strings.Join(app.LogFiles(), ", ")
 		values[10] = app.VersionURL
 		values[11] = strings.Join(app.Tags, ", ")
+		values[12] = strings.Join(app.LogKeywords, ", ")
 	}
 	placeholders := []string{
 		"ex: checkout-api", "ex: Checkout API", "ex: 🛒 or https://example.com/icon.svg",
 		"ex: Payments service", "ex: prod", "ex: 127.0.0.1", "ex: 8080",
 		"ex: http://127.0.0.1:8080/healthz", "ex: http://127.0.0.1:8080/metrics",
-		"ex: /var/log/checkout/app.log", "ex: http://127.0.0.1:8080/version",
-		"ex: backend, critical",
+		"ex: /var/log/checkout/app.log, /var/log/checkout/worker.log", "ex: http://127.0.0.1:8080/version",
+		"ex: backend, critical", "ex: timeout, connection refused, OOM",
 	}
-	limits := []int{80, 120, 200, 240, 40, 120, 6, 400, 400, 300, 400, 200}
+	limits := []int{80, 120, 200, 240, 40, 120, 6, 400, 400, 300, 400, 200, 300}
 	inputs := make([]textinput.Model, len(appFieldLabels))
 	for i := range inputs {
 		input := textinput.New()
@@ -113,9 +116,11 @@ type DiagnosticsModel struct {
 	engine *diag.Engine
 	apps   []config.AppConfig
 
-	save   func(config.AppConfig) error
-	remove func(string) error
-	reload func() ([]config.AppConfig, error)
+	save     func(config.AppConfig) error
+	remove   func(string) error
+	reload   func() ([]config.AppConfig, error)
+	openLog  func(string) tea.Cmd
+	copyText func(string) error
 
 	spinner spinner.Model
 	width   int
@@ -149,6 +154,11 @@ type diagAppTickMsg struct {
 	seq int
 }
 
+type diagCopyMsg struct {
+	text string
+	err  error
+}
+
 func ensureDiagEngine(engine *diag.Engine) *diag.Engine {
 	if engine != nil {
 		return engine
@@ -159,16 +169,18 @@ func ensureDiagEngine(engine *diag.Engine) *diag.Engine {
 
 func NewDiagnostics(opts DiagnosticsOptions) DiagnosticsModel {
 	return DiagnosticsModel{
-		engine:  ensureDiagEngine(opts.Engine),
-		apps:    opts.Apps,
-		save:    opts.Save,
-		remove:  opts.Remove,
-		reload:  opts.Reload,
-		spinner: newSpinner(),
-		width:   140,
-		height:  38,
-		live:    opts.Live,
-		loading: len(opts.Apps) > 0,
+		engine:   ensureDiagEngine(opts.Engine),
+		apps:     opts.Apps,
+		save:     opts.Save,
+		remove:   opts.Remove,
+		reload:   opts.Reload,
+		openLog:  opts.OpenLog,
+		copyText: opts.CopyText,
+		spinner:  newSpinner(),
+		width:    140,
+		height:   38,
+		live:     opts.Live,
+		loading:  len(opts.Apps) > 0,
 	}
 }
 
@@ -239,6 +251,13 @@ func (m DiagnosticsModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.status = fmt.Sprintf("%d apps checked in %s", len(m.reports), diagDuration(msg.duration))
 		} else {
 			m.status = "diagnostics: " + msg.err.Error()
+		}
+		return m, nil
+	case diagCopyMsg:
+		if msg.err != nil {
+			m.status = msg.text + ": " + msg.err.Error()
+		} else {
+			m.status = msg.text
 		}
 		return m, nil
 	case diagAppTickMsg:
@@ -330,6 +349,50 @@ func (m DiagnosticsModel) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.tickSeq++
 		m.status = "live refresh paused"
 		return m, nil
+	case "y":
+		if m.copyText == nil {
+			return m, nil
+		}
+		report := m.selectedReport()
+		if report == nil {
+			return m, nil
+		}
+		entry, ok := m.appByName(report.Target)
+		if !ok || len(entry.Dependencies) == 0 {
+			return m, nil
+		}
+		dep := entry.Dependencies[0]
+		copyText := m.copyText
+		return m, func() tea.Msg {
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			dsn, err := dep.Resolve(ctx)
+			if err != nil {
+				return diagCopyMsg{text: "copy " + dep.Name, err: err}
+			}
+			if err := copyText(dsn); err != nil {
+				return diagCopyMsg{text: "copy " + dep.Name, err: err}
+			}
+			return diagCopyMsg{text: "copied " + dep.Name + " connection info"}
+		}
+	case "1", "2", "3", "4", "5", "6", "7", "8", "9":
+		if m.openLog == nil {
+			return m, nil
+		}
+		report := m.selectedReport()
+		if report == nil {
+			return m, nil
+		}
+		entry, ok := m.appByName(report.Target)
+		if !ok {
+			return m, nil
+		}
+		files := entry.LogFiles()
+		index := int(key[0] - '1')
+		if index < 0 || index >= len(files) {
+			return m, nil
+		}
+		return m, m.openLog(files[index])
 	case "up", "k":
 		return m.moveCursor(-1), nil
 	case "down", "j":
@@ -414,9 +477,13 @@ func (m DiagnosticsModel) saveAppForm() (tea.Model, tea.Cmd) {
 		Port:        port,
 		HealthURL:   strings.TrimSpace(form.inputs[7].Value()),
 		MetricsURL:  strings.TrimSpace(form.inputs[8].Value()),
-		LogPath:     strings.TrimSpace(form.inputs[9].Value()),
+		LogPaths:    splitLinkKeywords(form.inputs[9].Value()),
 		VersionURL:  strings.TrimSpace(form.inputs[10].Value()),
 		Tags:        splitLinkKeywords(form.inputs[11].Value()),
+		LogKeywords: splitLinkKeywords(form.inputs[12].Value()),
+	}
+	if len(entry.LogPaths) > 0 {
+		entry.LogPath = entry.LogPaths[0]
 	}
 	if form.originalName != "" {
 		if existing, ok := m.appByName(form.originalName); ok {
@@ -602,12 +669,16 @@ func (m DiagnosticsModel) View() string {
 		listWidth = max(30, width-panelWidth-1)
 	}
 	var links []config.RenderedAppLink
+	var logPaths []string
+	var dependencies []config.AppDependencyConfig
 	if report := m.selectedReport(); report != nil {
 		if entry, ok := m.appByName(report.Target); ok {
 			links = entry.RenderedLinks()
+			logPaths = entry.LogFiles()
+			dependencies = entry.Dependencies
 		}
 	}
-	body := lipgloss.JoinHorizontal(lipgloss.Top, m.listView(listWidth, bodyHeight), " ", diagPanelView(m.selectedReport(), m.loading, m.err, links, panelWidth, bodyHeight, m.offset))
+	body := lipgloss.JoinHorizontal(lipgloss.Top, m.listView(listWidth, bodyHeight), " ", diagPanelView(m.selectedReport(), m.loading, m.err, links, logPaths, dependencies, panelWidth, bodyHeight, m.offset))
 	return strings.Join([]string{header, body, footer}, "\n")
 }
 
@@ -705,6 +776,12 @@ func (m DiagnosticsModel) footerView(width int) string {
 	if m.remove != nil {
 		keys = append(keys, [2]string{"d", "delete"})
 	}
+	if m.openLog != nil {
+		keys = append(keys, [2]string{"1-9", "open log"})
+	}
+	if m.copyText != nil {
+		keys = append(keys, [2]string{"y", "copy dependency"})
+	}
 	keys = append(keys,
 		[2]string{"pgup/pgdn", "scroll findings"}, [2]string{"g/G", "first/last"},
 		[2]string{"?", "help"}, [2]string{"q", "quit"},
@@ -729,6 +806,8 @@ func (m DiagnosticsModel) helpView() string {
 		"  " + styleHelpKey.Render(padRight("r", 12)) + " run all probes now",
 		"  " + styleHelpKey.Render(padRight("l", 12)) + " toggle live refresh every " + diagLiveInterval.String(),
 		"  " + styleHelpKey.Render(padRight("pgup/pgdn", 12)) + " scroll findings in the selected report",
+		"  " + styleHelpKey.Render(padRight("1-9", 12)) + " open a configured app log file",
+		"  " + styleHelpKey.Render(padRight("y", 12)) + " copy the first dependency connection info",
 		"  " + styleHelpKey.Render(padRight("q", 12)) + " quit",
 	}
 	if m.save != nil || m.remove != nil {

@@ -1,10 +1,14 @@
 package config
 
 import (
+	"context"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/SlimaineB/hop/internal/secret"
 )
 
 const (
@@ -15,24 +19,44 @@ const (
 )
 
 type AppConfig struct {
-	Name           string           `yaml:"name"`
-	Title          string           `yaml:"title,omitempty"`
-	Icon           string           `yaml:"icon,omitempty"`
-	Description    string           `yaml:"description,omitempty"`
-	Env            string           `yaml:"env,omitempty"`
-	Host           string           `yaml:"host,omitempty"`
-	Port           int              `yaml:"port,omitempty"`
-	HealthURL      string           `yaml:"health_url,omitempty"`
-	MetricsURL     string           `yaml:"metrics_url,omitempty"`
-	LogPath        string           `yaml:"log_path,omitempty"`
-	LogPattern     string           `yaml:"log_pattern,omitempty"`
-	LogSince       Duration         `yaml:"log_since,omitempty"`
-	Timeout        Duration         `yaml:"timeout,omitempty"`
-	VersionURL     string           `yaml:"version_url,omitempty"`
-	VersionCommand string           `yaml:"version_command,omitempty"`
-	Tags           []string         `yaml:"tags,omitempty"`
-	Probes         []AppProbeConfig `yaml:"probes,omitempty"`
-	Links          []AppLinkConfig  `yaml:"links,omitempty"`
+	Name           string                `yaml:"name"`
+	Title          string                `yaml:"title,omitempty"`
+	Icon           string                `yaml:"icon,omitempty"`
+	Description    string                `yaml:"description,omitempty"`
+	Env            string                `yaml:"env,omitempty"`
+	Host           string                `yaml:"host,omitempty"`
+	Port           int                   `yaml:"port,omitempty"`
+	HealthURL      string                `yaml:"health_url,omitempty"`
+	MetricsURL     string                `yaml:"metrics_url,omitempty"`
+	LogPath        string                `yaml:"log_path,omitempty"`
+	LogPaths       []string              `yaml:"log_paths,omitempty"`
+	LogPattern     string                `yaml:"log_pattern,omitempty"`
+	LogKeywords    []string              `yaml:"log_keywords,omitempty"`
+	LogSince       Duration              `yaml:"log_since,omitempty"`
+	Timeout        Duration              `yaml:"timeout,omitempty"`
+	VersionURL     string                `yaml:"version_url,omitempty"`
+	VersionCommand string                `yaml:"version_command,omitempty"`
+	Tags           []string              `yaml:"tags,omitempty"`
+	Probes         []AppProbeConfig      `yaml:"probes,omitempty"`
+	Links          []AppLinkConfig       `yaml:"links,omitempty"`
+	Dependencies   []AppDependencyConfig `yaml:"dependencies,omitempty"`
+}
+
+type AppDependencyConfig struct {
+	Name       string `yaml:"name"`
+	Type       string `yaml:"type,omitempty"`
+	DSN        string `yaml:"dsn,omitempty"`
+	DSNEnv     string `yaml:"dsn_env,omitempty"`
+	DSNCommand string `yaml:"dsn_command,omitempty"`
+}
+
+func (d AppDependencyConfig) Resolve(ctx context.Context) (string, error) {
+	return secret.Resolve(ctx, secret.Spec{
+		Literal: d.DSN,
+		Env:     d.DSNEnv,
+		Command: d.DSNCommand,
+		Timeout: 10 * time.Second,
+	})
 }
 
 // AppLinkConfig is a named link shown by 'hop app' (UI, Swagger, repository…).
@@ -40,6 +64,7 @@ type AppConfig struct {
 type AppLinkConfig struct {
 	Name      string `yaml:"name,omitempty"`
 	Kind      string `yaml:"kind,omitempty"`
+	Icon      string `yaml:"icon,omitempty"`
 	URL       string `yaml:"url,omitempty"`
 	Server    string `yaml:"server,omitempty"`
 	Context   string `yaml:"context,omitempty"`
@@ -51,6 +76,7 @@ type AppLinkConfig struct {
 type RenderedAppLink struct {
 	Name    string `json:"name"`
 	Kind    string `json:"kind,omitempty"`
+	Icon    string `json:"icon,omitempty"`
 	URL     string `json:"url,omitempty"`
 	Command string `json:"command,omitempty"`
 }
@@ -98,7 +124,14 @@ func normalizeApps(apps []AppConfig) []AppConfig {
 		app.HealthURL = strings.TrimSpace(app.HealthURL)
 		app.MetricsURL = strings.TrimSpace(app.MetricsURL)
 		app.LogPath = strings.TrimSpace(app.LogPath)
+		app.LogPaths = normalizeLogPaths(app.LogPath, app.LogPaths)
+		if len(app.LogPaths) > 0 {
+			app.LogPath = app.LogPaths[0]
+		} else {
+			app.LogPath = ""
+		}
 		app.LogPattern = strings.TrimSpace(app.LogPattern)
+		app.LogKeywords = cleanList(app.LogKeywords)
 		app.VersionURL = strings.TrimSpace(app.VersionURL)
 		app.VersionCommand = strings.TrimSpace(app.VersionCommand)
 		app.Links = normalizeAppLinks(app.Links)
@@ -112,9 +145,83 @@ func normalizeApps(apps []AppConfig) []AppConfig {
 			app.Timeout = Duration(defaultAppTimeout)
 		}
 		app.Probes = normalizeAppProbes(app)
+		app.Dependencies = normalizeAppDependencies(app.Dependencies)
 		out = append(out, app)
 	}
 	return out
+}
+
+func normalizeAppDependencies(deps []AppDependencyConfig) []AppDependencyConfig {
+	out := make([]AppDependencyConfig, 0, len(deps))
+	seen := map[string]bool{}
+	for _, dep := range deps {
+		dep.Name = strings.TrimSpace(dep.Name)
+		dep.Type = strings.ToLower(strings.TrimSpace(dep.Type))
+		dep.DSN = strings.TrimSpace(dep.DSN)
+		dep.DSNEnv = strings.TrimSpace(dep.DSNEnv)
+		dep.DSNCommand = strings.TrimSpace(dep.DSNCommand)
+		if dep.Type == "" {
+			dep.Type = dep.Name
+		}
+		if dep.Name == "" {
+			dep.Name = dep.Type
+		}
+		if dep.Name == "" {
+			continue
+		}
+		key := strings.ToLower(dep.Name) + "\x1f" + dep.Type
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, dep)
+	}
+	return out
+}
+
+func normalizeLogPaths(legacy string, paths []string) []string {
+	out := make([]string, 0, len(paths)+1)
+	seen := map[string]bool{}
+	add := func(value string) {
+		value = ExpandPath(strings.TrimSpace(value))
+		if value == "" || seen[value] {
+			return
+		}
+		seen[value] = true
+		out = append(out, value)
+	}
+	add(legacy)
+	for _, path := range paths {
+		add(path)
+	}
+	return out
+}
+
+func (a AppConfig) LogPatternWithKeywords() string {
+	patterns := make([]string, 0, len(a.LogKeywords)+1)
+	if a.LogPattern != "" {
+		patterns = append(patterns, a.LogPattern)
+	}
+	for _, keyword := range a.LogKeywords {
+		keyword = strings.TrimSpace(keyword)
+		if keyword != "" {
+			patterns = append(patterns, regexp.QuoteMeta(keyword))
+		}
+	}
+	if len(patterns) == 0 {
+		return defaultLogPattern
+	}
+	if len(patterns) == 1 {
+		return patterns[0]
+	}
+	return "(?i)(?:" + strings.Join(patterns, "|") + ")"
+}
+
+func (a AppConfig) LogFiles() []string {
+	if len(a.LogPaths) > 0 {
+		return append([]string(nil), a.LogPaths...)
+	}
+	return normalizeLogPaths(a.LogPath, nil)
 }
 
 func normalizeAppLinks(links []AppLinkConfig) []AppLinkConfig {
@@ -123,6 +230,7 @@ func normalizeAppLinks(links []AppLinkConfig) []AppLinkConfig {
 	for _, link := range links {
 		link.Name = strings.TrimSpace(link.Name)
 		link.Kind = strings.ToLower(strings.TrimSpace(link.Kind))
+		link.Icon = strings.TrimSpace(link.Icon)
 		link.URL = strings.TrimSpace(link.URL)
 		link.Server = strings.TrimSpace(link.Server)
 		link.Context = strings.TrimSpace(link.Context)
@@ -176,7 +284,7 @@ func normalizeAppLinks(links []AppLinkConfig) []AppLinkConfig {
 func (a AppConfig) RenderedLinks() []RenderedAppLink {
 	out := make([]RenderedAppLink, 0, len(a.Links))
 	for _, link := range a.Links {
-		rendered := RenderedAppLink{Name: link.Name, Kind: link.Kind}
+		rendered := RenderedAppLink{Name: link.Name, Kind: link.Kind, Icon: renderAppURL(link.Icon, a)}
 		switch link.Kind {
 		case "server", "vm", "ssh", "baremetal":
 			server := link.Server
@@ -229,6 +337,26 @@ func (a AppConfig) RenderedLinks() []RenderedAppLink {
 		out = append(out, rendered)
 	}
 	return out
+}
+
+func (l RenderedAppLink) DisplayName() string {
+	name := l.Name
+	if name == "" {
+		name = l.Kind
+	}
+	if name == "" {
+		name = "link"
+	}
+	icon := strings.TrimSpace(l.Icon)
+	if icon != "" && !isIconURL(icon) {
+		name = icon + " " + name
+	}
+	return name
+}
+
+func isIconURL(icon string) bool {
+	lower := strings.ToLower(icon)
+	return strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") || strings.HasPrefix(lower, "//") || strings.HasPrefix(lower, "/") || strings.HasPrefix(lower, "data:image/")
 }
 
 func shellArg(value string) string {

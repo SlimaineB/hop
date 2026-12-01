@@ -176,8 +176,10 @@ func (c *Config) Normalize() {
 			provider.BaseURL = strings.TrimRight(strings.TrimSpace(provider.BaseURL), "/")
 			provider.Username = strings.TrimSpace(provider.Username)
 			provider.UsernameEnv = strings.TrimSpace(provider.UsernameEnv)
+			provider.UsernameCommand = strings.TrimSpace(provider.UsernameCommand)
 			provider.Token = strings.TrimSpace(provider.Token)
 			provider.TokenEnv = strings.TrimSpace(provider.TokenEnv)
+			provider.TokenCommand = strings.TrimSpace(provider.TokenCommand)
 			provider.AuthScheme = strings.ToLower(strings.TrimSpace(provider.AuthScheme))
 			provider.Keywords = cleanList(provider.Keywords)
 			provider.Projects = cleanList(provider.Projects)
@@ -313,7 +315,10 @@ func (c *Config) Normalize() {
 		registry.Type = strings.ToLower(strings.TrimSpace(registry.Type))
 		registry.Username = strings.TrimSpace(registry.Username)
 		registry.UsernameEnv = strings.TrimSpace(registry.UsernameEnv)
+		registry.UsernameCommand = strings.TrimSpace(registry.UsernameCommand)
+		registry.Token = strings.TrimSpace(registry.Token)
 		registry.TokenEnv = strings.TrimSpace(registry.TokenEnv)
+		registry.TokenCommand = strings.TrimSpace(registry.TokenCommand)
 		registry.Images = cleanList(registry.Images)
 		if registry.Type == "" {
 			lower := registry.Host
@@ -946,23 +951,38 @@ servers: []
 # runs every app and probe in parallel. Add explicit probes for custom checks.
 apps: []
 #  - name: checkout-api
+#    title: Checkout API
+#    icon: "🛒"                # emoji or image URL
 #    env: prod
 #    host: 127.0.0.1
 #    port: 8080
 #    health_url: "http://127.0.0.1:8080/healthz"
 #    log_path: /var/log/checkout/app.log
+#    log_paths:                                      # extra files, opened with 1-9 / web links
+#      - /var/log/checkout/worker.log
 #    log_pattern: '(?i)\b(error|exception|fatal|panic)\b'
+#    log_keywords: [timeout, "connection refused", OOM]  # literal words added to the log pattern
 #    log_since: 15m
 #    version_url: "http://127.0.0.1:8080/version"  # JSON {version} or plain text
 #    version_command: "checkout-api --version"
+#    dependencies:              # connection info via literal, env or command
+#      - name: orders-db
+#        type: postgres
+#        dsn_env: ORDERS_DATABASE_URL
+#      - name: cache
+#        type: redis
+#        dsn_command: "aws secretsmanager get-secret-value --secret-id cache --query SecretString --output text"
 #    links:                    # shown by 'hop app'
 #      - name: ui
+#        icon: "🛒"               # emoji or image URL
 #        url: "http://{host}:{port}"
 #      - name: swagger
 #        kind: swagger
+#        icon: "https://cdn.example.com/swagger.svg"
 #        url: "http://{host}:{port}/swagger"
 #      - name: repo
 #        kind: repo
+#        icon: "https://cdn.example.com/gitlab.svg"
 #        url: "https://gitlab.example.com/acme/checkout-api"
 #    probes:
 #      - id: queue

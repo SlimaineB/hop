@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"os"
 	"sort"
 	"strings"
@@ -32,7 +33,9 @@ type Service struct {
 	snapshotKey     string
 	snapshotVersion uint64
 	candidates      []search.Candidate
-	podsByID        map[string]kube.Pod
+	podIndex        map[string]int
+	contextCache    map[string]contextSnapshot
+	scoped          map[string]*scopedSnapshot
 
 	filterMu      sync.Mutex
 	filterVersion uint64
@@ -64,6 +67,22 @@ type WarmRequest struct {
 	ForceRefresh bool
 }
 
+type contextSnapshot struct {
+	Context        string     `json:"context"`
+	Pods           []kube.Pod `json:"pods"`
+	FetchedAt      time.Time  `json:"fetched_at"`
+	Error          string     `json:"error,omitempty"`
+	EstimatedTotal int64      `json:"estimated_total,omitempty"`
+	Truncated      bool       `json:"truncated,omitempty"`
+}
+
+type scopedSnapshot struct {
+	Snapshot   *Snapshot
+	Candidates []search.Candidate
+	Index      map[string]int
+	FetchedAt  time.Time
+}
+
 func New(cfg *config.Config) (*Service, error) {
 	if cfg.SourceDisabled("pods") {
 		return NewWithProvider(cfg, kube.NewDisabled())
@@ -83,12 +102,14 @@ func NewWithProvider(cfg *config.Config, provider kube.Provider) (*Service, erro
 		store = nil
 	}
 	return &Service{
-		cfg:         cfg,
-		provider:    provider,
-		engine:      search.NewEngine(),
-		cache:       store,
-		fingerprint: cfg.Fingerprint(),
-		podsByID:    map[string]kube.Pod{},
+		cfg:          cfg,
+		provider:     provider,
+		engine:       search.NewEngine(),
+		cache:        store,
+		fingerprint:  cfg.Fingerprint(),
+		podIndex:     map[string]int{},
+		contextCache: map[string]contextSnapshot{},
+		scoped:       map[string]*scopedSnapshot{},
 	}, nil
 }
 
@@ -134,6 +155,7 @@ func (s *Service) currentFresh(key string) *Snapshot {
 }
 
 func (s *Service) Warm(ctx context.Context, req WarmRequest) (*Snapshot, error) {
+	started := time.Now()
 	ttl := s.cfg.Kube.CacheTTL.Get()
 	key := s.cacheKey(req)
 	if !req.ForceRefresh {
@@ -151,116 +173,236 @@ func (s *Service) Warm(ctx context.Context, req WarmRequest) (*Snapshot, error) 
 		}
 	}
 
-	var cached Snapshot
-	cacheLoaded := false
-	cacheAge := time.Duration(0)
-	loadCache := func() bool {
-		if cacheLoaded {
-			return true
-		}
-		if s.cache == nil || ttl <= 0 {
-			return false
-		}
-		savedAt, ok, err := s.cache.Load(key, &cached)
-		if err != nil || !ok {
-			return false
-		}
-		cacheLoaded = true
-		cacheAge = time.Since(savedAt)
-		return true
-	}
-
-	if !req.ForceRefresh && ttl > 0 && s.cache != nil {
-		if savedAt, ok, err := s.cache.SavedAt(key); err == nil && ok && time.Since(savedAt) <= ttl {
-			if loadCache() && len(cached.Errors) == 0 {
-				cached.FromCache = true
-				cached.CacheAge = cacheAge
-				s.install(&cached, key)
-				return &cached, nil
-			}
-		}
-	}
-
-	namespaces := s.cfg.Kube.Namespaces
-	listContexts := req.Contexts
-	if len(listContexts) == 0 {
-		listContexts = nil
-	}
-	result, err := s.provider.ListPods(ctx, kube.ListOptions{
-		Contexts:          listContexts,
-		Namespaces:        namespaces,
-		ExcludeNamespaces: s.cfg.Kube.ExcludeNamespaces,
-		Concurrency:       s.cfg.Kube.Concurrency,
-		Timeout:           s.cfg.Kube.RequestTimeout.Get(),
-		ResolveOwners:     s.cfg.Kube.ResolveOwners,
-		MaxPods:           s.cfg.Kube.MaxPods,
-		MaxPodsPerContext: s.cfg.Kube.MaxPodsPerContext,
-	})
-	if err != nil {
-		if loadCache() {
-			cached.FromCache = true
-			cached.CacheAge = cacheAge
-			cached.Errors = append(cached.Errors, kube.ContextError{Context: "*", Error: err.Error()})
-			s.install(&cached, key)
-			return &cached, nil
-		}
+	contexts, err := s.Contexts(ctx)
+	if err != nil && len(contexts) == 0 {
 		return nil, err
 	}
+	selected := selectContexts(contexts, req.Contexts)
+	if len(selected) == 0 {
+		if len(req.Contexts) > 0 {
+			return nil, fmt.Errorf("no context matches %s", strings.Join(req.Contexts, ","))
+		}
+		snap := &Snapshot{Contexts: contexts, FetchedAt: time.Now(), Duration: time.Since(started)}
+		s.install(snap, key)
+		return snap, nil
+	}
 
-	snap := &Snapshot{
-		Pods:           result.Pods,
-		Contexts:       result.Contexts,
-		Errors:         result.Errors,
-		FetchedAt:      result.FetchedAt,
-		Duration:       result.Duration,
-		Truncated:      result.Truncated,
-		EstimatedTotal: result.EstimatedTotal,
+	now := time.Now()
+	entries := make(map[string]contextSnapshot, len(selected))
+	stale := make([]string, 0, len(selected))
+	for _, item := range selected {
+		entry, ok := s.contextEntry(item.Name, ttl, now)
+		if !ok {
+			stale = append(stale, item.Name)
+			continue
+		}
+		entries[item.Name] = entry
+		if req.ForceRefresh || ttl <= 0 || entry.Error != "" || entry.FetchedAt.IsZero() || now.Sub(entry.FetchedAt) >= ttl {
+			stale = append(stale, item.Name)
+		}
 	}
-	if len(snap.Errors) > 0 && loadCache() {
-		mergeCachedContexts(snap, &cached)
+
+	if len(stale) > 0 {
+		result, listErr := s.provider.ListPods(ctx, kube.ListOptions{
+			Contexts:          stale,
+			Namespaces:        s.cfg.Kube.Namespaces,
+			ExcludeNamespaces: s.cfg.Kube.ExcludeNamespaces,
+			Concurrency:       s.cfg.Kube.Concurrency,
+			Timeout:           s.cfg.Kube.RequestTimeout.Get(),
+			ResolveOwners:     s.cfg.Kube.ResolveOwners,
+			MaxPods:           s.cfg.Kube.MaxPods,
+			MaxPodsPerContext: s.cfg.Kube.MaxPodsPerContext,
+		})
+		if listErr != nil {
+			if len(entries) == 0 {
+				return nil, listErr
+			}
+			for _, name := range stale {
+				entry := entries[name]
+				entry.Context = name
+				entry.Error = listErr.Error()
+				entries[name] = entry
+				s.storeContextEntry(entry, ttl)
+			}
+		} else {
+			s.applyListResult(stale, entries, *result, ttl, now)
+		}
 	}
+
+	snap := s.snapshotFromContexts(contexts, selected, entries, now, started, len(stale) == 0)
 	s.enrich(snap)
+	applyMaxPods(snap, s.cfg.Kube.MaxPods)
 	s.install(snap, key)
-	if s.cache != nil && ttl > 0 && (len(snap.Errors) == 0 || len(snap.Pods) > 0) {
-		s.saveCache(key, snap)
-	}
 	return snap, nil
 }
 
-func (s *Service) saveCache(key string, snap *Snapshot) {
+func (s *Service) applyListResult(stale []string, entries map[string]contextSnapshot, result kube.ListResult, ttl time.Duration, now time.Time) {
+	podsByContext := make(map[string][]kube.Pod, len(stale))
+	for _, pod := range result.Pods {
+		podsByContext[pod.Context] = append(podsByContext[pod.Context], pod)
+	}
+	errorsByContext := make(map[string]string, len(result.Errors))
+	for _, item := range result.Errors {
+		errorsByContext[item.Context] = item.Error
+	}
+	fetchedAt := result.FetchedAt
+	if fetchedAt.IsZero() {
+		fetchedAt = now
+	}
+	for _, name := range stale {
+		entry := entries[name]
+		entry.Context = name
+		if msg := errorsByContext[name]; msg != "" {
+			entry.Error = msg
+			entries[name] = entry
+			s.storeContextEntry(entry, ttl)
+			continue
+		}
+		entry.Pods = podsByContext[name]
+		entry.Error = ""
+		entry.FetchedAt = fetchedAt
+		entry.EstimatedTotal = int64(len(entry.Pods))
+		if len(stale) == 1 && result.EstimatedTotal > entry.EstimatedTotal {
+			entry.EstimatedTotal = result.EstimatedTotal
+		}
+		entry.Truncated = len(stale) == 1 && result.Truncated
+		if s.cfg.Kube.MaxPodsPerContext > 0 && len(entry.Pods) >= s.cfg.Kube.MaxPodsPerContext {
+			entry.Truncated = true
+		}
+		entries[name] = entry
+		s.storeContextEntry(entry, ttl)
+	}
+}
+
+func (s *Service) snapshotFromContexts(contexts, selected []kube.Context, entries map[string]contextSnapshot, now, started time.Time, fromCache bool) *Snapshot {
+	snap := &Snapshot{Contexts: contexts, FromCache: fromCache}
+	var oldest time.Time
+	for _, item := range selected {
+		entry, ok := entries[item.Name]
+		if !ok {
+			continue
+		}
+		snap.Pods = append(snap.Pods, entry.Pods...)
+		if entry.Error != "" {
+			snap.Errors = append(snap.Errors, kube.ContextError{Context: item.Name, Error: entry.Error})
+		}
+		if entry.Truncated {
+			snap.Truncated = true
+		}
+		estimated := entry.EstimatedTotal
+		if estimated < int64(len(entry.Pods)) {
+			estimated = int64(len(entry.Pods))
+		}
+		snap.EstimatedTotal += estimated
+		if !entry.FetchedAt.IsZero() && (oldest.IsZero() || entry.FetchedAt.Before(oldest)) {
+			oldest = entry.FetchedAt
+		}
+	}
+	if oldest.IsZero() {
+		oldest = now
+	}
+	snap.FetchedAt = oldest
+	snap.Duration = time.Since(started)
+	if fromCache {
+		snap.CacheAge = now.Sub(oldest)
+	}
+	if snap.EstimatedTotal > int64(len(snap.Pods)) {
+		snap.Truncated = true
+	}
+	return snap
+}
+
+func (s *Service) contextEntry(name string, ttl time.Duration, now time.Time) (contextSnapshot, bool) {
+	s.mu.RLock()
+	entry, ok := s.contextCache[name]
+	s.mu.RUnlock()
+	if ok {
+		return entry, true
+	}
+	if s.cache == nil || ttl <= 0 {
+		return contextSnapshot{}, false
+	}
+	var cached contextSnapshot
+	savedAt, ok, err := s.cache.Load(s.contextCacheKey(name), &cached)
+	if err != nil || !ok {
+		return contextSnapshot{}, false
+	}
+	if cached.Context == "" {
+		cached.Context = name
+	}
+	if cached.FetchedAt.IsZero() {
+		cached.FetchedAt = savedAt
+	}
+	s.mu.Lock()
+	s.contextCache[name] = cached
+	s.mu.Unlock()
+	return cached, true
+}
+
+func (s *Service) storeContextEntry(entry contextSnapshot, ttl time.Duration) {
+	s.mu.Lock()
+	s.contextCache[entry.Context] = entry
+	s.mu.Unlock()
+	if s.cache == nil || ttl <= 0 {
+		return
+	}
+	key := s.contextCacheKey(entry.Context)
 	s.cacheSaveWG.Add(1)
 	go func() {
 		defer s.cacheSaveWG.Done()
 		s.cacheSaveMu.Lock()
 		defer s.cacheSaveMu.Unlock()
-		if s.Snapshot() != snap {
+		s.mu.RLock()
+		current, ok := s.contextCache[entry.Context]
+		s.mu.RUnlock()
+		if !ok || !current.FetchedAt.Equal(entry.FetchedAt) || current.Error != entry.Error || len(current.Pods) != len(entry.Pods) {
 			return
 		}
-		cached := *snap
-		cached.FromCache = false
-		cached.CacheAge = 0
-		_ = s.cache.Save(key, &cached)
+		_ = s.cache.Save(key, entry)
 	}()
 }
 
-func mergeCachedContexts(snap *Snapshot, cached *Snapshot) {
-	failed := make(map[string]bool, len(snap.Errors))
-	for _, item := range snap.Errors {
-		failed[item.Context] = true
+func (s *Service) contextCacheKey(name string) string {
+	var b strings.Builder
+	fingerprint := s.fingerprint
+	if fingerprint == "" {
+		fingerprint = s.cfg.Fingerprint()
 	}
-	if len(failed) == 0 {
+	b.WriteString(fingerprint)
+	b.WriteByte('\n')
+	b.WriteString("context=")
+	b.WriteString(name)
+	b.WriteByte('\n')
+	b.WriteString("kubeconfig=")
+	b.WriteString(strings.Join(s.cfg.Kube.Kubeconfigs, string(os.PathListSeparator)))
+	b.WriteByte('\n')
+	b.WriteString("env_kubeconfig=")
+	b.WriteString(os.Getenv("KUBECONFIG"))
+	sum := sha256.Sum256([]byte(b.String()))
+	return "pods-context-" + hex.EncodeToString(sum[:])[:16]
+}
+
+func selectContexts(all []kube.Context, patterns []string) []kube.Context {
+	if len(patterns) == 0 {
+		return all
+	}
+	selected := make([]kube.Context, 0, len(all))
+	for _, item := range all {
+		if glob.MatchAny(patterns, item.Name) {
+			selected = append(selected, item)
+		}
+	}
+	return selected
+}
+
+func applyMaxPods(snap *Snapshot, max int) {
+	if max <= 0 || len(snap.Pods) <= max {
 		return
 	}
-	seen := make(map[string]bool, len(snap.Pods)+len(cached.Pods))
-	for _, pod := range snap.Pods {
-		seen[podID(pod)] = true
-	}
-	for _, pod := range cached.Pods {
-		if !failed[pod.Context] || seen[podID(pod)] {
-			continue
-		}
-		snap.Pods = append(snap.Pods, pod)
-		seen[podID(pod)] = true
+	snap.Pods = snap.Pods[:max]
+	snap.Truncated = true
+	if snap.EstimatedTotal < int64(max) {
+		snap.EstimatedTotal = int64(max)
 	}
 }
 
@@ -307,7 +449,7 @@ func (s *Service) install(snap *Snapshot, key string) {
 	s.snapshotKey = key
 	s.snapshotVersion++
 	s.candidates = candidates
-	s.podsByID = index
+	s.podIndex = index
 	s.mu.Unlock()
 }
 
@@ -372,13 +514,13 @@ func PodIDFromRef(ref kube.PodRef) string {
 	return ref.Context + idSeparator + ref.Namespace + idSeparator + ref.Name
 }
 
-func buildCandidates(pods []kube.Pod) ([]search.Candidate, map[string]kube.Pod) {
+func buildCandidates(pods []kube.Pod) ([]search.Candidate, map[string]int) {
 	candidates := make([]search.Candidate, 0, len(pods))
-	index := make(map[string]kube.Pod, len(pods))
+	index := make(map[string]int, len(pods))
 	for i := range pods {
 		pod := pods[i]
 		id := podID(pod)
-		index[id] = pod
+		index[id] = i
 		c := search.Candidate{ID: id}
 		if pod.Ready {
 			c.Boost += 0.01
@@ -426,16 +568,17 @@ func matchEnv(pattern string, env string) bool {
 	return false
 }
 
-func filterCandidates(candidates []search.Candidate, index map[string]kube.Pod, req SearchRequest) []search.Candidate {
+func filterCandidates(candidates []search.Candidate, index map[string]int, pods []kube.Pod, req SearchRequest) []search.Candidate {
 	if len(req.Contexts) == 0 && len(req.Namespaces) == 0 && req.Env == "" {
 		return candidates
 	}
 	out := make([]search.Candidate, 0, len(candidates))
 	for _, candidate := range candidates {
-		pod, ok := index[candidate.ID]
-		if !ok {
+		pos, ok := index[candidate.ID]
+		if !ok || pos < 0 || pos >= len(pods) {
 			continue
 		}
+		pod := pods[pos]
 		if len(req.Contexts) > 0 && !glob.MatchAny(req.Contexts, pod.Context) {
 			continue
 		}

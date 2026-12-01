@@ -329,7 +329,7 @@ func (p *ClientGoProvider) listContext(ctx context.Context, c Context, opts List
 	var estimate int64
 	budget := opts.MaxPodsPerContext
 	for _, namespace := range namespaces {
-		rawPods, namespaceEstimate, err := listPodsInNamespace(ctx, client, namespace, budget)
+		rawPods, namespaceEstimate, err := listPodsInNamespace(ctx, client, namespace, budget, opts.LabelSelector)
 		estimate += namespaceEstimate
 		if err != nil {
 			return pods, estimate, fmt.Errorf("namespace %s: %w", namespace, err)
@@ -355,10 +355,10 @@ func (p *ClientGoProvider) listContext(ctx context.Context, c Context, opts List
 	return pods, estimate, nil
 }
 
-func listPodsInNamespace(ctx context.Context, client kubernetes.Interface, namespace string, maxPods int) ([]corev1.Pod, int64, error) {
+func listPodsInNamespace(ctx context.Context, client kubernetes.Interface, namespace string, maxPods int, labelSelector string) ([]corev1.Pod, int64, error) {
 	if maxPods <= 0 {
 		var pods []corev1.Pod
-		listOptions := metav1.ListOptions{Limit: 500}
+		listOptions := metav1.ListOptions{Limit: 500, LabelSelector: labelSelector}
 		for {
 			list, err := client.CoreV1().Pods(namespace).List(ctx, listOptions)
 			if err != nil {
@@ -376,7 +376,7 @@ func listPodsInNamespace(ctx context.Context, client kubernetes.Interface, names
 	var pods []corev1.Pod
 	var estimate int64
 	remaining := maxPods
-	listOptions := metav1.ListOptions{}
+	listOptions := metav1.ListOptions{LabelSelector: labelSelector}
 	for remaining > 0 {
 		limit := 500
 		if remaining < limit {
