@@ -9,8 +9,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -98,7 +96,7 @@ func (s *Server) loadConfigView() (configView, error) {
 			ReadOnly: true,
 			YAML:     s.options.ConfigSnapshot,
 			Summary:  configSummary{Apps: len(s.options.Apps), Shortcuts: len(s.options.Shortcuts)},
-			Error:    "This UI instance uses demo or synthetic config. Start with `hop web` to edit a real config file.",
+			Error:    "This UI instance uses demo or synthetic config. Start with `hop web` to edit a real config.",
 		}
 		if summary, err := summarizeConfig([]byte(view.YAML)); err == nil {
 			view.Summary = summary
@@ -198,51 +196,19 @@ func (s *Server) saveConfig(w http.ResponseWriter, r *http.Request) {
 }
 
 func readConfigFile(path string) ([]byte, bool, *time.Time, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, false, nil, nil
-		}
-		return nil, false, nil, fmt.Errorf("read config: %w", err)
+	data, exists, err := config.ReadConfigData(path)
+	if err != nil || !exists {
+		return nil, exists, nil, err
 	}
-	info, err := os.Stat(path)
-	if err != nil {
-		return nil, true, nil, nil
+	updated := config.ConfigModTime(path)
+	if updated.IsZero() {
+		return data, true, nil, nil
 	}
-	updated := info.ModTime()
 	return data, true, &updated, nil
 }
 
 func writeConfigFile(path string, data []byte) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Errorf("create config directory: %w", err)
-	}
-	tmp, err := os.CreateTemp(dir, ".hop-config-*.yaml")
-	if err != nil {
-		return fmt.Errorf("create temporary config: %w", err)
-	}
-	tmpName := tmp.Name()
-	defer os.Remove(tmpName)
-	if err := tmp.Chmod(0o600); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("chmod temporary config: %w", err)
-	}
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("write temporary config: %w", err)
-	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("sync temporary config: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("close temporary config: %w", err)
-	}
-	if err := os.Rename(tmpName, path); err != nil {
-		return fmt.Errorf("replace config: %w", err)
-	}
-	return nil
+	return config.WriteConfigData(path, data)
 }
 
 func summarizeConfig(data []byte) (configSummary, error) {

@@ -94,7 +94,7 @@ func UpsertLogin(configPath string, service LoginConfig) (string, error) {
 		return "", fmt.Errorf("login command is required")
 	}
 	if configPath == "" {
-		configPath = DefaultPath()
+		configPath = DefaultDir()
 	}
 	configPath = ExpandPath(configPath)
 	doc, isNew, err := loadConfigNode(configPath)
@@ -158,7 +158,7 @@ func RemoveLogin(configPath, name string) (string, error) {
 		return "", fmt.Errorf("login name is required")
 	}
 	if configPath == "" {
-		configPath = DefaultPath()
+		configPath = DefaultDir()
 	}
 	configPath = ExpandPath(configPath)
 	doc, _, err := loadConfigNode(configPath)

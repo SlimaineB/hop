@@ -44,7 +44,7 @@ func RemoveGitPath(configPath, path string, root bool) (string, error) {
 
 func updateGitList(configPath, path string, root, add bool) (string, error) {
 	if configPath == "" {
-		configPath = DefaultPath()
+		configPath = DefaultDir()
 	}
 	configPath = ExpandPath(configPath)
 	doc, isNew, err := loadConfigNode(configPath)

@@ -351,3 +351,38 @@ func TestSSHArgsIncludeProxyJumpWithAlias(t *testing.T) {
 		}
 	}
 }
+
+func TestSSHImportFilters(t *testing.T) {
+	dir := t.TempDir()
+	sshPath := filepath.Join(dir, "ssh_config")
+	sshConfig := `Host prod-api
+  HostName 10.0.0.1
+
+Host prod-db
+  HostName 10.0.0.2
+
+Host dev-api
+  HostName 10.0.0.3
+`
+	if err := os.WriteFile(sshPath, []byte(sshConfig), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := &config.Config{SSHConfig: sshPath, Imports: config.Imports{SSH: config.SSHImport{Include: []string{"prod-*"}}}}
+	cfg.Normalize()
+	list, err := New(cfg).List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 2 {
+		t.Fatalf("list = %+v", list)
+	}
+	for _, server := range list {
+		if server.Name == "dev-api" {
+			t.Fatalf("dev-api should not be imported: %+v", list)
+		}
+	}
+	inventory := SSHInventory(cfg)
+	if len(inventory) != 3 {
+		t.Fatalf("inventory should ignore filters: %+v", inventory)
+	}
+}

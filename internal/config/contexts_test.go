@@ -230,3 +230,70 @@ func TestContextSetCreateRenameDelete(t *testing.T) {
 		t.Fatal("deleting default should fail")
 	}
 }
+
+func TestLoadContextsDiscoversNamedDirectories(t *testing.T) {
+	dir := t.TempDir()
+	configPath := filepath.Join(dir, "config.yaml")
+	if err := os.WriteFile(configPath, []byte("ui:\n  theme: dark\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	contextsDir := filepath.Join(dir, "contexts")
+	workDir := filepath.Join(contextsDir, "work")
+	if err := os.MkdirAll(workDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(workDir, "kubernetes.yaml"), []byte("kube:\n  concurrency: 3\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(contextsDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(contextsDir, "lab.yaml"), []byte("ui:\n  theme: light\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	set, err := LoadContexts(configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if names := set.Names(); len(names) != 3 || names[0] != "default" || names[1] != "lab" || names[2] != "work" {
+		t.Fatalf("names = %v", names)
+	}
+	ctx, ok := set.Find("work")
+	if !ok || ctx.Path != workDir {
+		t.Fatalf("work context = %+v, ok=%v", ctx, ok)
+	}
+	cfg, _, err := Load(ctx.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Kube.Concurrency != 3 {
+		t.Fatalf("work config = %+v", cfg)
+	}
+}
+
+func TestContextSetCreateUsesDirectory(t *testing.T) {
+	dir := t.TempDir()
+	configPath := filepath.Join(dir, "config.yaml")
+	if err := os.WriteFile(configPath, []byte("ui:\n  theme: dark\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	set, err := LoadContexts(configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	created, err := set.Create("work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(created.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !info.IsDir() {
+		t.Fatalf("context path is not a directory: %s", created.Path)
+	}
+	if _, err := os.Stat(filepath.Join(created.Path, "kubernetes.yaml")); err != nil {
+		t.Fatalf("split config missing: %v", err)
+	}
+}

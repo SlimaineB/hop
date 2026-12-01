@@ -266,15 +266,37 @@ func OptionSections() []OptionSection {
 		{
 			ID:          "s3_sources",
 			Title:       "S3 sources",
-			Description: "AWS profiles, buckets and S3-compatible endpoints used by hop files.",
+			Description: "AWS profiles, buckets and S3-compatible endpoints used by hop files. Environment is inferred from the profile name; set env to override it.",
 			Fields: []OptionField{
 				{Key: "name", Label: "Name", Type: "text", Placeholder: "lab", Required: true},
 				{Key: "bucket", Label: "Bucket", Type: "text", Placeholder: "my-bucket"},
 				{Key: "prefix", Label: "Prefix", Type: "text", Placeholder: "logs/"},
 				{Key: "region", Label: "Region", Type: "text", Placeholder: "us-east-1"},
 				{Key: "profile", Label: "AWS profile", Type: "text", Placeholder: "default"},
+				{Key: "env", Label: "Environment", Type: "text", Placeholder: "prod, staging or dev"},
 				{Key: "endpoint", Label: "Endpoint", Type: "text", Placeholder: "http://localhost:4566"},
 				{Key: "path_style", Label: "Force path-style addressing", Type: "bool", Placeholder: "required by most S3-compatible endpoints"},
+			},
+		},
+		{
+			ID:          "cloud_vms",
+			Title:       "Live cloud VMs",
+			Description: "EC2 inventories fetched live with the AWS SDK. Filters use glob patterns; tag filters accept key or key=value.",
+			Fields: []OptionField{
+				{Key: "name", Label: "Name", Type: "text", Placeholder: "prod-ec2", Required: true},
+				{Key: "type", Label: "Type", Type: "text", Placeholder: "ec2"},
+				{Key: "profile", Label: "AWS profile", Type: "text", Placeholder: "prod"},
+				{Key: "region", Label: "Region", Type: "text", Placeholder: "eu-west-3"},
+				{Key: "user", Label: "SSH user", Type: "text", Placeholder: "ubuntu"},
+				{Key: "port", Label: "SSH port", Type: "number", Placeholder: "22"},
+				{Key: "address", Label: "Address", Type: "text", Placeholder: "private_ip, public_ip, private_dns or public_dns"},
+				{Key: "env", Label: "Environment", Type: "text", Placeholder: "prod"},
+				{Key: "include_tags", Label: "Include tags", Type: "list", Placeholder: "env=prod, role=api"},
+				{Key: "exclude_tags", Label: "Exclude tags", Type: "list", Placeholder: "role=bastion"},
+				{Key: "include_names", Label: "Include names", Type: "list", Placeholder: "prod-*"},
+				{Key: "exclude_names", Label: "Exclude names", Type: "list", Placeholder: "*-old"},
+				{Key: "states", Label: "States", Type: "list", Placeholder: "running"},
+				{Key: "tags", Label: "Extra tags", Type: "list", Placeholder: "aws, ec2"},
 			},
 		},
 		{
@@ -391,6 +413,10 @@ func LoadOptionSections(configPath string) ([]OptionSectionView, error) {
 			for _, item := range cfg.S3.Sources {
 				view.Items = append(view.Items, OptionItem{Name: item.Name, Values: optionMap(item)})
 			}
+		case "cloud_vms":
+			for _, item := range cfg.Cloud.Providers {
+				view.Items = append(view.Items, OptionItem{Name: item.Name, Values: optionMap(item)})
+			}
 		case "file_sources":
 			for _, item := range cfg.Files.Sources {
 				view.Items = append(view.Items, OptionItem{Name: item.Name, Values: optionMap(item)})
@@ -471,6 +497,11 @@ func SaveOptionItem(configPath, section string, item map[string]any) (string, er
 		if err = fromOptionMap(item, &entry); err == nil {
 			_, err = UpsertS3Source(configPath, entry)
 		}
+	case "cloud_vms":
+		var entry CloudProviderConfig
+		if err = fromOptionMap(item, &entry); err == nil {
+			_, err = UpsertCloudProvider(configPath, entry)
+		}
 	case "file_sources":
 		var entry FileSourceConfig
 		if err = fromOptionMap(item, &entry); err == nil {
@@ -524,6 +555,8 @@ func DeleteOptionItem(configPath, section, name string) (string, error) {
 		_, err = RemovePackageImage(configPath, name)
 	case "s3_sources":
 		_, err = RemoveS3Source(configPath, name)
+	case "cloud_vms":
+		_, err = RemoveCloudProvider(configPath, name)
 	case "file_sources":
 		_, err = RemoveFileSource(configPath, name)
 	case "workspaces":

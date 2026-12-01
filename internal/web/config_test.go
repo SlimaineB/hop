@@ -38,7 +38,7 @@ shortcuts:
 	if page.Code != http.StatusOK {
 		t.Fatalf("config page status = %d, body=%s", page.Code, page.Body.String())
 	}
-	for _, needle := range []string{"Config", "config-yaml", "config.js", "config.css", "hop context", "<strong>default</strong>", path} {
+	for _, needle := range []string{"Config", "config-yaml", "config.js", "config.css", "Import config", "config-import-modal", "hop context", "<strong>default</strong>", path} {
 		if !strings.Contains(page.Body.String(), needle) {
 			t.Fatalf("config page missing %q", needle)
 		}

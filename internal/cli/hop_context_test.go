@@ -26,8 +26,11 @@ func TestPrepareHopContextDiscoversAndSelects(t *testing.T) {
 	if err := os.WriteFile(base, []byte("ui:\n  theme: dark\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	work := filepath.Join(hopDir, "contexts", "work.yaml")
-	if err := os.WriteFile(work, []byte("ui:\n  theme: light\n"), 0o600); err != nil {
+	work := filepath.Join(hopDir, "contexts", "work")
+	if err := os.MkdirAll(work, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(work, "ui.yaml"), []byte("ui:\n  theme: light\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -39,7 +42,7 @@ func TestPrepareHopContextDiscoversAndSelects(t *testing.T) {
 	if !a.multiContexts() {
 		t.Fatal("expected multiple contexts")
 	}
-	if a.contextName != "default" || a.configPath != base {
+	if a.contextName != "default" || a.configPath != hopDir {
 		t.Fatalf("active context = %q %q", a.contextName, a.configPath)
 	}
 

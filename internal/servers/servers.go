@@ -56,13 +56,20 @@ func New(cfg *config.Config) *Service {
 	if cfg == nil {
 		cfg = config.Default()
 	}
+	return &Service{cfg: cfg, sshPath: sshConfigPath(cfg), identityPath: cfg.IdentityFile}
+}
+
+func sshConfigPath(cfg *config.Config) string {
 	path := cfg.SSHConfig
+	if path == "" {
+		path = cfg.Imports.SSH.Config
+	}
 	if path == "" {
 		if home, err := os.UserHomeDir(); err == nil {
 			path = filepath.Join(home, ".ssh", "config")
 		}
 	}
-	return &Service{cfg: cfg, sshPath: path, identityPath: cfg.IdentityFile}
+	return path
 }
 
 func (s *Service) Config() *config.Config {
@@ -89,8 +96,18 @@ func (s *Service) List() ([]Server, error) {
 		return loaded
 	}
 	for _, alias := range ssh.aliases {
+		if !s.cfg.Imports.SSH.Allows(alias) {
+			continue
+		}
 		server := serverFromSSH(alias, ssh.resolve(alias))
 		server.Source = "ssh"
+		entries[strings.ToLower(server.Name)] = serverEntry{server: server}
+	}
+	cloud, err := s.cloudServers()
+	if err != nil {
+		return nil, err
+	}
+	for _, server := range cloud {
 		entries[strings.ToLower(server.Name)] = serverEntry{server: server}
 	}
 	for i := range s.cfg.Servers {

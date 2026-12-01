@@ -22,6 +22,22 @@ func TestInferEnvUAT(t *testing.T) {
 	}
 }
 
+func TestInferEnvSlashProfile(t *testing.T) {
+	cases := map[string]string{
+		"acme/prod":         "prod",
+		"acme/dev/api":      "dev",
+		"acme/team/staging": "staging",
+		"acme/team/preprod": "preprod",
+		"acme/sandbox":      "sandbox",
+		"acme/shared":       "",
+	}
+	for name, want := range cases {
+		if got := InferEnv(name); got != want {
+			t.Fatalf("InferEnv(%q) = %q, want %q", name, got, want)
+		}
+	}
+}
+
 func TestEnvironmentNormalization(t *testing.T) {
 	cfg := Default()
 	cfg.Kube.Environments = []string{" DEV ", "dev", "UAT", "", "prod"}

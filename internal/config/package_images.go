@@ -27,7 +27,7 @@ func RemovePackageImage(configPath, image string) (string, error) {
 
 func updatePackageImages(configPath, image string, add bool) (string, error) {
 	if configPath == "" {
-		configPath = DefaultPath()
+		configPath = DefaultDir()
 	}
 	configPath = ExpandPath(configPath)
 	doc, isNew, err := loadConfigNode(configPath)

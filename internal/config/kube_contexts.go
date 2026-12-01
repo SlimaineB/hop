@@ -11,7 +11,7 @@ import (
 // default (scan every context) applies again.
 func UpdateKubeExclude(configPath string, excluded []string) (string, error) {
 	if configPath == "" {
-		configPath = DefaultPath()
+		configPath = DefaultDir()
 	}
 	configPath = ExpandPath(configPath)
 	doc, isNew, err := loadConfigNode(configPath)

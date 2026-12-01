@@ -140,8 +140,16 @@
 
   function sourceTitle(source) {
     const parts = [source.name, typeLabel(source.type) + " source"];
+    if (source.env) parts.push(source.env + " env");
     if (source.bucket) parts.push("bucket " + source.bucket);
     return parts.join(" · ");
+  }
+
+  function sourceEnvBadge(source) {
+    const env = String(source.env || "").trim().toLowerCase();
+    if (!env) return "";
+    const safe = /^[a-z0-9_-]+$/.test(env) ? env : "other";
+    return '<span class="files-source-env env env-' + safe + '">' + h(env) + "</span>";
   }
 
   function renderSourcePicker(zone) {
@@ -188,7 +196,9 @@
       const active = source.name === st.source;
       return '<button class="files-source-chip' + (active ? " is-active" : "") + '" type="button"' +
         ' data-source="' + h(source.name) + '" role="option" aria-selected="' + (active ? "true" : "false") + '"' +
-        ' title="' + h(sourceTitle(source)) + '">' + h(source.name) + "</button>";
+        ' title="' + h(sourceTitle(source)) + '">' +
+        '<span class="files-source-name">' + h(source.name) + "</span>" + sourceEnvBadge(source) +
+        "</button>";
     }).join("");
   }
 

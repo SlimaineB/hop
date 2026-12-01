@@ -30,6 +30,7 @@ type S3 struct {
 	bucket    string
 	prefix    string
 	profile   string
+	env       string
 	region    string
 	endpoint  string
 	pathStyle bool
@@ -44,10 +45,22 @@ func NewS3Source(source config.S3SourceConfig) *S3 {
 		bucket:    source.Bucket,
 		prefix:    source.Prefix,
 		profile:   source.Profile,
+		env:       s3SourceEnv(source),
 		region:    source.Region,
 		endpoint:  source.Endpoint,
 		pathStyle: source.PathStyle,
 	}
+}
+
+func s3SourceEnv(source config.S3SourceConfig) string {
+	if env := strings.ToLower(strings.TrimSpace(source.Env)); env != "" {
+		return env
+	}
+	name := strings.TrimSpace(source.Profile)
+	if name == "" {
+		name = strings.TrimSpace(source.Name)
+	}
+	return config.InferEnv(name)
 }
 
 // NewS3 builds a service over the configured S3 sources. With no configuration
@@ -63,7 +76,7 @@ func NewS3(cfg *config.Config) (*Service, error) {
 	if service.timeout <= 0 {
 		service.timeout = 8 * time.Second
 	}
-	for _, source := range mergeS3Sources(cfg.S3.Sources) {
+	for _, source := range mergeS3Sources(cfg.S3.Sources, cfg.Imports.AWS) {
 		backend := NewS3Source(source)
 		service.sources = append(service.sources, backend)
 		service.byName[strings.ToLower(source.Name)] = backend
@@ -74,7 +87,7 @@ func NewS3(cfg *config.Config) (*Service, error) {
 // mergeS3Sources combines explicit sources with the AWS profiles discovered in
 // ~/.aws. A configured source that reuses a profile (or name) replaces the
 // discovered entry instead of hiding every other profile.
-func mergeS3Sources(configured []config.S3SourceConfig) []config.S3SourceConfig {
+func mergeS3Sources(configured []config.S3SourceConfig, imports config.AWSImport) []config.S3SourceConfig {
 	out := make([]config.S3SourceConfig, 0, len(configured))
 	seenName := map[string]bool{}
 	seenProfile := map[string]bool{}
@@ -88,11 +101,18 @@ func mergeS3Sources(configured []config.S3SourceConfig) []config.S3SourceConfig 
 		}
 	}
 	for _, profile := range AWSProfiles() {
+		if !imports.AllowsProfile(profile) {
+			continue
+		}
 		key := strings.ToLower(profile)
 		if seenName[key] || seenProfile[key] {
 			continue
 		}
-		out = append(out, config.S3SourceConfig{Name: profile, Profile: profile})
+		out = append(out, config.S3SourceConfig{
+			Name:    profile,
+			Profile: profile,
+			Env:     config.InferEnv(profile),
+		})
 	}
 	if len(out) == 0 {
 		out = append(out, config.S3SourceConfig{Name: "s3"})
@@ -102,6 +122,10 @@ func mergeS3Sources(configured []config.S3SourceConfig) []config.S3SourceConfig 
 
 func (s *S3) Name() string { return s.name }
 func (s *S3) Type() string { return "s3" }
+
+// Env returns the environment explicitly configured for the source or inferred
+// from its profile/name.
+func (s *S3) Env() string { return s.env }
 
 // Bucket returns the pinned bucket, or an empty string when the source lists
 // every bucket in the account.

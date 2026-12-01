@@ -205,7 +205,7 @@ Examples:
 		},
 	}
 
-	root.PersistentFlags().StringVar(&a.configPath, "config", "", "config file path (default: ~/.config/hop/config.yaml)")
+	root.PersistentFlags().StringVar(&a.configPath, "config", "", "config file or directory path (default: ~/.config/hop)")
 	root.PersistentFlags().StringVar(&a.hopContext, "hop-context", "", "hop context to use (default: last selected context)")
 	root.PersistentFlags().BoolVar(&a.noContextPrompt, "no-context-prompt", false, "never prompt for a hop context")
 	addFilterFlags(root, a)
@@ -285,7 +285,7 @@ func (a *App) resolvedConfigPath() string {
 		path = os.Getenv(config.EnvConfig)
 	}
 	if path == "" {
-		path = config.DefaultPath()
+		path = config.DefaultDir()
 	}
 	return config.ExpandPath(path)
 }

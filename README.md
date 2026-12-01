@@ -865,8 +865,8 @@ variables, SSO or instance roles.
 
  With no `s3.sources`, hop reads `~/.aws/config` and `~/.aws/credentials`,
 discovers every profile, and queries all of them concurrently. `hop s3 profiles`
-shows what was found. If no profile exists, it falls back to the default
-credentials chain.
+shows what was found and the environment inferred from each profile name. If no
+profile exists, it falls back to the default credentials chain.
 
 ```bash
 hop s3                          # interactive browser in a terminal
@@ -901,6 +901,7 @@ s3:
   sources:
     - name: prod
       profile: prod
+      env: prod                             # optional: override inferred env
       region: eu-west-3
       # endpoint: "https://minio.example.com"  # S3-compatible storage
       # path_style: true                      # force path-style addressing
@@ -909,6 +910,11 @@ s3:
       profile: backup
       bucket: backups
 ```
+
+Environment detection treats `/` as a separator, so `acme/team/prod` infers
+`prod`. Set `env:` explicitly when the profile name is ambiguous or uses a
+non-standard suffix. The same env is shown on S3 source chips in the file
+browser and in `hop s3 profiles`.
 
 With a bucket pinned, `hop s3` lists that bucket. `hop s3 cp` copies between
 S3 sources, local files and SSH hosts. It uses the AWS SDK v2 transfer manager:
@@ -1088,15 +1094,19 @@ The UI is split by domain instead of forcing every object type into one search:
   memory from metrics-server, grouping by
   environment/application/cluster/namespace, per-group health, node capacity,
   and a triage list;
-- `/config` is the local config studio: inspect/edit the hop YAML file, see a
-  section inventory, validate before writing, reject stale saves, and create a
-  missing config file safely. The Visual tab edits servers, apps, shortcuts,
+- `/config` is the local config studio: inspect/edit the hop YAML config
+  directory (one file per domain), see a section inventory, validate before
+  writing, reject stale saves, and create a missing config safely. The Visual
+  tab paginates and filters long lists, and edits servers, apps, shortcuts,
   issue providers, git roots, kubeconfigs, registries, files/S3 sources,
-  workspaces and plugins without touching YAML;
+  workspaces and plugins without touching YAML. **Import config** opens a
+  checklist for SSH hosts and AWS profiles so each hop context only exposes the
+  entries you choose;
 - `/kubernetes` is the pod inventory with its own filter, stats and context
   pills;
-- `/servers` is the server dashboard: inventory, HTTP/SSH checks, ping/TCP
-  network probes, CPU load, memory, disk, failed units, and a local filter;
+- `/servers` is the server dashboard: inventory (including live EC2 providers),
+  HTTP/SSH checks, ping/TCP network probes, CPU load, memory, disk, failed
+  units, and a local filter;
 - `/files` is the multi-source file browser: local, SSH and S3 sources in a
   single pane with file-type tabs and search; **Copy** opens the source and
   target panes for drag-and-drop or **Copy here** transfers;
@@ -1195,7 +1205,7 @@ PVC, Node); click any node for facts and a copyable `kubectl` command.
 | `hop ssh NAME [command...]` | Open SSH or run a remote command |
 | `hop config context` | List hop contexts and show the default |
 | `hop config context use NAME` | Select the default hop context |
-| `hop config context init NAME` | Create a new hop context config file |
+| `hop config context init NAME` | Create a new hop context config directory |
 | `hop config server add NAME ...` | Add or update a VM |
 | `hop config server list` | List discovered VMs/servers |
 | `hop config server remove NAME` | Remove a config VM entry |
@@ -1204,7 +1214,7 @@ PVC, Node); click any node for facts and a copyable `kubectl` command.
 | `hop config shortcut remove NAME` | Remove a browser shortcut |
 | `hop contexts` | Manage hop contexts (TUI in a terminal), aliases `ctx`, `context` |
 | `hop config init` | Create an example configuration |
-| `hop config path` | Print the effective config path |
+| `hop config path` | Print the effective config file or directory path |
 | `hop config show` | Print the resolved config |
 | `hop config check` | Validate config and kubeconfigs |
 | `hop config sources` | List sources and enabled state, aliases `plugins`, `options` |
@@ -1218,7 +1228,7 @@ Main flags:
 
 | Flag | Effect |
 |---|---|
-| `--config` | Config file path |
+| `--config` | Config file or directory path |
 | `--hop-context` | Hop context to use, skipping the launch prompt |
 | `--no-context-prompt` | Never ask which hop context to use |
 | `--context` | Restrict to a context, repeatable, glob supported |
@@ -1244,26 +1254,86 @@ Resolution order:
 
 1. `--config <path>`;
 2. `$HOP_CONFIG`;
-3. `$XDG_CONFIG_HOME/hop/config.yaml`;
-4. `~/.config/hop/config.yaml`.
+3. `$XDG_CONFIG_HOME/hop/`;
+4. `~/.config/hop/`.
 
-Without a config file, the defaults are enough.
+A path can be a config directory (split per domain) or a single legacy YAML
+file. When no config exists, the defaults are enough. On the first write inside
+a config directory, top-level keys are redistributed into canonical files such
+as `kubernetes.yaml`, `vm.yaml`, `providers.yaml`, `files.yaml` and `s3.yaml`;
+reading keeps working without rewriting.
 
 ### Hop contexts
 
-A hop context is just a named config file. It can represent an environment, a
-team, a set of applications, or anything else you need to keep separate.
+A hop context is just a named config directory. It can represent an environment,
+a team, a set of applications, or anything else you need to keep separate.
 
 ```text
-~/.config/hop/config.yaml          # default context
-~/.config/hop/contexts/work.yaml   # context named "work"
-~/.config/hop/contexts/lab.yaml    # context named "lab"
-~/.config/hop/active-context       # last selected context
+~/.config/hop/kubernetes.yaml          # default context, split by domain
+~/.config/hop/vm.yaml
+~/.config/hop/config.yaml              # UI/search defaults (or legacy YAML)
+~/.config/hop/contexts/work/kubernetes.yaml
+~/.config/hop/contexts/work/vm.yaml
+~/.config/hop/contexts/lab/kubernetes.yaml
+~/.config/hop/active-context           # last selected context
 ```
 
-The base `config.yaml` is exposed as the `default` context when it exists.
-Additional `*.yaml` or `*.yml` files in `contexts/` become contexts named after
-the file. Create one by adding a file; no registry or index is required.
+The base config directory is exposed as the `default` context. Additional
+directories in `contexts/` become contexts named after the directory. Legacy
+`contexts/<name>.yaml` files are still discovered and remain valid. Create a
+context by adding a directory; no registry or index is required.
+
+### Import SSH and AWS config
+
+The web `Config` page has an **Import config** button. It discovers SSH host
+aliases from `ssh_config` (default `~/.ssh/config`) and AWS profiles from
+`~/.aws/config` and `~/.aws/credentials`, then opens a searchable checklist. Only
+checked entries are imported into the current hop context. Saving an empty
+selection disables that importer instead of falling back to importing
+everything.
+
+The selection is stored in the split `imports.yaml` file:
+
+```yaml
+imports:
+  ssh:
+    enabled: true
+    include: [prod-api, prod-db, bastion]
+  aws:
+    enabled: true
+    include_profiles: [prod, sandbox]
+```
+
+Patterns are globs and are matched case-insensitively. Add `exclude` or
+`exclude_profiles` to remove entries later without dropping the whole importer.
+Explicit `servers:` and `s3.sources:` entries are always kept.
+
+### Live cloud VMs (EC2)
+
+Add cloud providers under `cloud.providers` to merge live EC2 instances into
+`/servers`, `hop vm`, `hop ssh` and the VM search. Each provider uses the
+standard AWS profile/region resolution and is fetched on inventory refresh.
+
+```yaml
+cloud:
+  timeout: 15s
+  providers:
+    - name: prod-ec2
+      type: ec2
+      profile: prod
+      region: eu-west-3
+      user: ubuntu
+      address: private_ip        # or public_ip, private_dns, public_dns
+      include_tags: ["env=prod"] # key or key=value; values accept globs
+      exclude_names: ["*-old"]
+      states: [running]
+      tags: [aws, ec2]
+```
+
+`include_names` / `exclude_names` filter the instance `Name` tag. `include_tags`
+/ `exclude_tags` filter AWS tags. The same provider can be edited from
+`Config` → `Visual` → `Live cloud VMs`; the provider config is written to
+`cloud.yaml` in the current hop context.
 
 ```bash
 hop contexts                  # interactive hop context manager in a terminal
@@ -1271,16 +1341,16 @@ hop contexts --table          # print the hop context table
 hop contexts --json           # JSON output
 hop --hop-context work
 hop config context            # list contexts, mark the default
-hop config context init lab    # create contexts/lab.yaml
+hop config context init lab    # create contexts/lab/ with split files
 hop config context use work   # remember work for future launches
 HOP_CONTEXT=work hop web      # one-shot override
 ```
 
 `hop contexts` only manages hop contexts. In the manager, `enter` (or `u`) uses
-the selected context, `a` adds one, `e` renames it, `E` edits its YAML file in
+the selected context, `a` adds one, `e` renames it, `E` edits its config in
 `$EDITOR`, `d` deletes it, `/` filters, `r` reloads, `?` shows help and `q`
-quits. The base `config.yaml` is the `default` context and cannot be renamed or
-deleted. Kubernetes contexts are managed from the pod TUI (`c`) or the web
+quits. The base config directory is the `default` context and cannot be renamed
+or deleted. Kubernetes contexts are managed from the pod TUI (`c`) or the web
 `Config` page, not from `hop contexts`.
 
 If several contexts exist, interactive launches ask which one to use. Scripts
@@ -1292,7 +1362,7 @@ The active hop context is always visible in the TUI header and in the web top
 bar. In the TUI press `c` to open the context panel: choose another hop context
 (the TUI relaunches on it) or toggle which Kubernetes contexts the current hop
 context scans. Unchecked contexts are written to `kube.exclude_contexts` in that
-hop context's YAML. The same Kubernetes context picker is available on the web
+hop context YAML. The same Kubernetes context picker is available on the web
 `Config` page.
 
 

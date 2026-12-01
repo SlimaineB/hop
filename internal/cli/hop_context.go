@@ -24,7 +24,7 @@ func (a *App) prepareHopContext(cmd *cobra.Command) error {
 		return nil
 	}
 
-	set, err := config.LoadContexts(config.DefaultPath())
+	set, err := config.LoadContexts(config.DefaultDir())
 	if err != nil {
 		return err
 	}
@@ -108,7 +108,7 @@ func (a *App) loadHopContexts() (*config.ContextSet, error) {
 	if a.contexts != nil {
 		return a.contexts, nil
 	}
-	return config.LoadContexts(config.DefaultPath())
+	return config.LoadContexts(config.DefaultDir())
 }
 
 func promptHopContext(set *config.ContextSet, defaultValue string) (string, error) {
@@ -146,9 +146,10 @@ func (a *App) newConfigContextCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "context",
 		Short: "List or select the active hop context",
-		Long: `Manage hop contexts. Each context is a separate hop config file stored in
-~/.config/hop/contexts/<name>.yaml. The base config file is the "default"
-context. The last selected context is remembered for future launches.`,
+		Long: `Manage hop contexts. Each context is a separate hop config directory
+stored in ~/.config/hop/contexts/<name>/ with one YAML file per domain. The base
+config directory is the "default" context. The last selected context is
+remembered for future launches.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			set, err := a.loadHopContexts()
@@ -192,7 +193,7 @@ context. The last selected context is remembered for future launches.`,
 	})
 	cmd.AddCommand(&cobra.Command{
 		Use:   "init NAME",
-		Short: "Create a new hop context config file",
+		Short: "Create a new hop context config",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			set, err := a.loadHopContexts()
@@ -206,7 +207,7 @@ context. The last selected context is remembered for future launches.`,
 			if _, err := os.Stat(path); err == nil {
 				return fmt.Errorf("hop context %q already exists: %s", args[0], path)
 			}
-			created, err := config.Init(path)
+			created, err := config.InitDir(path)
 			if err != nil {
 				return err
 			}

@@ -22,14 +22,14 @@ var envPatterns = []struct {
 	env string
 	re  *regexp.Regexp
 }{
-	{"preprod", regexp.MustCompile(`(?i)(^|[\s-_.])(preprod|pre-prod|pprod)([\s-_.]|$)`)},
-	{"prod", regexp.MustCompile(`(?i)(^|[\s-_.])(prod|production|prd)([\s-_.]|$)`)},
-	{"staging", regexp.MustCompile(`(?i)(^|[\s-_.])(staging|stage|stg)([\s-_.]|$)`)},
-	{"uat", regexp.MustCompile(`(?i)(^|[\s-_.])(uat|recette)([\s-_.]|$)`)},
-	{"dev", regexp.MustCompile(`(?i)(^|[\s-_.])(dev|development|develop)([\s-_.]|$)`)},
-	{"test", regexp.MustCompile(`(?i)(^|[\s-_.])(test|qa)([\s-_.]|$)`)},
-	{"sandbox", regexp.MustCompile(`(?i)(^|[\s-_.])(sandbox|sbx|lab)([\s-_.]|$)`)},
-	{"local", regexp.MustCompile(`(?i)(^|[\s-_.])(local|kind|k3d|k3s|minikube|docker-desktop)([\s-_.]|$)`)},
+	{"preprod", regexp.MustCompile(`(?i)(^|[\s_./-])(preprod|pre-prod|pprod)([\s_./-]|$)`)},
+	{"prod", regexp.MustCompile(`(?i)(^|[\s_./-])(prod|production|prd)([\s_./-]|$)`)},
+	{"staging", regexp.MustCompile(`(?i)(^|[\s_./-])(staging|stage|stg)([\s_./-]|$)`)},
+	{"uat", regexp.MustCompile(`(?i)(^|[\s_./-])(uat|recette)([\s_./-]|$)`)},
+	{"dev", regexp.MustCompile(`(?i)(^|[\s_./-])(dev|development|develop)([\s_./-]|$)`)},
+	{"test", regexp.MustCompile(`(?i)(^|[\s_./-])(test|qa)([\s_./-]|$)`)},
+	{"sandbox", regexp.MustCompile(`(?i)(^|[\s_./-])(sandbox|sbx|lab)([\s_./-]|$)`)},
+	{"local", regexp.MustCompile(`(?i)(^|[\s_./-])(local|kind|k3d|k3s|minikube|docker-desktop)([\s_./-]|$)`)},
 }
 
 func Default() *Config {
@@ -60,15 +60,19 @@ func Default() *Config {
 	}
 }
 
-func DefaultPath() string {
+func DefaultDir() string {
 	if dir := os.Getenv("XDG_CONFIG_HOME"); dir != "" {
-		return filepath.Join(dir, "hop", "config.yaml")
+		return filepath.Join(dir, "hop")
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return filepath.Join(".config", "hop", "config.yaml")
+		return filepath.Join(".config", "hop")
 	}
-	return filepath.Join(home, ".config", "hop", "config.yaml")
+	return filepath.Join(home, ".config", "hop")
+}
+
+func DefaultPath() string {
+	return filepath.Join(DefaultDir(), "config.yaml")
 }
 
 func Load(explicitPath string) (*Config, string, error) {
@@ -79,19 +83,22 @@ func Load(explicitPath string) (*Config, string, error) {
 		explicit = configPath != ""
 	}
 	if configPath == "" {
-		configPath = DefaultPath()
+		configPath = DefaultDir()
 	}
 	configPath = ExpandPath(configPath)
 
 	cfg := Default()
-	data, err := os.ReadFile(configPath)
+	doc, exists, err := loadConfigDocument(configPath)
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) && !explicit {
-			return cfg, configPath, nil
-		}
-		return nil, configPath, fmt.Errorf("read config %s: %w", configPath, err)
+		return nil, configPath, err
 	}
-	if err := yaml.Unmarshal(data, cfg); err != nil {
+	if !exists {
+		if explicit {
+			return nil, configPath, fmt.Errorf("read config %s: %w", configPath, os.ErrNotExist)
+		}
+		return cfg, configPath, nil
+	}
+	if err := doc.Decode(cfg); err != nil {
 		return nil, configPath, fmt.Errorf("parse config %s: %w", configPath, err)
 	}
 	cfg.Normalize()
@@ -154,6 +161,7 @@ func (c *Config) Normalize() {
 	if c.IdentityFile != "" {
 		c.IdentityFile = ExpandPath(c.IdentityFile)
 	}
+	normalizeImports(&c.Imports)
 	for i := range c.Shortcuts {
 		shortcut := &c.Shortcuts[i]
 		shortcut.Name = strings.TrimSpace(shortcut.Name)
@@ -300,6 +308,7 @@ func (c *Config) Normalize() {
 	}
 	normalizeFiles(&c.Files)
 	normalizeS3(&c.S3)
+	normalizeCloud(&c.Cloud)
 	normalizeLogin(&c.Login)
 	c.Sources.Disabled = normalizeDisabled(c.Sources.Disabled)
 	c.Apps = normalizeApps(c.Apps)
@@ -533,7 +542,7 @@ func UpsertServer(configPath string, server ServerConfig) (string, error) {
 		return "", fmt.Errorf("server name is required")
 	}
 	if configPath == "" {
-		configPath = DefaultPath()
+		configPath = DefaultDir()
 	}
 	configPath = ExpandPath(configPath)
 	doc, isNew, err := loadConfigNode(configPath)
@@ -586,7 +595,7 @@ func UpsertApp(configPath string, app AppConfig) (string, error) {
 		return "", fmt.Errorf("app name is required")
 	}
 	if configPath == "" {
-		configPath = DefaultPath()
+		configPath = DefaultDir()
 	}
 	configPath = ExpandPath(configPath)
 	doc, isNew, err := loadConfigNode(configPath)
@@ -639,7 +648,7 @@ func RemoveApp(configPath, name string) (string, error) {
 		return "", fmt.Errorf("app name is required")
 	}
 	if configPath == "" {
-		configPath = DefaultPath()
+		configPath = DefaultDir()
 	}
 	configPath = ExpandPath(configPath)
 	doc, _, err := loadConfigNode(configPath)
@@ -675,7 +684,7 @@ func RemoveServer(configPath, name string) (string, error) {
 		return "", fmt.Errorf("server name is required")
 	}
 	if configPath == "" {
-		configPath = DefaultPath()
+		configPath = DefaultDir()
 	}
 	configPath = ExpandPath(configPath)
 	doc, _, err := loadConfigNode(configPath)
@@ -714,7 +723,7 @@ func UpsertShortcut(configPath string, shortcut ShortcutConfig) (string, error) 
 		return "", fmt.Errorf("shortcut URL is required")
 	}
 	if configPath == "" {
-		configPath = DefaultPath()
+		configPath = DefaultDir()
 	}
 	configPath = ExpandPath(configPath)
 	doc, isNew, err := loadConfigNode(configPath)
@@ -766,7 +775,7 @@ func RemoveShortcut(configPath, name string) (string, error) {
 		return "", fmt.Errorf("shortcut name is required")
 	}
 	if configPath == "" {
-		configPath = DefaultPath()
+		configPath = DefaultDir()
 	}
 	configPath = ExpandPath(configPath)
 	doc, _, err := loadConfigNode(configPath)
@@ -797,23 +806,18 @@ func RemoveShortcut(configPath, name string) (string, error) {
 }
 
 func loadConfigNode(configPath string) (*yaml.Node, bool, error) {
-	data, err := os.ReadFile(configPath)
+	doc, exists, err := loadConfigDocument(configPath)
 	if err != nil {
-		if !errors.Is(err, os.ErrNotExist) {
-			return nil, false, fmt.Errorf("read config %s: %w", configPath, err)
-		}
-		doc := &yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{{Kind: yaml.MappingNode, Tag: "!!map"}}}
+		return nil, false, err
+	}
+	if !exists {
 		return doc, true, nil
 	}
-	if len(strings.TrimSpace(string(data))) == 0 {
-		doc := &yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{{Kind: yaml.MappingNode, Tag: "!!map"}}}
-		return doc, true, nil
+	root, err := configMapping(doc)
+	if err != nil {
+		return nil, false, err
 	}
-	var doc yaml.Node
-	if err := yaml.Unmarshal(data, &doc); err != nil {
-		return nil, false, fmt.Errorf("parse config %s: %w", configPath, err)
-	}
-	return &doc, false, nil
+	return doc, len(root.Content) == 0, nil
 }
 
 func configMapping(doc *yaml.Node) (*yaml.Node, error) {
@@ -842,6 +846,9 @@ func mappingValue(node *yaml.Node, key string) *yaml.Node {
 }
 
 func writeConfigNode(configPath string, doc *yaml.Node, includeHeader bool) error {
+	if isConfigDirPath(configPath) {
+		return writeConfigDir(configPath, doc, includeHeader)
+	}
 	var buf bytes.Buffer
 	if includeHeader {
 		buf.WriteString("# hop configuration\n")
@@ -936,6 +943,12 @@ ui:
 # searches VMs only and skips Kubernetes when the vm selector is present.
 ssh_config: ""              # default: ~/.ssh/config
 identity_file: ""           # global SSH key; default: ssh-agent / ~/.ssh defaults
+# Import filters written by Config -> Import config. Empty include = all.
+# imports:
+#   ssh:
+#     include: [prod-*, bastion] # glob patterns, case-insensitive
+#   aws:
+#     include_profiles: [prod, sandbox]
 servers: []
 #  - name: sup-uat-01
 #    ssh: sup-uat-01
@@ -946,6 +959,20 @@ servers: []
 #    metrics_url: "http://sup-uat-01:9100/metrics"
 #    disable_metrics: true    # skip the default :9100/metrics check
 #    health_url: "http://sup-uat-01:8080/healthz"
+
+# Live cloud VMs are fetched with the AWS SDK and merged into hop vm/servers.
+# cloud:
+#   timeout: 15s
+#   providers:
+#     - name: prod-ec2
+#       type: ec2
+#       profile: prod
+#       region: eu-west-3
+#       user: ubuntu
+#       address: private_ip    # private_ip, public_ip, private_dns, public_dns
+#       include_tags: ["env=prod"]  # key or key=value, glob values
+#       exclude_names: ["*-old"]
+#       tags: [aws, ec2]
 
 # Application diagnostics. hop derives probes from port/health_url/log_path and
 # runs every app and probe in parallel. Add explicit probes for custom checks.
@@ -1073,6 +1100,7 @@ s3:
 #  sources:
 #    - name: prod
 #      profile: prod
+#      env: prod                              # inferred from profile when omitted
 #      region: eu-west-3
 #      # endpoint: "https://minio.example.com"   # S3-compatible storage
 #      # path_style: true                       # force path-style addressing
@@ -1132,11 +1160,16 @@ workspaces:
 
 func Init(configPath string) (string, error) {
 	if configPath == "" {
-		configPath = DefaultPath()
+		return InitDir(DefaultDir())
 	}
 	configPath = ExpandPath(configPath)
+	if isConfigDirPath(configPath) {
+		return InitDir(configPath)
+	}
 	if _, err := os.Stat(configPath); err == nil {
 		return configPath, fmt.Errorf("config already exists: %s", configPath)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return configPath, fmt.Errorf("check config %s: %w", configPath, err)
 	}
 	if err := os.MkdirAll(filepath.Dir(configPath), 0o755); err != nil {
 		return configPath, err
@@ -1145,4 +1178,25 @@ func Init(configPath string) (string, error) {
 		return configPath, err
 	}
 	return configPath, nil
+}
+
+// InitDir creates a split config directory with one YAML file per domain.
+func InitDir(dir string) (string, error) {
+	dir = ExpandPath(dir)
+	if _, err := os.Stat(dir); err == nil {
+		return dir, fmt.Errorf("config already exists: %s", dir)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return dir, fmt.Errorf("check config %s: %w", dir, err)
+	}
+	var doc yaml.Node
+	if err := yaml.Unmarshal([]byte(initTemplate), &doc); err != nil {
+		return dir, fmt.Errorf("parse init template: %w", err)
+	}
+	if _, err := configMapping(&doc); err != nil {
+		return dir, fmt.Errorf("parse init template: %w", err)
+	}
+	if err := writeConfigDir(dir, &doc, true); err != nil {
+		return dir, err
+	}
+	return dir, nil
 }

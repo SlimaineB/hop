@@ -141,7 +141,7 @@ func UpdateSourceEnabled(configPath, id string, enabled bool) (string, error) {
 		return configPath, errText("source id is required")
 	}
 	if configPath == "" {
-		configPath = DefaultPath()
+		configPath = DefaultDir()
 	}
 	configPath = ExpandPath(configPath)
 	doc, isNew, err := loadConfigNode(configPath)

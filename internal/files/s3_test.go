@@ -295,3 +295,57 @@ func TestNewS3ServiceMergesConfiguredWithAWSProfiles(t *testing.T) {
 		t.Fatalf("custom source = %+v", backend)
 	}
 }
+
+func TestNewS3DiscoversProfileEnvWithSlash(t *testing.T) {
+	dir := t.TempDir()
+	configPath := filepath.Join(dir, "config")
+	if err := os.WriteFile(configPath, []byte("[profile acme/team/prod]\n[profile acme/team/shared]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("AWS_CONFIG_FILE", configPath)
+	t.Setenv("AWS_SHARED_CREDENTIALS_FILE", filepath.Join(dir, "missing"))
+
+	cfg := &config.Config{}
+	cfg.Normalize()
+	service, err := NewS3(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	envs := map[string]string{}
+	for _, source := range service.Sources() {
+		backend, ok := source.(*S3)
+		if !ok {
+			t.Fatalf("source %T is not *S3", source)
+		}
+		envs[source.Name()] = backend.Env()
+	}
+	if envs["acme/team/prod"] != "prod" {
+		t.Fatalf("prod env = %q, sources=%+v", envs["acme/team/prod"], envs)
+	}
+	if envs["acme/team/shared"] != "" {
+		t.Fatalf("shared env = %q, sources=%+v", envs["acme/team/shared"], envs)
+	}
+}
+
+func TestNewS3FiltersDiscoveredProfiles(t *testing.T) {
+	dir := t.TempDir()
+	configPath := filepath.Join(dir, "config")
+	if err := os.WriteFile(configPath, []byte("[profile prod]\n[profile dev]\n[profile sandbox]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("AWS_CONFIG_FILE", configPath)
+	t.Setenv("AWS_SHARED_CREDENTIALS_FILE", filepath.Join(dir, "missing"))
+	cfg := &config.Config{Imports: config.Imports{AWS: config.AWSImport{IncludeProfiles: []string{"prod", "sandbox"}}}}
+	cfg.Normalize()
+	service, err := NewS3(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := map[string]bool{}
+	for _, source := range service.Sources() {
+		names[source.Name()] = true
+	}
+	if !names["prod"] || !names["sandbox"] || names["dev"] {
+		t.Fatalf("sources = %+v", names)
+	}
+}

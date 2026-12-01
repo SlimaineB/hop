@@ -182,3 +182,25 @@ func TestSaveOptionItemGitRepoAndPackageImage(t *testing.T) {
 		t.Fatalf("after delete repos=%+v images=%+v", cfg.Git.Repos, cfg.Packages.Images)
 	}
 }
+
+func TestSaveOptionItemS3Env(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	if _, err := SaveOptionItem(path, "s3_sources", map[string]any{
+		"name":    "acme",
+		"profile": "acme/team/shared",
+		"env":     "STAGING",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	cfg, _, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.S3.Sources) != 1 {
+		t.Fatalf("sources = %+v", cfg.S3.Sources)
+	}
+	source := cfg.S3.Sources[0]
+	if source.Name != "acme" || source.Profile != "acme/team/shared" || source.Env != "staging" {
+		t.Fatalf("source = %+v", source)
+	}
+}

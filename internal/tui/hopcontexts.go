@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 
 	"github.com/charmbracelet/bubbles/textinput"
@@ -343,6 +344,31 @@ func (m HopContextsModel) deleteSelected() (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+func hopContextEditPath(path string) string {
+	info, err := os.Stat(path)
+	if err != nil || !info.IsDir() {
+		return path
+	}
+	preferred := filepath.Join(path, "config.yaml")
+	if _, err := os.Stat(preferred); err == nil {
+		return preferred
+	}
+	entries, err := os.ReadDir(path)
+	if err != nil {
+		return path
+	}
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		ext := strings.ToLower(filepath.Ext(entry.Name()))
+		if ext == ".yaml" || ext == ".yml" {
+			return filepath.Join(path, entry.Name())
+		}
+	}
+	return path
+}
+
 func (m HopContextsModel) editFileCmd() tea.Cmd {
 	item, ok := m.selected()
 	if !ok {
@@ -359,7 +385,7 @@ func (m HopContextsModel) editFileCmd() tea.Cmd {
 	if len(parts) == 0 {
 		parts = []string{"vi"}
 	}
-	args := append(append([]string(nil), parts[1:]...), item.Path)
+	args := append(append([]string(nil), parts[1:]...), hopContextEditPath(item.Path))
 	command := exec.Command(parts[0], args...)
 	name := item.Name
 	return tea.ExecProcess(command, func(err error) tea.Msg {
@@ -646,7 +672,7 @@ func (m HopContextsModel) helpView() string {
 		styleHelpKey.Render("enter / u") + styleDim.Render("   use the selected hop context"),
 		styleHelpKey.Render("a") + styleDim.Render("           add a hop context"),
 		styleHelpKey.Render("e") + styleDim.Render("           rename the selected hop context"),
-		styleHelpKey.Render("E") + styleDim.Render("           edit the context file in $EDITOR"),
+		styleHelpKey.Render("E") + styleDim.Render("           edit the context config in $EDITOR"),
 		styleHelpKey.Render("d") + styleDim.Render("           delete the selected hop context"),
 		styleHelpKey.Render("/ or i") + styleDim.Render("      filter contexts"),
 		styleHelpKey.Render("r") + styleDim.Render("           reload contexts"),

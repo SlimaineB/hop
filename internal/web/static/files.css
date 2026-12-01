@@ -204,10 +204,11 @@ body:not(.files-copy-mode) .files-copy-only {
 }
 
 .files-source-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   max-width: 220px;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   padding: 4px 8px;
   border: 1px solid var(--border);
   border-radius: 7px;
@@ -216,6 +217,23 @@ body:not(.files-copy-mode) .files-copy-only {
   font: inherit;
   font-size: 11px;
   cursor: pointer;
+}
+
+.files-source-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.files-source-env {
+  flex: 0 0 auto;
+  padding: 1px 5px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 9px;
+  line-height: 1.4;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
 }
 
 .files-source-chip:hover {

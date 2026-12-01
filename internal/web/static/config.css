@@ -407,6 +407,44 @@
   gap: 6px;
 }
 
+.config-list-tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 2px 0 9px;
+}
+
+.config-list-search {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: rgba(8, 14, 26, 0.6);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+
+.config-list-search:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.config-list-count {
+  flex-shrink: 0;
+  color: var(--muted-2);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.config-list-pager-host .pager {
+  justify-content: flex-start;
+  margin-top: 9px;
+}
+
 .config-context-item {
   display: flex;
   align-items: center;
@@ -602,13 +640,139 @@
 }
 
 [data-theme="light"] .config-context-item,
+[data-theme="light"] .config-list-search,
 [data-theme="light"] .config-login-form input,
 [data-theme="light"] .config-visual-form,
 [data-theme="light"] .config-visual-field input {
   background: #ffffff;
 }
 
+[data-theme="light"] .config-list-search::placeholder,
 [data-theme="light"] .config-login-form input::placeholder,
 [data-theme="light"] .config-visual-field input::placeholder {
   color: #64748b;
+}
+
+.config-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.config-modal[hidden] {
+  display: none;
+}
+
+.config-modal-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(2, 6, 23, 0.74);
+  backdrop-filter: blur(6px);
+}
+
+.config-modal-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(980px, 100%);
+  max-height: min(86vh, 900px);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--panel);
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.42);
+  overflow: hidden;
+}
+
+.config-modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 18px 18px 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.config-modal-head h2 {
+  margin: 2px 0 6px;
+  font-size: 20px;
+}
+
+.config-modal-head p {
+  max-width: 680px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.config-import-groups {
+  display: grid;
+  gap: 12px;
+  padding: 14px 18px 18px;
+  overflow: auto;
+}
+
+.config-import-group {
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: rgba(8, 14, 26, 0.42);
+}
+
+.config-import-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.config-import-list {
+  max-height: 230px;
+  overflow: auto;
+  padding-right: 4px;
+}
+
+.config-modal-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 18px;
+  border-top: 1px solid var(--border);
+  background: rgba(148, 163, 184, 0.03);
+}
+
+.config-modal-foot .config-message {
+  margin-right: auto;
+}
+
+[data-theme="light"] .config-import-group {
+  background: rgba(241, 245, 249, 0.8);
+}
+
+@media (max-width: 720px) {
+  .config-modal {
+    padding: 10px;
+  }
+
+  .config-modal-panel {
+    max-height: 94vh;
+  }
+
+  .config-modal-head,
+  .config-import-groups {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+
+  .config-modal-foot {
+    flex-wrap: wrap;
+  }
+
+  .config-modal-foot .config-message {
+    flex-basis: 100%;
+  }
 }

@@ -21,6 +21,7 @@ type S3SourceConfig struct {
 	Prefix    string `yaml:"prefix,omitempty"`
 	Region    string `yaml:"region,omitempty"`
 	Profile   string `yaml:"profile,omitempty"`
+	Env       string `yaml:"env,omitempty"`
 	Endpoint  string `yaml:"endpoint,omitempty"`
 	PathStyle bool   `yaml:"path_style,omitempty"`
 }
@@ -41,6 +42,10 @@ func normalizeS3(s3 *S3Files) {
 		source.Prefix = strings.Trim(strings.TrimSpace(source.Prefix), "/")
 		source.Region = strings.TrimSpace(source.Region)
 		source.Profile = strings.TrimSpace(source.Profile)
+		source.Env = strings.ToLower(strings.TrimSpace(source.Env))
+		if source.Env == "" {
+			source.Env = InferEnv(firstNonEmpty(source.Profile, source.Name))
+		}
 		source.Endpoint = strings.TrimRight(strings.TrimSpace(source.Endpoint), "/")
 		if source.Name == "" {
 			source.Name = firstNonEmpty(source.Profile, "s3")

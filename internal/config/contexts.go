@@ -37,13 +37,22 @@ type ContextSet struct {
 
 // LoadContexts discovers contexts from the directory next to configPath.
 //
-// The base config file (usually ~/.config/hop/config.yaml) is exposed as the
+// The base config directory (usually ~/.config/hop) is exposed as the
 // "default" context when it exists. Additional contexts live in
-// ~/.config/hop/contexts/<name>.yaml. The last selected context is persisted in
-// ~/.config/hop/active-context.
+// ~/.config/hop/contexts/<name>/ as split YAML files. The last selected context
+// is persisted in ~/.config/hop/active-context.
 func LoadContexts(configPath string) (*ContextSet, error) {
 	configPath = ExpandPath(configPath)
-	baseDir := filepath.Dir(configPath)
+	baseDir := configPath
+	if info, err := os.Stat(configPath); err == nil {
+		if !info.IsDir() {
+			baseDir = filepath.Dir(configPath)
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("read hop default config %s: %w", configPath, err)
+	} else if filepath.Ext(configPath) != "" {
+		baseDir = filepath.Dir(configPath)
+	}
 	set := &ContextSet{
 		BasePath:  configPath,
 		Dir:       filepath.Join(baseDir, contextDirName),
@@ -64,23 +73,18 @@ func LoadContexts(configPath string) (*ContextSet, error) {
 	}
 	if err == nil {
 		for _, entry := range entries {
-			if entry.IsDir() {
+			ctx, ok, err := contextFromEntry(entry, set.Dir)
+			if err != nil {
+				return nil, err
+			}
+			if !ok {
 				continue
 			}
-			ext := filepath.Ext(entry.Name())
-			if !strings.EqualFold(ext, contextYAMLExt) && !strings.EqualFold(ext, contextYMLExt) {
-				continue
+			if previous, exists := seen[ctx.Name]; exists {
+				return nil, fmt.Errorf("hop context %q is defined twice: %s and %s", ctx.Name, previous, ctx.Path)
 			}
-			name := strings.TrimSuffix(entry.Name(), ext)
-			if !ValidContextName(name) {
-				return nil, fmt.Errorf("invalid hop context name %q: use letters, digits, dot, dash or underscore", name)
-			}
-			path := filepath.Join(set.Dir, entry.Name())
-			if previous, ok := seen[name]; ok {
-				return nil, fmt.Errorf("hop context %q is defined twice: %s and %s", name, previous, path)
-			}
-			seen[name] = path
-			set.Contexts = append(set.Contexts, Context{Name: name, Path: path})
+			seen[ctx.Name] = ctx.Path
+			set.Contexts = append(set.Contexts, ctx)
 		}
 	}
 
@@ -99,6 +103,26 @@ func LoadContexts(configPath string) (*ContextSet, error) {
 		}
 	}
 	return set, nil
+}
+
+func contextFromEntry(entry os.DirEntry, dir string) (Context, bool, error) {
+	name := entry.Name()
+	path := filepath.Join(dir, name)
+	if entry.IsDir() {
+		if !ValidContextName(name) {
+			return Context{}, false, fmt.Errorf("invalid hop context name %q: use letters, digits, dot, dash or underscore", name)
+		}
+		return Context{Name: name, Path: path}, true, nil
+	}
+	ext := filepath.Ext(name)
+	if !strings.EqualFold(ext, contextYAMLExt) && !strings.EqualFold(ext, contextYMLExt) {
+		return Context{}, false, nil
+	}
+	stem := strings.TrimSuffix(name, ext)
+	if !ValidContextName(stem) {
+		return Context{}, false, fmt.Errorf("invalid hop context name %q: use letters, digits, dot, dash or underscore", stem)
+	}
+	return Context{Name: stem, Path: path}, true, nil
 }
 
 // ValidContextName reports whether name can safely be used as a context name,
@@ -186,10 +210,10 @@ func (s *ContextSet) ContextPath(name string) (string, error) {
 	if ctx, ok := s.Find(name); ok {
 		return ctx.Path, nil
 	}
-	return filepath.Join(s.Dir, name+contextYAMLExt), nil
+	return filepath.Join(s.Dir, name), nil
 }
 
-// Create writes a new hop context config file and adds it to the set.
+// Create writes a new hop context config and adds it to the set.
 func (s *ContextSet) Create(name string) (Context, error) {
 	name = strings.TrimSpace(name)
 	if s == nil {
@@ -203,11 +227,11 @@ func (s *ContextSet) Create(name string) (Context, error) {
 		return Context{}, err
 	}
 	if _, err := os.Stat(path); err == nil {
-		return Context{}, fmt.Errorf("hop context file already exists: %s", path)
+		return Context{}, fmt.Errorf("hop context already exists: %s", path)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return Context{}, fmt.Errorf("check hop context %s: %w", path, err)
 	}
-	created, err := Init(path)
+	created, err := InitDir(path)
 	if err != nil {
 		return Context{}, err
 	}
@@ -222,8 +246,8 @@ func (s *ContextSet) Create(name string) (Context, error) {
 	return ctx, nil
 }
 
-// Rename renames a hop context config file. The base "default" context cannot
-// be renamed because it is the base config file itself.
+// Rename renames a hop context config. The base "default" context cannot
+// be renamed because it is the base config itself.
 func (s *ContextSet) Rename(oldName, newName string) (Context, error) {
 	oldName = strings.TrimSpace(oldName)
 	newName = strings.TrimSpace(newName)
@@ -251,7 +275,7 @@ func (s *ContextSet) Rename(oldName, newName string) (Context, error) {
 		return Context{}, err
 	}
 	if _, err := os.Stat(newPath); err == nil {
-		return Context{}, fmt.Errorf("hop context file already exists: %s", newPath)
+		return Context{}, fmt.Errorf("hop context already exists: %s", newPath)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return Context{}, fmt.Errorf("check hop context %s: %w", newPath, err)
 	}
@@ -274,8 +298,8 @@ func (s *ContextSet) Rename(oldName, newName string) (Context, error) {
 	return renamed, nil
 }
 
-// Delete removes a hop context config file. The base "default" context cannot
-// be deleted because it is the base config file itself.
+// Delete removes a hop context config. The base "default" context cannot
+// be deleted because it is the base config itself.
 func (s *ContextSet) Delete(name string) error {
 	name = strings.TrimSpace(name)
 	if s == nil {
@@ -288,7 +312,11 @@ func (s *ContextSet) Delete(name string) error {
 	if !ok {
 		return fmt.Errorf("unknown hop context %q", name)
 	}
-	if err := os.Remove(ctx.Path); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if info, err := os.Stat(ctx.Path); err == nil && info.IsDir() {
+		if err := os.RemoveAll(ctx.Path); err != nil {
+			return fmt.Errorf("delete hop context %s: %w", ctx.Path, err)
+		}
+	} else if err := os.Remove(ctx.Path); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("delete hop context %s: %w", ctx.Path, err)
 	}
 	kept := s.Contexts[:0]

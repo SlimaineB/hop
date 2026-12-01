@@ -14,7 +14,7 @@ func UpsertProvider(configPath, name string, provider ProviderConfig) (string, e
 		return configPath, fmt.Errorf("provider name is required")
 	}
 	if configPath == "" {
-		configPath = DefaultPath()
+		configPath = DefaultDir()
 	}
 	configPath = ExpandPath(configPath)
 	doc, isNew, err := loadConfigNode(configPath)
@@ -67,7 +67,7 @@ func RemoveProvider(configPath, name string) (string, error) {
 		return configPath, fmt.Errorf("provider name is required")
 	}
 	if configPath == "" {
-		configPath = DefaultPath()
+		configPath = DefaultDir()
 	}
 	configPath = ExpandPath(configPath)
 	doc, isNew, err := loadConfigNode(configPath)
@@ -120,6 +120,16 @@ func UpsertS3Source(configPath string, source S3SourceConfig) (string, error) {
 // RemoveS3Source deletes an S3 source.
 func RemoveS3Source(configPath, name string) (string, error) {
 	return removeNamedList(configPath, []string{"s3", "sources"}, "name", name)
+}
+
+// UpsertCloudProvider adds or replaces a live cloud VM provider.
+func UpsertCloudProvider(configPath string, provider CloudProviderConfig) (string, error) {
+	return upsertNamedList(configPath, []string{"cloud", "providers"}, "name", provider.Name, provider)
+}
+
+// RemoveCloudProvider deletes a live cloud VM provider.
+func RemoveCloudProvider(configPath, name string) (string, error) {
+	return removeNamedList(configPath, []string{"cloud", "providers"}, "name", name)
 }
 
 // UpsertFileSource adds or replaces a file source.
@@ -176,7 +186,7 @@ func RemoveKubeconfig(configPath, kubeconfig string) (string, error) {
 
 func addStringList(configPath string, path []string, value string) (string, error) {
 	if configPath == "" {
-		configPath = DefaultPath()
+		configPath = DefaultDir()
 	}
 	configPath = ExpandPath(configPath)
 	doc, isNew, err := loadConfigNode(configPath)
@@ -217,7 +227,7 @@ func addStringList(configPath string, path []string, value string) (string, erro
 
 func removeStringList(configPath string, path []string, value string) (string, error) {
 	if configPath == "" {
-		configPath = DefaultPath()
+		configPath = DefaultDir()
 	}
 	configPath = ExpandPath(configPath)
 	doc, isNew, err := loadConfigNode(configPath)
@@ -265,7 +275,7 @@ func upsertNamedList(configPath string, path []string, nameKey, name string, val
 		return configPath, fmt.Errorf("%s name is required", strings.Join(path, "."))
 	}
 	if configPath == "" {
-		configPath = DefaultPath()
+		configPath = DefaultDir()
 	}
 	configPath = ExpandPath(configPath)
 	doc, isNew, err := loadConfigNode(configPath)
@@ -322,7 +332,7 @@ func removeNamedList(configPath string, path []string, nameKey, name string) (st
 		return configPath, fmt.Errorf("%s name is required", strings.Join(path, "."))
 	}
 	if configPath == "" {
-		configPath = DefaultPath()
+		configPath = DefaultDir()
 	}
 	configPath = ExpandPath(configPath)
 	doc, isNew, err := loadConfigNode(configPath)

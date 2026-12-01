@@ -31,8 +31,8 @@ func (a *App) newContextsCommand() *cobra.Command {
 		Use:     "contexts",
 		Aliases: []string{"ctx", "context"},
 		Short:   "Manage hop contexts",
-		Long: `Manage hop contexts. A hop context is a named config file next to the base
-config (the base config itself is the "default" context).
+		Long: `Manage hop contexts. A hop context is a named config directory next to
+the base config (the base config directory is the "default" context).
 
 In a terminal this opens the context manager: use, add, rename, edit and delete
 hop contexts. Otherwise it prints a table. Kubernetes contexts are managed from
@@ -128,7 +128,7 @@ func hopContextItems(set *config.ContextSet, active string) []tui.HopContextItem
 func (a *App) runHopContextsTUI(set *config.ContextSet, active string) error {
 	activeName := active
 	withSet := func(fn func(*config.ContextSet) error) error {
-		fresh, err := config.LoadContexts(config.DefaultPath())
+		fresh, err := config.LoadContexts(config.DefaultDir())
 		if err != nil {
 			return err
 		}
@@ -176,7 +176,7 @@ func (a *App) runHopContextsTUI(set *config.ContextSet, active string) error {
 				return err
 			},
 			Reload: func() ([]tui.HopContextItem, string, string, error) {
-				fresh, err := config.LoadContexts(config.DefaultPath())
+				fresh, err := config.LoadContexts(config.DefaultDir())
 				if err != nil {
 					return nil, "", "", err
 				}

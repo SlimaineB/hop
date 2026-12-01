@@ -174,11 +174,7 @@ func (m *hopContextMux) runtime(name string) (*hopContextRuntime, error) {
 }
 
 func configModTime(path string) time.Time {
-	info, err := os.Stat(path)
-	if err != nil {
-		return time.Time{}
-	}
-	return info.ModTime()
+	return config.ConfigModTime(path)
 }
 
 func configChanged(path string, previous time.Time) bool {

@@ -43,3 +43,20 @@ func TestNormalizeS3LeavesEmptyForDiscovery(t *testing.T) {
 		t.Fatalf("timeout = %s", cfg.S3.Timeout)
 	}
 }
+
+func TestNormalizeS3Env(t *testing.T) {
+	cfg := &Config{S3: S3Files{Sources: []S3SourceConfig{
+		{Name: "aws", Profile: "prod"},
+		{Name: "slash", Profile: "acme/team/prod"},
+		{Name: "manual", Profile: "acme/team/shared", Env: " STAGING "},
+		{Name: "unknown", Profile: "acme/team/shared2"},
+	}}}
+	cfg.Normalize()
+
+	want := []string{"prod", "prod", "staging", ""}
+	for i, env := range want {
+		if cfg.S3.Sources[i].Env != env {
+			t.Fatalf("source %d env = %q, want %q", i, cfg.S3.Sources[i].Env, env)
+		}
+	}
+}

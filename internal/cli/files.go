@@ -154,6 +154,10 @@ Examples:
 		Short: "List AWS profiles discovered from ~/.aws",
 		Long: `List the profiles found in ~/.aws/config and ~/.aws/credentials.
 
+The ENV column uses an explicit s3.sources entry when one matches the profile or
+source name, otherwise it infers the environment from the profile name. Set
+env: explicitly when a profile name is ambiguous.
+
 When 's3.sources' is empty, 'hop s3' queries every profile in parallel.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -162,10 +166,32 @@ When 's3.sources' is empty, 'hop s3' queries every profile in parallel.`,
 				fmt.Fprintln(cmd.OutOrStdout(), "no AWS profiles found in ~/.aws/config or ~/.aws/credentials")
 				return nil
 			}
+			envs := map[string]string{}
+			if cfg, _, err := config.Load(a.resolvedConfigPath()); err == nil && cfg != nil {
+				for _, source := range cfg.S3.Sources {
+					env := strings.ToLower(strings.TrimSpace(source.Env))
+					if env == "" {
+						continue
+					}
+					if source.Profile != "" {
+						envs[strings.ToLower(source.Profile)] = env
+					}
+					if source.Name != "" {
+						envs[strings.ToLower(source.Name)] = env
+					}
+				}
+			}
 			writer := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
-			fmt.Fprintln(writer, "PROFILE")
+			fmt.Fprintln(writer, "PROFILE\tENV")
 			for _, profile := range profiles {
-				fmt.Fprintln(writer, profile)
+				env := envs[strings.ToLower(profile)]
+				if env == "" {
+					env = config.InferEnv(profile)
+				}
+				if env == "" {
+					env = "-"
+				}
+				fmt.Fprintf(writer, "%s\t%s\n", profile, env)
 			}
 			return writer.Flush()
 		},

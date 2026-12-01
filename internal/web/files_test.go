@@ -184,3 +184,44 @@ func TestFilesPageAndAPI(t *testing.T) {
 		t.Fatal("deleting the source root should fail")
 	}
 }
+
+func TestFilesSourcesIncludeS3Env(t *testing.T) {
+	cfg := config.Default()
+	cfg.Sources.Disabled = []string{"s3"}
+	cfg.Files.Sources = []config.FileSourceConfig{{Name: "work", Type: "local", Root: t.TempDir()}}
+	cfg.Normalize()
+	service := files.NewCombined(cfg, nil)
+	service.AddSource(files.NewS3Source(config.S3SourceConfig{Name: "acme", Profile: "acme/team/prod"}))
+
+	server, err := New(nil, Options{Files: service})
+	if err != nil {
+		t.Fatal(err)
+	}
+	httpServer := httptest.NewServer(server.Handler())
+	defer httpServer.Close()
+
+	response, err := http.Get(httpServer.URL + "/api/files/sources")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	var sources struct {
+		Sources []struct {
+			Name string `json:"name"`
+			Type string `json:"type"`
+			Env  string `json:"env"`
+		} `json:"sources"`
+	}
+	if err := json.NewDecoder(response.Body).Decode(&sources); err != nil {
+		t.Fatal(err)
+	}
+	for _, source := range sources.Sources {
+		if source.Name == "acme" {
+			if source.Type != "s3" || source.Env != "prod" {
+				t.Fatalf("s3 source = %+v", source)
+			}
+			return
+		}
+	}
+	t.Fatalf("acme source missing: %+v", sources.Sources)
+}
