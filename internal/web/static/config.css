@@ -753,6 +753,10 @@
   background: rgba(241, 245, 249, 0.8);
 }
 
+html.embed-mode .config-modal {
+  padding: var(--embed-pad-y) var(--embed-pad-x);
+}
+
 @media (max-width: 720px) {
   .config-modal {
     padding: 10px;
