@@ -1453,5 +1453,11 @@
     });
   }
 
+  document.addEventListener("hop:config-changed", function () {
+    loadSources().catch(function (error) {
+      showError(error.message || "Unable to load file sources");
+    });
+  });
+
   init();
 })();

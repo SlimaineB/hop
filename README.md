@@ -211,7 +211,8 @@ By default the demo exposes two hop contexts, `acme` and `beta`, so the context
 selector and the per-context Kubernetes context picker can be tried locally.
 `beta` is staging-only and starts with `demo-prod` excluded, so switching hop
 contexts visibly changes the pods, servers and shortcuts. Saving the Kubernetes
-context selection from the Config page rebuilds that demo context on reload.
+context selection from `/kubernetes` → **Configure** rebuilds that demo context
+on the next request.
 
 The demo includes 12 pods across prod/staging, dashboard metrics, pod details,
 logs, stats, 7 VMs (including a reachable `localhost` entry), 3 sample
@@ -490,9 +491,10 @@ SSH options (`HostName`, `User`, `Port`, `ProxyJump`) are read from
 followed. Each `servers` entry can also override the SSH config and private key
 path with `ssh_config` and `identity_file`, without changing the global
 defaults. The global `identity_file` is used when a server has no override, and
-the visual UI shows it as the placeholder for each VM's **SSH key path**. Both are editable from the **Servers / VMs** section of the visual
-config UI. Tags are explicit `servers[].tags` plus tokens derived from the name
-and SSH alias (`sup-uat-vm-01` → `sup`, `uat`, `vm`, `01`).
+the inline config drawer shows it as the placeholder for each VM's **SSH key
+path**. Both are editable from `/servers` → **Configure**. Tags are explicit
+`servers[].tags` plus tokens derived from the name and SSH alias
+(`sup-uat-vm-01` → `sup`, `uat`, `vm`, `01`).
 
 ### Configure VMs
 
@@ -515,8 +517,8 @@ hop config server add web01 \
 
 VMs without a metrics endpoint can set `disable_metrics: true` (or
 `hop config server add ... --no-metrics`) so the `/metrics` probe is skipped
-instead of reporting an error. The visual config UI exposes the same
-**Disable /metrics** checkbox.
+instead of reporting an error. The inline config drawer on `/servers` exposes
+the same **Disable /metrics** checkbox.
 
 Equivalent YAML:
 
@@ -1094,14 +1096,14 @@ The UI is split by domain instead of forcing every object type into one search:
   memory from metrics-server, grouping by
   environment/application/cluster/namespace, per-group health, node capacity,
   and a triage list;
-- `/config` is the local config studio: inspect/edit the hop YAML config
+- `/config` is the general config studio: inspect/edit the hop YAML config
   directory (one file per domain), see a section inventory, validate before
-  writing, reject stale saves, and create a missing config safely. The Visual
-  tab paginates and filters long lists, and edits servers, apps, shortcuts,
-  issue providers, git roots, kubeconfigs, registries, files/S3 sources,
-  workspaces and plugins without touching YAML. **Import config** opens a
-  checklist for SSH hosts and AWS profiles so each hop context only exposes the
-  entries you choose;
+  writing, reject stale saves, and create a missing config safely. Its Visual
+  tab only keeps settings that do not belong to one inventory (shortcuts, login
+  providers, workspaces, plugins); servers, apps, Git, packages, tickets,
+  Kubernetes, files, S3 and cloud providers are edited from their own page.
+  **Import config** opens a checklist for SSH hosts and AWS profiles so each hop
+  context only exposes the entries you choose;
 - `/kubernetes` is the pod inventory with its own filter, stats and context
   pills;
 - `/servers` is the server dashboard: inventory (including live EC2 providers),
@@ -1331,9 +1333,9 @@ cloud:
 ```
 
 `include_names` / `exclude_names` filter the instance `Name` tag. `include_tags`
-/ `exclude_tags` filter AWS tags. The same provider can be edited from
-`Config` → `Visual` → `Live cloud VMs`; the provider config is written to
-`cloud.yaml` in the current hop context.
+/ `exclude_tags` filter AWS tags. The same provider can be edited directly from
+`/servers` with **Configure** → **Live cloud VMs**; the provider config is
+written to `cloud.yaml` in the current hop context.
 
 ```bash
 hop contexts                  # interactive hop context manager in a terminal
@@ -1350,8 +1352,8 @@ HOP_CONTEXT=work hop web      # one-shot override
 the selected context, `a` adds one, `e` renames it, `E` edits its config in
 `$EDITOR`, `d` deletes it, `/` filters, `r` reloads, `?` shows help and `q`
 quits. The base config directory is the `default` context and cannot be renamed
-or deleted. Kubernetes contexts are managed from the pod TUI (`c`) or the web
-`Config` page, not from `hop contexts`.
+or deleted. Kubernetes contexts are managed from the pod TUI (`c`) or
+`/kubernetes` → **Configure**, not from `hop contexts`.
 
 If several contexts exist, interactive launches ask which one to use. Scripts
 and non-interactive commands use the persisted default (`active-context`), then
@@ -1362,8 +1364,8 @@ The active hop context is always visible in the TUI header and in the web top
 bar. In the TUI press `c` to open the context panel: choose another hop context
 (the TUI relaunches on it) or toggle which Kubernetes contexts the current hop
 context scans. Unchecked contexts are written to `kube.exclude_contexts` in that
-hop context YAML. The same Kubernetes context picker is available on the web
-`Config` page.
+hop context YAML. The same Kubernetes context picker is available on `/kubernetes`
+via **Configure**.
 
 
 ```bash

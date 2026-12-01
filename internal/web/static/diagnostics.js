@@ -171,6 +171,7 @@
   if (refresh) refresh.addEventListener("click", run);
   const live = el("diag-live");
   if (live) live.addEventListener("click", function () { setLive(!state.live); });
+  document.addEventListener("hop:config-changed", run);
   setLive(true);
   run();
 })();

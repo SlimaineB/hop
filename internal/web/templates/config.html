@@ -3,8 +3,8 @@
 <section class="config-hero">
   <div class="config-heading">
     <p class="eyebrow">hop workspace</p>
-    <h1>Config <span>studio</span></h1>
-    <p class="config-lede">Inspect and edit the same YAML config as the CLI. Save is validated, protected against stale edits, and split across one file per domain.</p>
+    <h1>General <span>config</span></h1>
+    <p class="config-lede">Global settings shared by every page: shortcuts, login providers, workspaces, plugins and the raw YAML. Inventory config is edited directly from its page.</p>
   </div>
   <div class="config-actions">
     <button class="ghost" id="config-import" type="button">
@@ -39,8 +39,8 @@
 
     <section class="config-card config-tips">
       <span class="config-kicker">good to know</span>
-      <p>Use the Visual tab for servers, apps, shortcuts, issue and login providers, git roots, kubeconfigs, registries, files/S3 sources, workspaces and plugins.</p>
-      <p>Changes are written to disk immediately. Some runtime services keep their startup snapshot until hop is restarted.</p>
+      <p>Servers, apps, Git, packages, tickets, Kubernetes, files, S3 and cloud providers are configured from their own page with the <strong>Configure</strong> button.</p>
+      <p>This page only keeps settings that do not belong to one inventory, plus the raw YAML escape hatch.</p>
       <p>Secrets stored directly in this file are visible in this local-only editor; prefer <code>*_env</code> fields when possible.</p>
     </section>
   </aside>
@@ -53,17 +53,6 @@
 
     <div class="config-pane" id="config-visual-pane">
       <div id="config-visual-sections"></div>
-
-      <section class="config-contexts" id="config-contexts" hidden>
-        <div class="config-contexts-head">
-          <div>
-            <span class="config-kicker">kubernetes contexts</span>
-            <p class="config-contexts-note" id="config-contexts-note">Choose which clusters this hop context scans.</p>
-          </div>
-          <button class="ghost" id="config-contexts-save" type="button" disabled>Save selection</button>
-        </div>
-        <div class="config-contexts-list" id="config-contexts-list"></div>
-      </section>
     </div>
 
     <div class="config-pane" id="config-yaml-pane" hidden>

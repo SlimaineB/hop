@@ -106,7 +106,7 @@ func TestDomainPagesExposeProviders(t *testing.T) {
 			t.Fatalf("%s status = %d, body=%s", tc.path, recorder.Code, recorder.Body.String())
 		}
 		body := recorder.Body.String()
-		for _, needle := range []string{`id="provider-tabs"`, tc.want} {
+		for _, needle := range []string{`id="provider-tabs"`, tc.want, "page-config.js", "page-config.css"} {
 			if !strings.Contains(body, needle) {
 				t.Fatalf("%s body missing %q", tc.path, needle)
 			}
@@ -117,9 +117,10 @@ func TestDomainPagesExposeProviders(t *testing.T) {
 		path string
 		want string
 	}{
-		{"/git", "section=git_repos"},
-		{"/packages", "section=packages_images"},
-		{"/tickets", "section=providers"},
+		{"/kubernetes", `data-page-config="kubeconfigs,kube_contexts"`},
+		{"/git", `data-page-config-add="git_repos"`},
+		{"/packages", `data-page-config-add="packages_images"`},
+		{"/tickets", `data-page-config-add="providers"`},
 	}
 	for _, tc := range actionCases {
 		recorder := httptest.NewRecorder()
@@ -399,7 +400,7 @@ func TestDiagnosticsEndpoints(t *testing.T) {
 	if page.Code != http.StatusOK {
 		t.Fatalf("page status = %d, body=%s", page.Code, page.Body.String())
 	}
-	for _, needle := range []string{"App", "diag-apps", "diagnostics.js"} {
+	for _, needle := range []string{"App", "diag-apps", "diagnostics.js", `data-page-config="apps"`, `data-page-config-add="apps"`, "page-config.js"} {
 		if !strings.Contains(page.Body.String(), needle) {
 			t.Fatalf("diagnostics page missing %q", needle)
 		}

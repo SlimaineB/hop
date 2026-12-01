@@ -239,24 +239,32 @@ the selected/default context and shows a context selector in the header.`,
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			query := strings.Join(args, " ")
-			if a.multiContexts() {
+			if a.contexts != nil && len(a.contexts.Contexts) >= 1 {
 				return a.serveWebMulti(cmd, query)
 			}
-			cfg, _, err := config.Load(a.resolvedConfigPath())
+			path := a.resolvedConfigPath()
+			cfg, _, err := config.Load(path)
 			if err != nil {
 				return err
 			}
 			applyRuntimeOverrides(cfg, a.flags)
-			service, err := app.New(cfg)
-			if err != nil {
-				return err
-			}
-			defer service.Close()
-			return a.serveWeb(cmd, service, cfg, query)
+			return a.serveContextSet(cmd, singleContextSet(path, a.contextName), query, cfg, nil, "hop UI")
 		},
 	}
 	addWebFlags(cmd, a)
 	return cmd
+}
+
+func singleContextSet(path, name string) *config.ContextSet {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		name = "default"
+	}
+	return &config.ContextSet{
+		BasePath:    path,
+		DefaultName: name,
+		Contexts:    []config.Context{{Name: name, Path: path}},
+	}
 }
 
 func (a *App) contextInfos() []web.ContextInfo {

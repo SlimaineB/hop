@@ -1,0 +1,887 @@
+(function () {
+  "use strict";
+
+  const root = document.getElementById("page-config");
+  if (!root) return;
+
+  const titleNode = document.getElementById("page-config-title");
+  const descriptionNode = document.getElementById("page-config-description");
+  const tabsNode = document.getElementById("page-config-tabs");
+  const searchNode = document.getElementById("page-config-search");
+  const countNode = document.getElementById("page-config-count");
+  const reloadNode = document.getElementById("page-config-reload");
+  const addNode = document.getElementById("page-config-add");
+  const messageNode = document.getElementById("page-config-message");
+  const formHost = document.getElementById("page-config-form");
+  const listNode = document.getElementById("page-config-list");
+  const pagerNode = document.getElementById("page-config-pager");
+  const PAGE_SIZE = 10;
+
+  const ADD_LABELS = {
+    servers: "server",
+    apps: "app",
+    shortcuts: "shortcut",
+    providers: "provider",
+    login: "login provider",
+    git_roots: "root",
+    git_repos: "repository",
+    kubeconfigs: "kubeconfig",
+    registries: "registry",
+    packages_images: "image",
+    s3_sources: "S3 source",
+    cloud_vms: "cloud provider",
+    file_sources: "source",
+    workspaces: "workspace",
+    plugins: "plugin"
+  };
+
+  const state = {
+    ids: [],
+    view: null,
+    sections: [],
+    selected: "",
+    readOnly: false,
+    loading: false,
+    error: "",
+    query: "",
+    pages: {},
+    form: null,
+    confirm: null,
+    saving: false,
+    autoAdd: "",
+    title: "",
+    returnFocus: null,
+    kubeView: null,
+    kubeSelected: {},
+    kubeDirty: false
+  };
+
+  function requestJSON(url, options) {
+    return fetch(url, options || {})
+      .then(function (response) {
+        return response.json().catch(function () { return {}; }).then(function (body) {
+          if (!response.ok) throw new Error(body.error || "request failed (" + response.status + ")");
+          return body;
+        });
+      });
+  }
+
+  function setMessage(text, tone) {
+    messageNode.textContent = text || "";
+    messageNode.className = "page-config-message" + (tone ? " " + tone : "");
+  }
+
+  function applyView(view, kubeView) {
+    state.view = view || {};
+    state.readOnly = Boolean(state.view.read_only);
+    if (kubeView) state.kubeView = kubeView;
+    const wanted = state.ids;
+    const byID = {};
+    (state.view.sections || []).forEach(function (section) { byID[section.id] = section; });
+    if (wanted.indexOf("kube_contexts") !== -1) {
+      const current = state.kubeView || {};
+      const contexts = (current.contexts || []).map(function (context) {
+        return {
+          name: context.name,
+          cluster: context.cluster,
+          env: context.env,
+          display: context.display,
+          included: Boolean(context.included)
+        };
+      });
+      byID.kube_contexts = {
+        id: "kube_contexts",
+        title: "Kubernetes contexts",
+        description: current.error || "Choose which clusters this hop context scans. Unchecked contexts are written to kube.exclude_contexts.",
+        fields: [],
+        items: contexts,
+        virtual: "kube_contexts",
+        kube: current
+      };
+      state.kubeSelected = {};
+      contexts.forEach(function (context) {
+        state.kubeSelected[context.name] = Boolean(context.included);
+      });
+      state.kubeDirty = false;
+    }
+    state.sections = wanted.map(function (id) { return byID[id]; }).filter(Boolean);
+    if (!state.sections.some(function (section) { return section.id === state.selected; })) {
+      state.selected = state.sections.length ? state.sections[0].id : "";
+    }
+  }
+
+  function sectionById(id) {
+    for (let i = 0; i < state.sections.length; i += 1) {
+      if (state.sections[i].id === id) return state.sections[i];
+    }
+    return null;
+  }
+
+  function currentSection() {
+    return sectionById(state.selected);
+  }
+
+  function queryTerms() {
+    return String(state.query || "").toLowerCase().split(/\s+/).filter(Boolean);
+  }
+
+  function itemSearchText(item) {
+    const parts = [item && item.name];
+    Object.keys(item || {}).forEach(function (key) {
+      if (key === "name") return;
+      const value = item[key];
+      if (Array.isArray(value)) parts.push(value.join(" "));
+      else if (value == null) parts.push("");
+      else parts.push(String(value));
+    });
+    return parts.join(" ").toLowerCase();
+  }
+
+  function itemMeta(section, item) {
+    const value = item || {};
+    const text = function (key) { return value[key] == null ? "" : String(value[key]).trim(); };
+    const list = function (key) { return Array.isArray(value[key]) ? value[key].join(", ") : text(key); };
+    const parts = [];
+    switch (section.id) {
+      case "servers":
+        parts.push(text("host") || text("ssh"));
+        parts.push(text("env"));
+        if (text("user")) parts.push(text("user"));
+        break;
+      case "apps":
+        parts.push(text("host") && text("port") ? text("host") + ":" + text("port") : text("health_url"));
+        parts.push(text("env"));
+        break;
+      case "shortcuts":
+        parts.push(text("url"));
+        break;
+      case "providers":
+        parts.push(text("type"));
+        parts.push(text("base_url"));
+        break;
+      case "login":
+        parts.push(text("command"));
+        break;
+      case "git_roots":
+      case "git_repos":
+      case "kubeconfigs":
+      case "packages_images":
+        break;
+      case "registries":
+        parts.push(text("host"));
+        parts.push(text("type"));
+        break;
+      case "s3_sources":
+        parts.push(text("bucket"));
+        parts.push(text("profile"));
+        parts.push(text("endpoint"));
+        break;
+      case "cloud_vms":
+        parts.push(text("region"));
+        parts.push(text("profile"));
+        parts.push(text("type") || "ec2");
+        break;
+      case "file_sources":
+        parts.push(text("type"));
+        parts.push(text("root") || text("host") || text("server"));
+        break;
+      case "workspaces":
+        parts.push(text("context"));
+        parts.push(text("env"));
+        break;
+      case "plugins":
+        parts.push(text("kind"));
+        parts.push(text("command"));
+        break;
+      default:
+        Object.keys(value).forEach(function (key) {
+          if (key === "name" || parts.length >= 2) return;
+          const candidate = list(key);
+          if (candidate) parts.push(candidate);
+        });
+    }
+    return parts.filter(Boolean).join(" · ");
+  }
+
+  function addLabel(section) {
+    return ADD_LABELS[section.id] || "entry";
+  }
+
+  function renderTabs() {
+    tabsNode.textContent = "";
+    if (state.sections.length < 2) return;
+    state.sections.forEach(function (section) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "page-config-tab" + (section.id === state.selected ? " active" : "");
+      button.setAttribute("role", "tab");
+      button.setAttribute("aria-selected", section.id === state.selected ? "true" : "false");
+      button.appendChild(document.createTextNode(section.title || section.id));
+      const count = document.createElement("b");
+      count.textContent = String((section.items || []).length);
+      button.appendChild(count);
+      button.addEventListener("click", function () {
+        state.selected = section.id;
+        state.query = "";
+        state.form = null;
+        state.confirm = null;
+        searchNode.value = "";
+        render();
+        searchNode.focus();
+      });
+      tabsNode.appendChild(button);
+    });
+  }
+
+  function render() {
+    const section = currentSection();
+    titleNode.textContent = state.title ? "Configure " + state.title : "Configure";
+    if (state.loading) {
+      descriptionNode.textContent = "Loading current config…";
+    } else if (state.error) {
+      descriptionNode.textContent = state.error;
+    } else if (section) {
+      descriptionNode.textContent = section.description || "Edit the entries used by this page.";
+    } else {
+      descriptionNode.textContent = "No editable config is attached to this page.";
+    }
+
+    renderTabs();
+
+    const virtualKubeSection = Boolean(section && section.virtual === "kube_contexts");
+    searchNode.disabled = !section || state.loading;
+    reloadNode.disabled = state.loading || state.saving;
+    addNode.disabled = state.readOnly || state.loading || state.saving || !section || virtualKubeSection;
+    addNode.textContent = section ? "Add " + addLabel(section) : "Add";
+    searchNode.placeholder = virtualKubeSection ? "Filter Kubernetes contexts…" : section ? "Filter " + String(section.title || "entries").toLowerCase() + "…" : "Filter entries…";
+
+    formHost.textContent = "";
+    listNode.textContent = "";
+    pagerNode.textContent = "";
+    countNode.textContent = "";
+    const virtualKube = Boolean(section && section.virtual === "kube_contexts");
+    addNode.hidden = virtualKube;
+
+    if (state.loading) {
+      renderEmpty("Reading config files…");
+      return;
+    }
+    if (state.error) {
+      renderEmpty(state.error);
+      return;
+    }
+    if (!section) {
+      renderEmpty("Nothing to configure here.");
+      return;
+    }
+
+    if (state.readOnly) {
+      setMessage("This UI instance has no editable config.", "warn");
+    }
+    if (virtualKube) {
+      renderKubeContexts(section);
+      return;
+    }
+
+    if (state.form && state.form.sectionId === section.id) {
+      renderForm(section);
+    }
+    renderList(section);
+  }
+
+  function renderEmpty(text) {
+    const empty = document.createElement("p");
+    empty.className = "page-config-empty";
+    empty.textContent = text;
+    listNode.appendChild(empty);
+  }
+
+  function buildPager(page, pages, go) {
+    const pager = document.createElement("div");
+    pager.className = "pager";
+    const prev = document.createElement("button");
+    prev.type = "button";
+    prev.className = "ghost";
+    prev.textContent = "Previous";
+    prev.disabled = page <= 1;
+    prev.addEventListener("click", function () { go(page - 1); });
+    const label = document.createElement("span");
+    label.className = "muted small";
+    label.textContent = "Page " + page + " / " + pages;
+    const next = document.createElement("button");
+    next.type = "button";
+    next.className = "ghost";
+    next.textContent = "Next";
+    next.disabled = page >= pages;
+    next.addEventListener("click", function () { go(page + 1); });
+    pager.appendChild(prev);
+    pager.appendChild(label);
+    pager.appendChild(next);
+    return pager;
+  }
+
+  function renderList(section) {
+    const items = section.items || [];
+    const terms = queryTerms();
+    const filtered = items.filter(function (item) {
+      if (!terms.length) return true;
+      const haystack = itemSearchText(item);
+      return terms.every(function (term) { return haystack.indexOf(term) !== -1; });
+    });
+    const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+    let page = state.pages[section.id] || 1;
+    if (page > pages) page = pages;
+    if (page < 1) page = 1;
+    state.pages[section.id] = page;
+    const start = (page - 1) * PAGE_SIZE;
+    const slice = filtered.slice(start, start + PAGE_SIZE);
+
+    countNode.textContent = (terms.length ? filtered.length + " of " + items.length : items.length) +
+      (items.length === 1 ? " entry" : " entries");
+
+    listNode.textContent = "";
+    if (!filtered.length) {
+      renderEmpty(items.length ? "No entries match this filter." : "No " + addLabel(section) + " configured yet.");
+    }
+
+    slice.forEach(function (item) {
+      listNode.appendChild(renderItem(section, item));
+    });
+
+    pagerNode.textContent = "";
+    if (pages > 1) {
+      pagerNode.appendChild(buildPager(page, pages, function (next) {
+        state.pages[section.id] = next;
+        renderList(section);
+      }));
+    }
+  }
+
+  function renderItem(section, item) {
+    const row = document.createElement("article");
+    row.className = "page-config-item";
+
+    const main = document.createElement("div");
+    main.className = "page-config-item-main";
+    const name = document.createElement("strong");
+    name.className = "page-config-item-name";
+    name.textContent = item.name || "(unnamed)";
+    name.title = item.name || "";
+    const meta = document.createElement("span");
+    meta.className = "page-config-item-meta";
+    meta.textContent = itemMeta(section, item) || "configured";
+    main.appendChild(name);
+    main.appendChild(meta);
+
+    const actions = document.createElement("div");
+    actions.className = "page-config-item-actions";
+
+    if (state.confirm && state.confirm.sectionId === section.id && state.confirm.name === item.name) {
+      const confirm = document.createElement("div");
+      confirm.className = "page-config-confirm";
+      const label = document.createElement("span");
+      label.textContent = "Delete?";
+      const cancel = document.createElement("button");
+      cancel.type = "button";
+      cancel.className = "ghost";
+      cancel.textContent = "Cancel";
+      cancel.addEventListener("click", function () {
+        state.confirm = null;
+        renderList(section);
+      });
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "page-config-danger";
+      remove.textContent = "Delete";
+      remove.disabled = state.saving;
+      remove.addEventListener("click", function () {
+        deleteItem(section, item.name);
+      });
+      confirm.appendChild(label);
+      confirm.appendChild(cancel);
+      confirm.appendChild(remove);
+      actions.appendChild(confirm);
+    } else {
+      if (!state.readOnly) {
+        const edit = document.createElement("button");
+        edit.type = "button";
+        edit.className = "ghost";
+        edit.textContent = "Edit";
+        edit.addEventListener("click", function () {
+          state.form = { sectionId: section.id, name: item.name || "", values: item };
+          state.confirm = null;
+          render();
+          const input = formHost.querySelector("input");
+          if (input) input.focus();
+        });
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "ghost";
+        remove.textContent = "Delete";
+        remove.addEventListener("click", function () {
+          state.confirm = { sectionId: section.id, name: item.name || "" };
+          renderList(section);
+        });
+        actions.appendChild(edit);
+        actions.appendChild(remove);
+      } else {
+        const readOnly = document.createElement("span");
+        readOnly.className = "page-config-item-meta";
+        readOnly.textContent = "read only";
+        actions.appendChild(readOnly);
+      }
+    }
+
+    row.appendChild(main);
+    row.appendChild(actions);
+    return row;
+  }
+
+  function maySaveKube(section) {
+    return !state.saving && !state.readOnly && !(section.kube && section.kube.read_only);
+  }
+
+  function updateKubeSave() {
+    const button = document.getElementById("page-config-kube-save");
+    if (!button) return;
+    const section = currentSection();
+    button.disabled = !section || !maySaveKube(section) || !state.kubeDirty;
+  }
+
+  function renderKubeContexts(section) {
+    const readOnly = Boolean(section.kube && section.kube.read_only) || state.readOnly;
+    if (readOnly) setMessage("Kubernetes context selection is read-only here.", "warn");
+
+    const actions = document.createElement("div");
+    actions.className = "page-config-kube-actions";
+    const note = document.createElement("span");
+    note.textContent = "Unchecked clusters are excluded from this hop context.";
+    const save = document.createElement("button");
+    save.type = "button";
+    save.id = "page-config-kube-save";
+    save.className = "primary";
+    save.textContent = "Save selection";
+    save.disabled = readOnly || !state.kubeDirty;
+    save.addEventListener("click", function () {
+      saveKubeContexts(section, save);
+    });
+    actions.appendChild(note);
+    actions.appendChild(save);
+    formHost.appendChild(actions);
+
+    const items = section.items || [];
+    const terms = queryTerms();
+    const filtered = items.filter(function (item) {
+      if (!terms.length) return true;
+      return [item.name, item.cluster, item.env, item.display].join(" ").toLowerCase().indexOf(terms[0]) !== -1 &&
+        terms.every(function (term) {
+          return [item.name, item.cluster, item.env, item.display].join(" ").toLowerCase().indexOf(term) !== -1;
+        });
+    });
+    const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+    let page = state.pages[section.id] || 1;
+    if (page > pages) page = pages;
+    if (page < 1) page = 1;
+    state.pages[section.id] = page;
+    const start = (page - 1) * PAGE_SIZE;
+    const slice = filtered.slice(start, start + PAGE_SIZE);
+
+    countNode.textContent = (terms.length ? filtered.length + " of " + items.length : items.length) +
+      (items.length === 1 ? " context" : " contexts");
+
+    listNode.textContent = "";
+    if (!filtered.length) {
+      renderEmpty(items.length ? "No contexts match this filter." : "No Kubernetes contexts found. Add a kubeconfig first.");
+    }
+
+    slice.forEach(function (item) {
+      const row = document.createElement("label");
+      row.className = "page-config-kube-item";
+      const input = document.createElement("input");
+      input.type = "checkbox";
+      input.checked = Boolean(state.kubeSelected[item.name]);
+      input.disabled = readOnly;
+      input.addEventListener("change", function () {
+        state.kubeSelected[item.name] = input.checked;
+        state.kubeDirty = true;
+        updateKubeSave();
+      });
+      const main = document.createElement("span");
+      main.className = "page-config-kube-main";
+      const name = document.createElement("strong");
+      name.textContent = item.display || item.name;
+      name.title = item.name;
+      const meta = document.createElement("span");
+      meta.textContent = [item.name, item.cluster, item.env].filter(Boolean).join(" · ");
+      main.appendChild(name);
+      main.appendChild(meta);
+      row.appendChild(input);
+      row.appendChild(main);
+      listNode.appendChild(row);
+    });
+
+    pagerNode.textContent = "";
+    if (pages > 1) {
+      pagerNode.appendChild(buildPager(page, pages, function (next) {
+        state.pages[section.id] = next;
+        renderKubeContexts(section);
+      }));
+    }
+  }
+
+  function saveKubeContexts(section, button) {
+    if (!maySaveKube(section) || !state.kubeDirty) return;
+    const excluded = [];
+    ((state.kubeView && state.kubeView.contexts) || []).forEach(function (context) {
+      if (!state.kubeSelected[context.name]) excluded.push(context.name);
+    });
+    state.saving = true;
+    button.disabled = true;
+    setMessage("Saving Kubernetes context selection…", "");
+    requestJSON("/api/kube-contexts", {
+      method: "POST",
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify({ exclude: excluded })
+    })
+      .then(function (view) {
+        state.saving = false;
+        applyView(state.view, view);
+        state.selected = section.id;
+        render();
+        setMessage("Kubernetes context selection saved.", "ok");
+        notifyConfigChange("kube_contexts", "");
+      })
+      .catch(function (error) {
+        state.saving = false;
+        setMessage(error.message, "err");
+        updateKubeSave();
+      });
+  }
+
+  function startAdd(values) {
+    const section = currentSection();
+    if (!section || state.readOnly || section.virtual === "kube_contexts") return;
+    state.form = { sectionId: section.id, name: "", values: values || {}, isNew: true };
+    state.confirm = null;
+    render();
+    const input = formHost.querySelector("input");
+    if (input) input.focus();
+  }
+
+  function valueFor(item, field) {
+    const value = item[field.key];
+    if (field.type === "list") {
+      if (Array.isArray(value)) return value.join(", ");
+      return value == null ? "" : String(value);
+    }
+    return value == null ? "" : String(value);
+  }
+
+  function renderForm(section) {
+    const form = document.createElement("form");
+    form.className = "page-config-form";
+    form.noValidate = false;
+
+    const head = document.createElement("div");
+    head.className = "page-config-form-head";
+    const heading = document.createElement("strong");
+    heading.textContent = state.form.isNew ? "New " + addLabel(section) : "Edit " + state.form.name;
+    const hint = document.createElement("span");
+    hint.textContent = "Saved to " + section.title;
+    head.appendChild(heading);
+    head.appendChild(hint);
+    form.appendChild(head);
+
+    const values = state.form.values || {};
+    if (state.form.isNew && (section.presets || []).length) {
+      const presets = document.createElement("div");
+      presets.className = "page-config-presets";
+      section.presets.forEach(function (preset) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "ghost page-config-preset";
+        button.textContent = preset.label;
+        if (preset.description) button.title = preset.description;
+        button.addEventListener("click", function () {
+          state.form = {
+            sectionId: section.id,
+            name: String((preset.values || {}).name || ""),
+            values: Object.assign({}, preset.values || {}),
+            isNew: true
+          };
+          render();
+          const input = formHost.querySelector("input");
+          if (input) input.focus();
+        });
+        presets.appendChild(button);
+      });
+      form.appendChild(presets);
+    }
+
+    const fields = document.createElement("div");
+    fields.className = "page-config-fields";
+    section.fields.forEach(function (field) {
+      const label = document.createElement("label");
+      label.className = "page-config-field";
+      const caption = document.createElement("span");
+      caption.textContent = field.label + (field.required ? " *" : "");
+      label.appendChild(caption);
+
+      const input = document.createElement("input");
+      input.dataset.key = field.key;
+      input.type = field.type === "number" ? "number" : field.type === "bool" ? "checkbox" : "text";
+      if (field.type === "bool") {
+        input.checked = values[field.key] === true;
+      } else {
+        input.value = valueFor(values, field);
+        input.placeholder = field.placeholder || "";
+      }
+      if (field.required) input.required = true;
+      if (field.key === "name" && !state.form.isNew) {
+        input.readOnly = true;
+        input.title = "The name is the stable key for this entry.";
+      }
+      label.appendChild(input);
+      fields.appendChild(label);
+    });
+    form.appendChild(fields);
+
+    const actions = document.createElement("div");
+    actions.className = "page-config-form-actions";
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.className = "ghost";
+    cancel.textContent = "Cancel";
+    cancel.addEventListener("click", function () {
+      state.form = null;
+      render();
+    });
+    const save = document.createElement("button");
+    save.type = "submit";
+    save.className = "primary";
+    save.textContent = state.form.isNew ? "Add" : "Save";
+    save.disabled = state.saving;
+    actions.appendChild(cancel);
+    actions.appendChild(save);
+    form.appendChild(actions);
+
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      saveForm(section, form);
+    });
+
+    formHost.appendChild(form);
+  }
+
+  function collect(form, section) {
+    const item = {};
+    section.fields.forEach(function (field) {
+      const input = form.querySelector('[data-key="' + field.key + '"]');
+      if (!input) return;
+      if (field.type === "bool") {
+        item[field.key] = input.checked;
+        return;
+      }
+      const raw = String(input.value || "").trim();
+      if (field.type === "number") {
+        if (raw !== "") item[field.key] = Number(raw);
+        return;
+      }
+      if (field.type === "list") {
+        item[field.key] = raw ? raw.split(/[,\n]/).map(function (part) { return part.trim(); }).filter(Boolean) : [];
+        return;
+      }
+      item[field.key] = raw;
+    });
+    return item;
+  }
+
+  function refreshKubeView() {
+    if (state.ids.indexOf("kube_contexts") === -1) return Promise.resolve(null);
+    return requestJSON("/api/kube-contexts", { headers: { Accept: "application/json" } }).catch(function (error) {
+      return { read_only: true, contexts: [], error: error.message };
+    });
+  }
+
+  function saveForm(section, form) {
+    if (state.saving || state.readOnly) return;
+    const item = collect(form, section);
+    if (!String(item.name || "").trim()) {
+      setMessage("Name is required.", "err");
+      return;
+    }
+    state.saving = true;
+    setMessage("Saving " + item.name + "…", "");
+    const save = form.querySelector('button[type="submit"]');
+    if (save) save.disabled = true;
+    requestJSON("/api/config/visual", {
+      method: "POST",
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify({ section: section.id, item: item })
+    })
+      .then(function (view) {
+        return refreshKubeView().then(function (kubeView) {
+          applyView(view, kubeView);
+          state.form = null;
+          state.confirm = null;
+          state.saving = false;
+          state.selected = section.id;
+          render();
+          setMessage("Saved " + item.name + ".", "ok");
+          notifyConfigChange(section.id, item.name);
+        });
+      })
+      .catch(function (error) {
+        state.saving = false;
+        setMessage(error.message, "err");
+        if (save) save.disabled = false;
+      });
+  }
+
+  function deleteItem(section, name) {
+    if (state.saving || state.readOnly) return;
+    state.saving = true;
+    setMessage("Deleting " + name + "…", "");
+    requestJSON("/api/config/visual?section=" + encodeURIComponent(section.id) + "&name=" + encodeURIComponent(name), {
+      method: "DELETE",
+      headers: { Accept: "application/json" }
+    })
+      .then(function (view) {
+        return refreshKubeView().then(function (kubeView) {
+          applyView(view, kubeView);
+          state.confirm = null;
+          state.saving = false;
+          state.selected = section.id;
+          render();
+          setMessage("Deleted " + name + ".", "ok");
+          notifyConfigChange(section.id, name);
+        });
+      })
+      .catch(function (error) {
+        state.saving = false;
+        setMessage(error.message, "err");
+        renderList(section);
+      });
+  }
+
+  function notifyConfigChange(sectionId, name) {
+    if (window.hop && window.hop.toast) {
+      window.hop.toast(name ? "Config saved · " + name : "Config saved");
+    }
+    document.dispatchEvent(new CustomEvent("hop:config-changed", {
+      detail: { section: sectionId, name: name }
+    }));
+  }
+
+  function load() {
+    state.loading = true;
+    state.error = "";
+    setMessage("", "");
+    render();
+    const wantsKube = state.ids.indexOf("kube_contexts") !== -1;
+    const visual = requestJSON("/api/config/visual", { headers: { Accept: "application/json" } });
+    const kube = wantsKube
+      ? requestJSON("/api/kube-contexts", { headers: { Accept: "application/json" } }).catch(function (error) {
+        return { read_only: true, contexts: [], error: error.message };
+      })
+      : Promise.resolve(null);
+    Promise.all([visual, kube])
+      .then(function (results) {
+        state.loading = false;
+        applyView(results[0], results[1]);
+        render();
+        if (state.autoAdd) {
+          const section = sectionById(state.autoAdd);
+          state.autoAdd = "";
+          if (section && !state.readOnly && section.virtual !== "kube_contexts") {
+            state.selected = section.id;
+            render();
+            startAdd();
+          }
+        }
+      })
+      .catch(function (error) {
+        state.loading = false;
+        state.error = error.message;
+        render();
+      });
+  }
+
+  function open(trigger) {
+    const ids = String(trigger.getAttribute("data-page-config") || "").split(",")
+      .map(function (value) { return value.trim(); })
+      .filter(Boolean);
+    if (!ids.length) return;
+    state.ids = ids;
+    state.title = trigger.getAttribute("data-page-config-title") || "";
+    state.autoAdd = trigger.getAttribute("data-page-config-add") || "";
+    state.selected = ids[0];
+    state.view = null;
+    state.sections = [];
+    state.query = "";
+    state.pages = {};
+    state.form = null;
+    state.confirm = null;
+    state.saving = false;
+    state.readOnly = false;
+    state.error = "";
+    state.returnFocus = trigger;
+    state.kubeView = null;
+    state.kubeSelected = {};
+    state.kubeDirty = false;
+    searchNode.value = "";
+    root.hidden = false;
+    document.body.classList.add("page-config-open");
+    load();
+    window.setTimeout(function () { searchNode.focus(); }, 80);
+  }
+
+  function close() {
+    if (root.hidden) return;
+    root.hidden = true;
+    document.body.classList.remove("page-config-open");
+    state.loading = false;
+    state.saving = false;
+    state.form = null;
+    state.confirm = null;
+    setMessage("", "");
+    if (state.returnFocus && document.contains(state.returnFocus)) state.returnFocus.focus();
+  }
+
+  document.addEventListener("click", function (event) {
+    const trigger = event.target.closest("[data-page-config]");
+    if (trigger) {
+      event.preventDefault();
+      open(trigger);
+      return;
+    }
+    if (event.target.closest("[data-page-config-close]")) {
+      event.preventDefault();
+      close();
+    }
+  });
+
+  document.addEventListener("keydown", function (event) {
+    if (event.key === "Escape" && !root.hidden) {
+      event.preventDefault();
+      close();
+    }
+  });
+
+  searchNode.addEventListener("input", function () {
+    state.query = searchNode.value;
+    const section = currentSection();
+    if (!section) return;
+    state.pages[section.id] = 1;
+    renderList(section);
+  });
+
+  addNode.addEventListener("click", function () {
+    startAdd();
+  });
+
+  reloadNode.addEventListener("click", function () {
+    if (state.saving) return;
+    load();
+  });
+})();

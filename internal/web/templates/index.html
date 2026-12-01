@@ -10,7 +10,7 @@
     {{if .Lede}}<p class="page-lede">{{.Lede}}</p>{{end}}
     {{if .ConfigActions}}
     <div class="page-head-actions">
-      {{range .ConfigActions}}<a class="{{if .Primary}}primary config-action{{else}}ghost config-action{{end}}" href="{{.Href}}">{{.Label}}</a>{{end}}
+      {{range .ConfigActions}}<button class="{{if .Primary}}primary config-action{{else}}ghost config-action{{end}}" type="button" data-page-config="{{.Sections}}" data-page-config-title="{{$.Heading}}"{{if .Add}} data-page-config-add="{{.Add}}"{{end}}>{{.Label}}</button>{{end}}
     </div>
     {{end}}
   </div>

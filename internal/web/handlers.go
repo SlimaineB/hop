@@ -35,11 +35,12 @@ type indexData struct {
 	ConfigActions []ConfigAction
 }
 
-// ConfigAction is a shortcut from an inventory page to the visual config editor.
+// ConfigAction opens the inline config drawer for the sections used by a page.
 type ConfigAction struct {
-	Label   string
-	Href    string
-	Primary bool
+	Label    string
+	Sections string
+	Add      string
+	Primary  bool
 }
 
 type podData struct {
@@ -180,8 +181,8 @@ var domainPages = map[string]struct {
 		EmptyHint:   "No pod matches this filter.",
 		ShowStats:   true,
 		ConfigActions: []ConfigAction{
-			{Label: "Manage", Href: "/config?section=kubeconfigs"},
-			{Label: "Add kubeconfig", Href: "/config?section=kubeconfigs&add=1", Primary: true},
+			{Label: "Configure", Sections: "kubeconfigs,kube_contexts"},
+			{Label: "Add kubeconfig", Sections: "kubeconfigs", Add: "kubeconfigs", Primary: true},
 		},
 	},
 	"/containers": {
@@ -202,9 +203,9 @@ var domainPages = map[string]struct {
 		Placeholder: "Filter repositories, branches or commits…",
 		EmptyHint:   "No Git repo matches this filter.",
 		ConfigActions: []ConfigAction{
-			{Label: "Manage", Href: "/config?section=git_repos"},
-			{Label: "Add repo", Href: "/config?section=git_repos&add=1", Primary: true},
-			{Label: "Add root", Href: "/config?section=git_roots&add=1", Primary: true},
+			{Label: "Configure", Sections: "git_repos,git_roots"},
+			{Label: "Add repo", Sections: "git_repos", Add: "git_repos", Primary: true},
+			{Label: "Add root", Sections: "git_roots", Add: "git_roots", Primary: true},
 		},
 	},
 	"/packages": {
@@ -216,9 +217,9 @@ var domainPages = map[string]struct {
 		Placeholder: "Filter images, registries or tags…",
 		EmptyHint:   "No package matches this filter.",
 		ConfigActions: []ConfigAction{
-			{Label: "Manage", Href: "/config?section=registries"},
-			{Label: "Add image", Href: "/config?section=packages_images&add=1", Primary: true},
-			{Label: "Add registry", Href: "/config?section=registries&add=1", Primary: true},
+			{Label: "Configure", Sections: "registries,packages_images"},
+			{Label: "Add image", Sections: "packages_images", Add: "packages_images", Primary: true},
+			{Label: "Add registry", Sections: "registries", Add: "registries", Primary: true},
 		},
 	},
 	"/tickets": {
@@ -230,8 +231,8 @@ var domainPages = map[string]struct {
 		Placeholder: "Search ticket key or title…",
 		EmptyHint:   "Type a ticket key or title to search.",
 		ConfigActions: []ConfigAction{
-			{Label: "Manage", Href: "/config?section=providers"},
-			{Label: "Add provider", Href: "/config?section=providers&add=1", Primary: true},
+			{Label: "Configure", Sections: "providers"},
+			{Label: "Add provider", Sections: "providers", Add: "providers", Primary: true},
 		},
 	},
 }

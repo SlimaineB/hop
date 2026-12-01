@@ -30,6 +30,7 @@
   const tabButtons = Array.prototype.slice.call(document.querySelectorAll(".config-tab"));
   const VISUAL_PAGE_SIZE = 12;
   const CONTEXT_PAGE_SIZE = 24;
+  const GENERAL_SECTIONS = ["shortcuts", "login", "workspaces", "plugins"];
   const fields = [
     ["apps", "Apps"],
     ["servers", "Servers"],
@@ -510,7 +511,9 @@
     state.visual = view || null;
     state.visualReadOnly = Boolean(view && view.read_only);
     visualSections.textContent = "";
-    ((view && view.sections) || []).forEach(function (section) {
+    ((view && view.sections) || []).filter(function (section) {
+      return GENERAL_SECTIONS.indexOf(section.id) !== -1;
+    }).forEach(function (section) {
       const block = document.createElement("section");
       block.className = "config-contexts config-visual-section";
       block.dataset.section = section.id;

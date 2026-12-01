@@ -1240,5 +1240,9 @@
     setTimeout(focusInput, 80);
   }
 
+  document.addEventListener("hop:config-changed", function () {
+    runSearch({ refresh: true, quiet: true, silent: true });
+  });
+
   boot();
 })();

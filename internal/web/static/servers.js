@@ -241,6 +241,10 @@
     el("server-filter-input").value = initialFilter;
   }
 
+  document.addEventListener("hop:config-changed", function () {
+    load(true);
+  });
+
   load(false);
   schedule();
 })();

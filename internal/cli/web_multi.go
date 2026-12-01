@@ -230,8 +230,8 @@ func (m *hopContextMux) Close() {
 
 func (a *App) serveWebMulti(cmd *cobra.Command, query string) error {
 	set := a.contexts
-	if set == nil || len(set.Contexts) < 2 {
-		return fmt.Errorf("multiple hop contexts are not available")
+	if set == nil || len(set.Contexts) < 1 {
+		return fmt.Errorf("no hop contexts are available")
 	}
 
 	selected := a.contextName
@@ -251,8 +251,8 @@ func (a *App) serveWebMulti(cmd *cobra.Command, query string) error {
 }
 
 func (a *App) serveContextSet(cmd *cobra.Command, set *config.ContextSet, query string, cfg *config.Config, builder hopContextBuilder, label string) error {
-	if set == nil || len(set.Contexts) < 2 {
-		return fmt.Errorf("multiple hop contexts are not available")
+	if set == nil || len(set.Contexts) < 1 {
+		return fmt.Errorf("no hop contexts are available")
 	}
 	selected := a.contextName
 	ctx, ok := set.Find(selected)
