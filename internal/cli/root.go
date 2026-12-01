@@ -117,7 +117,7 @@ Prefer the explicit categories when possible:
   hop diag apps         live app-probe TUI in a terminal, table with --table
   hop diag app NAME     diagnose one configured application
   hop app [NAME]        status, links and version for configured applications
-  hop file [SOURCE[:PATH]]  list local or SSH files; ls/cat/cp/serve
+  hop file [SOURCE[:PATH]]  browse local, SSH or S3 files; ls/cat/cp/serve
   hop s3 [SOURCE[:BUCKET]]  list S3 buckets; ls/cat/cp/serve
   hop demo             full local demo without Kubernetes or external services
   hop features         list, enable or disable optional features

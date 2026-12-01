@@ -36,7 +36,7 @@ the base config (the base config directory is the "default" context).
 
 In a terminal this opens the context manager: use, add, rename, edit and delete
 hop contexts. Otherwise it prints a table. Kubernetes contexts are managed from
-the pod TUI (press c) or the web Config page, not here.`,
+the pod TUI (press c) or /kubernetes > Configure, not here.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			set, err := a.loadHopContexts()

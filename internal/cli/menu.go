@@ -16,7 +16,7 @@ func menuEntries() []tui.MenuEntry {
 		{Label: "Kubernetes pod", Desc: "search pods, logs, metrics, shell", Args: []string{"pod"}},
 		{Label: "Application", Desc: "probe apps, add or edit them", Args: []string{"app"}},
 		{Label: "Link", Desc: "open configured browser shortcuts", Args: []string{"link"}},
-		{Label: "File", Desc: "browse local and SSH files", Args: []string{"file"}},
+		{Label: "File", Desc: "browse local, SSH and S3 files", Args: []string{"file"}},
 		{Label: "S3 bucket", Desc: "browse buckets and objects", Args: []string{"s3"}},
 		{Label: "Login", Desc: "run cloud and provider logins", Args: []string{"login"}},
 		{Label: "Diagnostic", Desc: "live application probes", Args: []string{"diag", "apps"}},

@@ -19,9 +19,10 @@ Grafana / Loki / Mimir links, VM checks, SSH access, and opt-in command plugins.
 `hop` is a single binary that keeps you from juggling Kubernetes contexts.
 It lists pods across all your clusters in parallel, ranks them by relevance, and
 lets you immediately open logs, metrics, k9s, the pod page, or node details.
-Add the `vm` tag to search VMs from `~/.ssh/config` instead, run HTTP/SSH
-checks, or open a shell. `hop issue OPS-123` opens a ticket, and
-`hop issue new` creates one without choosing an implementation flag.
+Add the `vm` selector to search local SSH/config hosts, explicit `servers`
+entries and live cloud VMs instead, run HTTP/SSH checks, or open a shell.
+`hop issue OPS-123` opens a ticket, and `hop issue new` creates one without
+choosing an implementation flag.
 
 No daemon, no fzf, no copy-pasting pod names, SSH hosts, or ticket keys.
 
@@ -38,7 +39,7 @@ No daemon, no fzf, no copy-pasting pod names, SSH hosts, or ticket keys.
 | Local web UI | Collapsible sidebar by domain, global palette, pod page, node, events, YAML |
 | Actions | k9s, logs, describe, node, browser, clipboard |
 | Observability | Grafana, Loki, and Mimir templates per workspace |
-| VM inventory | Discovers `~/.ssh/config` hosts and `servers` entries |
+| VM inventory | Discovers `~/.ssh/config` hosts, `servers` entries and live cloud VMs (EC2) |
 | VM checks | HTTP metrics/health, ping, TCP ports, uptime, load, memory, disk, failed units |
 | Diagnostics | Deterministic pod, VM and app findings with parallel custom probes |
 | SSH | Copy the SSH command or open an interactive session |
@@ -49,11 +50,11 @@ No daemon, no fzf, no copy-pasting pod names, SSH hosts, or ticket keys.
 | Local files | List local and SSH sources in parallel, copy files, serve directories over HTTP |
 | S3 buckets | List buckets and objects via the AWS SDK (no CLI needed), copy objects, browse buckets over HTTP |
 | Demo mode | Full synthetic cockpit without Kubernetes, Jira, GitLab, Docker or SSH |
-| Feature toggles | Disable pods, tickets, containers, files, s3, repos, packages, VMs or shortcuts |
-| Cockpit search | Global palette plus dedicated pod, VM, container, repo, package and ticket pages |
+| Feature toggles | Disable pods, servers, files, S3, containers, repos, packages, tickets or shortcuts |
+| Cockpit search | Global palette plus dedicated pod, VM, files/S3, container, repo, package and ticket pages |
 | Git repositories | Discovers repos, branches, commits, dirty state, ahead/behind |
 | Remote repos | Search GitLab, GitHub and Bitbucket projects/groups, detect clones and clone from `hop git` |
-| Git links | GitHub / GitLab repo, branch, commit, MR and new-MR links |
+| Git links | GitHub / GitLab / Bitbucket repo, branch, commit, PR/MR and new-PR/MR links |
 | Packages | GHCR, GitLab and Docker registry images with live tags |
 | Live watch | Polls local snapshots while the TUI is open |
 | Plugins | External command sources with a JSON contract, toggleable per source |
@@ -119,7 +120,7 @@ hop all vm myapp
 # Full demo: synthetic data, no external dependencies
 hop demo
 
-# Infrastructure dashboard
+# General menu in a terminal, otherwise the web cockpit
 hop
 hop web
 
@@ -275,9 +276,9 @@ fields are the server name, SSH alias, host, user, environment, and tags.
 
 ## VMs and SSH
 
-`hop vm [terms...]` searches the VM inventory and skips Kubernetes entirely.
-The legacy form `hop myapp uat vm` also works: the `vm` term is a
-selector, not a filter.
+`hop vm [terms...]` searches the VM inventory (SSH/config hosts, explicit
+`servers` and live cloud providers) and skips Kubernetes entirely. The legacy
+form `hop myapp uat vm` also works: the `vm` term is a selector, not a filter.
 
 ```bash
 hop vm myapp uat      # TUI in a terminal, table otherwise
@@ -301,9 +302,9 @@ deletes it after confirmation, `y` copies the SSH command, `/` edits the search,
 `?` shows help.
 Like the pod TUI, editing the query filters results live; `r` reloads the
 inventory and clears cached statuses. `hop settings` (also reachable from the
-main menu) edits the same options as the web config UI: servers/VMs, apps,
-shortcuts, providers, Git roots, kubeconfigs, registries, S3 and file sources,
-workspaces and plugins.
+main menu) edits every config option in one TUI. The web UI exposes the same
+schema through `/config` for general settings and through each inventory page's
+**Configure** panel for page-specific entries.
 
 To try the status markers and machine details locally, add a loopback host:
 
@@ -484,17 +485,19 @@ Check ids are prefixed with `custom-` in reports. Add either the raw check id
 Inventory sources:
 
 1. every concrete alias in `~/.ssh/config` (wildcards are not listed);
-2. `servers` entries in the hop config.
+2. `servers` entries in the hop config;
+3. live providers under `cloud.providers` (for example EC2 instances).
 
-SSH options (`HostName`, `User`, `Port`, `ProxyJump`) are read from
-`~/.ssh/config`. Set `ssh_config` to use another file. `Include` files are
+For SSH/config and `servers` entries, SSH options (`HostName`, `User`, `Port`,
+`ProxyJump`) are read from `~/.ssh/config`. Set `ssh_config` to use another file. `Include` files are
 followed. Each `servers` entry can also override the SSH config and private key
 path with `ssh_config` and `identity_file`, without changing the global
 defaults. The global `identity_file` is used when a server has no override, and
 the inline config drawer shows it as the placeholder for each VM's **SSH key
-path**. Both are editable from `/servers` → **Configure**. Tags are explicit
-`servers[].tags` plus tokens derived from the name and SSH alias
-(`sup-uat-vm-01` → `sup`, `uat`, `vm`, `01`).
+path**. Per-VM overrides are editable from `/servers` → **Configure**; the
+global `ssh_config` and `identity_file` live in `vm.yaml` / the legacy YAML.
+Tags are explicit `servers[].tags` plus tokens derived from the name and SSH
+alias (`sup-uat-vm-01` → `sup`, `uat`, `vm`, `01`).
 
 ### Configure VMs
 
@@ -581,7 +584,7 @@ hop all --plain "vm myapp"
 | Source | ID | Selectors | Notes |
 |---|---|---|---|
 | Pods | `pods` | none | Kubernetes contexts |
-| VMs / SSH | `servers` | `vm`, `vms` | `~/.ssh/config` and `servers` |
+| VMs / SSH | `servers` | `vm`, `vms` | `~/.ssh/config`, `servers` and live cloud providers |
 | Git repositories | `repos` | `git`, `repos` | Local discovery, GitHub/GitLab/Bitbucket links |
 | Packages | `packages` | `pkg`, `packages`, `registry` | GHCR, GitLab, Docker registry v2 and custom types |
 | Containers | `containers` | `container`, `ctr`, `docker`, `podman` | Local Docker and Podman engines |
@@ -589,8 +592,10 @@ hop all --plain "vm myapp"
 | Shortcuts | `shortcuts` | `link`, `links` | Configured browser links |
 
 A selector focuses the search on one source. Without a selector, every enabled
-source is queried. Tickets are local/no-op unless the query contains a ticket
-selector or the web UI requests network search explicitly.
+source in this table is queried. Tickets are local/no-op unless the query
+contains a ticket selector or the web UI requests network search explicitly.
+Files and S3 have their own dedicated pages and commands instead of cockpit
+search results.
 
 ### Sources and plugins
 
@@ -669,8 +674,9 @@ hop git --refresh --json
 hop git branch:feature repo:web
 ```
 
-GitHub and GitLab remotes get repository, branch, commit, pull/merge-request
-and new-MR links. Override detection for self-hosted hosts:
+GitHub, GitLab and Bitbucket remotes get repository, branch, commit,
+pull/merge-request and new-PR/MR links. Override detection for self-hosted
+hosts:
 
 ```yaml
 git:
@@ -690,8 +696,8 @@ remote projects and groups automatically and shows them in the same list as
 local repositories. It reuses the matching `providers.<id>` block for the base
 URL and token; when `groups` is set, the search is scoped to those groups
 (GitLab groups, GitHub organizations or Bitbucket workspaces). Add a provider
-from the TUI with `P`, or from the web config UI with the **GitLab provider**,
-**GitHub provider** or **Bitbucket provider** preset.
+from the TUI with `P`, or from `/tickets` → **Configure** with the **GitLab
+provider**, **GitHub provider** or **Bitbucket provider** preset.
 
 ```bash
 hop git checkout
@@ -865,7 +871,7 @@ profile, region, endpoint, or a single bucket. Credentials come from the
 standard AWS chain: `~/.aws/credentials`, `~/.aws/config`, environment
 variables, SSO or instance roles.
 
- With no `s3.sources`, hop reads `~/.aws/config` and `~/.aws/credentials`,
+With no `s3.sources`, hop reads `~/.aws/config` and `~/.aws/credentials`,
 discovers every profile, and queries all of them concurrently. `hop s3 profiles`
 shows what was found and the environment inferred from each profile name. If no
 profile exists, it falls back to the default credentials chain.
@@ -1054,8 +1060,8 @@ Metrics are best effort:
 Running `hop` with no arguments in a terminal opens the general menu instead of
 the web UI. It lists the interactive commands (VM/server, pod, application, link,
 file, S3 bucket, login, diagnostic, container, repository, package, ticket, web
-UI, context, feature, demo) and re-executes the selected one with the current
-`--config`; when it exits, hop returns to the menu. Every command is numbered;
+UI, context, feature, settings, demo) and re-executes the selected one with the
+current `--config`; when it exits, hop returns to the menu. Every command is numbered;
 `1`-`9` jump directly to the first nine, and `↑`/`↓` plus `Enter` reach the rest.
 
 | Key | Action |
@@ -1079,10 +1085,10 @@ hop web --no-open 'api 12h 14h'
 
 The UI listens on `127.0.0.1` by default. `--port 0` picks a free port.
 
-When several hop contexts are configured, `hop` asks which one to use at
-launch and the web UI keeps a context selector in the header. Switching context
-reloads the current page (or cockpit view) with that context's own config,
-caches and services; the choice is remembered for the next launch.
+When several hop contexts are configured, interactive `hop` launches ask which
+one to use, and the web UI keeps a context selector in the header. Switching
+context reloads the current page (or cockpit view) with that context's own
+config, caches and services; the choice is remembered for the next launch.
 
 The UI is split by domain instead of forcing every object type into one search:
 
@@ -1130,12 +1136,16 @@ palette). The theme toggle in the compact header switches between dark and light
 mode and remembers the choice in `localStorage` (first visit follows the OS
 preference).
 
-The dashboard APIs are:
+The main APIs are:
 
 - `/api/dashboard` for the Kubernetes overview (`?refresh=1` bypasses caches);
 - `/api/dashboard/servers` for asynchronous server checks;
 - `/api/diagnostics/apps` for application probe reports;
-- `/api/config` (`GET`/`POST`) for reading and safely saving the local config YAML.
+- `/api/config` (`GET`/`POST`) for reading and safely saving the local config YAML;
+- `/api/config/visual` for the per-page and general visual config sections;
+- `/api/config/imports` for the SSH/AWS import filters;
+- `/api/kube-contexts` for the Kubernetes context picker;
+- `/api/servers` and `/api/server` (`?check=1`) for VM inventory and checks.
 
 The UI also exposes:
 
@@ -1167,16 +1177,18 @@ PVC, Node); click any node for facts and a copyable `kubectl` command.
 | `hop features` | List optional features, aliases `feature`, `sources` |
 | `hop features enable FEATURE...` | Enable one or more features |
 | `hop features disable FEATURE...` | Disable one or more features |
+| `hop settings` | Edit every config option in a TUI; aliases `options`, `config-tui` |
 | `hop all [terms...]` | Unified cockpit TUI, aliases `cockpit`, `everything` |
 | `hop git [terms...]` | Git manager TUI with local + remote entries (GitLab/GitHub/Bitbucket); `--table`, `--json`; aliases `repos`, `repo`, `repository`, `repositories` |
 | `hop pkg [terms...]` | Package manager TUI with image and registry panels; `--table`, `--json`; aliases `packages`, `package`, `registry` |
 | `hop containers [terms...]` | Container manager TUI; `--table`, `--json`; aliases `container`, `ctr`, `docker`, `podman` |
-| `hop files [SOURCE[:PATH]]` | Browse local, SSH and S3 sources (TUI in a terminal); aliases `file`, `fs`, `--json` |
+| `hop files [SOURCE[:PATH]]` | Browse local, SSH and S3 sources (TUI in a terminal); aliases `file`, `fs`; `--json` |
 | `hop files ls [TARGET]` | List local, SSH and S3 sources or directories |
 | `hop files cat TARGET` | Stream a local, SSH or S3 file to stdout |
 | `hop files cp SRC DST` | Copy between local, SSH and S3 sources |
 | `hop files serve [TARGET]` | Serve a local, SSH or S3 directory over HTTP |
 | `hop s3 [SOURCE[:BUCKET[/PREFIX]]]` | S3-focused browser and bucket administration; alias `buckets`, `--json` |
+| `hop s3 profiles` | Show discovered AWS profiles and inferred environments |
 | `hop s3 ls [TARGET]` | List S3 buckets or objects |
 | `hop s3 cat TARGET` | Stream an S3 object to stdout |
 | `hop s3 cp [-r] SRC DST` | Copy between S3, local and SSH sources, with multipart concurrency |
@@ -1211,6 +1223,7 @@ PVC, Node); click any node for facts and a copyable `kubectl` command.
 | `hop config server add NAME ...` | Add or update a VM |
 | `hop config server list` | List discovered VMs/servers |
 | `hop config server remove NAME` | Remove a config VM entry |
+| `hop config app add/list/remove` | Manage configured applications |
 | `hop config shortcut add NAME URL ...` | Add or update a browser shortcut |
 | `hop config shortcut list` | List browser shortcuts |
 | `hop config shortcut remove NAME` | Remove a browser shortcut |
@@ -1244,7 +1257,7 @@ Main flags:
 | `--bind` | Web server bind address |
 | `--port` | Web server port, `0` = random |
 | `--no-open` | Do not open the browser |
-| `--json` | Full JSON output for `search` |
+| `--json` | JSON output where the command supports it |
 | `--plain` | One line per pod for `search`, or per result for `all` |
 | `--live` | Live watch in `hop all` (default true) |
 | `--tickets` | Force network ticket searches in `hop all` |
@@ -1260,10 +1273,11 @@ Resolution order:
 4. `~/.config/hop/`.
 
 A path can be a config directory (split per domain) or a single legacy YAML
-file. When no config exists, the defaults are enough. On the first write inside
+file. With no config at the default location, built-in defaults are enough; an
+explicit `--config` / `$HOP_CONFIG` path must exist. On the first write inside
 a config directory, top-level keys are redistributed into canonical files such
-as `kubernetes.yaml`, `vm.yaml`, `providers.yaml`, `files.yaml` and `s3.yaml`;
-reading keeps working without rewriting.
+as `kubernetes.yaml`, `vm.yaml`, `providers.yaml`, `files.yaml`, `cloud.yaml`
+and `s3.yaml`; reading keeps working without rewriting.
 
 ### Hop contexts
 
@@ -1273,6 +1287,8 @@ a team, a set of applications, or anything else you need to keep separate.
 ```text
 ~/.config/hop/kubernetes.yaml          # default context, split by domain
 ~/.config/hop/vm.yaml
+~/.config/hop/cloud.yaml
+~/.config/hop/imports.yaml
 ~/.config/hop/config.yaml              # UI/search defaults (or legacy YAML)
 ~/.config/hop/contexts/work/kubernetes.yaml
 ~/.config/hop/contexts/work/vm.yaml
@@ -1285,9 +1301,39 @@ directories in `contexts/` become contexts named after the directory. Legacy
 `contexts/<name>.yaml` files are still discovered and remain valid. Create a
 context by adding a directory; no registry or index is required.
 
+```bash
+hop contexts                  # interactive hop context manager in a terminal
+hop contexts --table          # print the hop context table
+hop contexts --json           # JSON output
+hop --hop-context work        # one-shot context for this command
+hop config context            # list contexts, mark the default
+hop config context init lab   # create contexts/lab/ with split files
+hop config context use work   # remember work for future launches
+HOP_CONTEXT=work hop web      # one-shot override for the web UI
+```
+
+`hop contexts` only manages hop contexts. In the manager, `enter` (or `u`) uses
+the selected context, `a` adds one, `e` renames it, `E` edits its config in
+`$EDITOR`, `d` deletes it, `/` filters, `r` reloads, `?` shows help and `q`
+quits. The base config directory is the `default` context and cannot be renamed
+or deleted. Kubernetes contexts are managed from the pod TUI (`c`) or
+`/kubernetes` → **Configure**, not from `hop contexts`.
+
+If several contexts exist, interactive launches ask which one to use. Scripts
+and non-interactive commands use the persisted default (`active-context`), then
+the `default` context, then the first context alphabetically. The web UI context
+selector switches the live config and persists the selection.
+
+The active hop context is always visible in the TUI header and in the web top
+bar. In the TUI press `c` to open the context panel: choose another hop context
+(the TUI relaunches on it) or toggle which Kubernetes contexts the current hop
+context scans. Unchecked contexts are written to `kube.exclude_contexts` in that
+hop context YAML. The same Kubernetes context picker is available on
+`/kubernetes` via **Configure**.
+
 ### Import SSH and AWS config
 
-The web `Config` page has an **Import config** button. It discovers SSH host
+The general `/config` page has an **Import config** button. It discovers SSH host
 aliases from `ssh_config` (default `~/.ssh/config`) and AWS profiles from
 `~/.aws/config` and `~/.aws/credentials`, then opens a searchable checklist. Only
 checked entries are imported into the current hop context. Saving an empty
@@ -1337,42 +1383,15 @@ cloud:
 `/servers` with **Configure** → **Live cloud VMs**; the provider config is
 written to `cloud.yaml` in the current hop context.
 
-```bash
-hop contexts                  # interactive hop context manager in a terminal
-hop contexts --table          # print the hop context table
-hop contexts --json           # JSON output
-hop --hop-context work
-hop config context            # list contexts, mark the default
-hop config context init lab    # create contexts/lab/ with split files
-hop config context use work   # remember work for future launches
-HOP_CONTEXT=work hop web      # one-shot override
-```
-
-`hop contexts` only manages hop contexts. In the manager, `enter` (or `u`) uses
-the selected context, `a` adds one, `e` renames it, `E` edits its config in
-`$EDITOR`, `d` deletes it, `/` filters, `r` reloads, `?` shows help and `q`
-quits. The base config directory is the `default` context and cannot be renamed
-or deleted. Kubernetes contexts are managed from the pod TUI (`c`) or
-`/kubernetes` → **Configure**, not from `hop contexts`.
-
-If several contexts exist, interactive launches ask which one to use. Scripts
-and non-interactive commands use the persisted default (`active-context`), then
-the `default` context, then the first context alphabetically. The web UI context
-selector switches the live config and persists the selection.
-
-The active hop context is always visible in the TUI header and in the web top
-bar. In the TUI press `c` to open the context panel: choose another hop context
-(the TUI relaunches on it) or toggle which Kubernetes contexts the current hop
-context scans. Unchecked contexts are written to `kube.exclude_contexts` in that
-hop context YAML. The same Kubernetes context picker is available on `/kubernetes`
-via **Configure**.
-
+### Inspect and validate config
 
 ```bash
 hop config init
 hop config show
 hop config check
 ```
+
+### Kubernetes discovery
 
 Kubeconfigs:
 
@@ -1585,7 +1604,7 @@ hop jira search "checkout timeout"
 hop jira new "Pod api crashloop"
 hop jira                        # recent tickets
 
-hop gitlab 42 --print           # GitLab issue !42
+hop gitlab 42 --print           # GitLab issue #42
 hop gitlab "checkout timeout"
 hop gitlab new "Container logs missing"
 
@@ -1744,24 +1763,33 @@ UI for one-click access.
 ```text
 cmd/hop              entry point
 internal/cli          Cobra, flags, commands
-internal/config       YAML config, workspaces, resolution, templates
+internal/config       YAML config, split files, contexts, imports, workspaces
 internal/kube         kubeconfig, contexts, pods, nodes, client-go
 internal/search       tag and time parsing, fuzzy engine
 internal/app          snapshots, cache, ranking, orchestration
 internal/dashboard    Kubernetes overview, metrics, grouping, server checks
 internal/tui          Bubble Tea
-internal/servers      SSH config, VM inventory, tag search, HTTP/network/SSH checks
+internal/servers      SSH config, VM inventory, EC2 discovery, checks
 internal/diag         shared diagnostic report, pod/VM/app rules and probes
 internal/providers    ticket provider interfaces, registry, Jira/GitLab/GitHub/Bitbucket adapters
 internal/containers   Docker/Podman inventory, ranking and actions
 internal/files        local/SSH and S3 sources, copy and HTTP serving
+internal/registry     container registry search and tag lookup
+internal/repos        local Git discovery and remote clone metadata
+internal/plugins      built-in cockpit sources and external plugin loading
+internal/plugin       source contract, items and registry
+internal/glob         glob matching shared by filters and import lists
+internal/secret       token/env/command credential resolution
 internal/web          HTTP server, templates, assets
 internal/actions      kubectl, k9s, logs, browser, clipboard
 internal/cache        on-disk cache
+internal/demo         synthetic demo runtime and fixtures
+internal/version      build metadata
 ```
 
-Pods are read through `v1`; VMs are local inventory only. No CRDs, no
-Kubernetes resource mutations, no remote VM provisioning.
+Pods are read through `v1`; VM inventory merges SSH/config hosts, explicit
+`servers` and read-only cloud discovery (EC2). No CRDs, no Kubernetes resource
+mutations, no remote VM provisioning or cloud mutations.
 
 ## Development
 
@@ -1779,7 +1807,10 @@ go test ./internal/search    # time and filter parsing
 go test ./internal/kube      # nodes and pod detail
 go test ./internal/web       # handlers and templates
 go test ./internal/tui       # TUI rendering
-go test ./internal/config    # config and links
+go test ./internal/config    # config, split files, contexts and imports
+go test ./internal/servers   # SSH inventory, cloud discovery and checks
+go test ./internal/files     # local/SSH/S3 sources and transfers
+go test ./internal/demo      # synthetic demo runtime
 go test ./internal/containers
 go test ./internal/providers/...
 ```
@@ -1849,16 +1880,18 @@ every bucket; `backup` is a separate S3 source pinned to the `backups` bucket.
 
 ## Limitations
 
-- Pod search covers pods only; VM search covers SSH/config inventory only.
+- Pod search covers Kubernetes pods only. VM search covers SSH/config hosts,
+  explicit `servers` and live cloud providers; it does not provision machines.
 - `kubectl logs` has no end bound: `--since-time` applies the start, but the
   stream stays open.
 - Node details depend on `get node` RBAC permissions.
 - `k9s` must be installed separately; `ssh` must be installed for VM actions.
 - The web server is intended for local use.
-- Jira support uses REST API v2 and GitLab uses v4; both need network access
-  plus a token for search/create. Other ticket providers are not bundled yet.
-- Container actions are CLI/TUI cockpit only for now; there is no dedicated
-  container page in the web UI.
+- Bundled ticket providers are Jira (REST v2), GitLab (REST v4), GitHub
+  (REST v3) and Bitbucket (REST 2.0); search and create need network access
+  plus a token. Additional providers require implementing the Go interface.
+- Cloud discovery is read-only: EC2 instances are listed and filtered, never
+  started, stopped or modified.
 - The example links and browser shortcuts point to `example.com`: adapt them to
   your Grafana / Loki / Mimir / Jira setup.
 - `k8s.io/client-go` is pinned to `v0.35.10` to stay compatible with Go 1.25.
@@ -1868,9 +1901,11 @@ every bucket; `backup` is a separate S3 source pinned to the `backups` bucket.
 By default, the web UI listens only on `127.0.0.1`. Do not expose it on a public
 interface without authentication or a reverse proxy.
 
-`hop` does not copy your Kubernetes credentials or SSH keys: it uses your
-kubeconfigs and SSH agent/config directly. The config created by `config init`
-is `0600`. The cache contains pod metadata, not Kubernetes secrets. Machine
-checks only run read-only inspection commands. Browser shortcuts only accept
-`http` and `https` URLs and open them with the default browser. Issue tokens are
-read from environment variables and are never written to the config or logs.
+`hop` does not copy your Kubernetes credentials, SSH keys or AWS credentials: it
+uses your kubeconfigs, SSH agent/config and the standard AWS credential chain
+directly. The config created by `config init` is `0600`. The cache contains pod
+metadata, not Kubernetes secrets. Machine checks only run read-only inspection
+commands. Browser shortcuts only accept `http` and `https` URLs and open them
+with the default browser. Issue tokens can be configured inline or read from
+`*_env` variables. Prefer environment variables: inline tokens are stored in
+the config and visible in the YAML editor (`hop config show` masks them).
