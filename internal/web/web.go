@@ -24,6 +24,7 @@ import (
 	"github.com/SlimaineB/hop/internal/files"
 	"github.com/SlimaineB/hop/internal/kube"
 	"github.com/SlimaineB/hop/internal/plugin"
+	containerregistry "github.com/SlimaineB/hop/internal/registry"
 	"github.com/SlimaineB/hop/internal/search"
 	"github.com/SlimaineB/hop/internal/servers"
 	"github.com/SlimaineB/hop/internal/version"
@@ -64,6 +65,7 @@ type Options struct {
 	Contexts       []ContextInfo
 	Servers        *servers.Service
 	Files          *files.Service
+	Packages       *containerregistry.Service
 	Shortcuts      []config.ShortcutConfig
 	LiveLimit      int
 	Registry       *plugin.Registry
@@ -169,6 +171,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/kubernetes", s.handleDomain)
 	s.mux.HandleFunc("/containers", s.handleDomain)
 	s.mux.HandleFunc("/git", s.handleDomain)
+	s.mux.HandleFunc("/registries", s.handleDomain)
 	s.mux.HandleFunc("/packages", s.handleDomain)
 	s.mux.HandleFunc("/tickets", s.handleDomain)
 	s.mux.HandleFunc("/search", s.handleIndex)
@@ -208,6 +211,9 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/files/copy", s.handleAPIFilesCopy)
 	s.mux.HandleFunc("/api/files/delete", s.handleAPIFilesDelete)
 	s.mux.HandleFunc("/api/files/download", s.handleAPIFilesDownload)
+	s.mux.HandleFunc("/api/registries", s.handleAPIPackagesRegistries)
+	s.mux.HandleFunc("/api/packages/registries", s.handleAPIPackagesRegistries)
+	s.mux.HandleFunc("/api/packages/copy", s.handleAPIPackagesCopy)
 	s.mux.HandleFunc("/api/contexts", s.handleAPIContexts)
 	s.mux.HandleFunc("/api/kube-contexts", s.handleAPIKubeContexts)
 	s.mux.HandleFunc("/api/stats", s.handleAPIStats)

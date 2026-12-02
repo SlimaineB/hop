@@ -16,14 +16,15 @@ type S3Files struct {
 }
 
 type S3SourceConfig struct {
-	Name      string `yaml:"name,omitempty"`
-	Bucket    string `yaml:"bucket,omitempty"`
-	Prefix    string `yaml:"prefix,omitempty"`
-	Region    string `yaml:"region,omitempty"`
-	Profile   string `yaml:"profile,omitempty"`
-	Env       string `yaml:"env,omitempty"`
-	Endpoint  string `yaml:"endpoint,omitempty"`
-	PathStyle bool   `yaml:"path_style,omitempty"`
+	Name      string   `yaml:"name,omitempty"`
+	Bucket    string   `yaml:"bucket,omitempty"`
+	Buckets   []string `yaml:"buckets,omitempty"`
+	Prefix    string   `yaml:"prefix,omitempty"`
+	Region    string   `yaml:"region,omitempty"`
+	Profile   string   `yaml:"profile,omitempty"`
+	Env       string   `yaml:"env,omitempty"`
+	Endpoint  string   `yaml:"endpoint,omitempty"`
+	PathStyle bool     `yaml:"path_style,omitempty"`
 }
 
 func normalizeS3(s3 *S3Files) {
@@ -39,6 +40,28 @@ func normalizeS3(s3 *S3Files) {
 	for _, source := range s3.Sources {
 		source.Name = strings.TrimSpace(source.Name)
 		source.Bucket = strings.TrimSpace(source.Bucket)
+		if len(source.Buckets) > 0 {
+			buckets := make([]string, 0, len(source.Buckets)+1)
+			seenBuckets := map[string]bool{}
+			if source.Bucket != "" {
+				buckets = append(buckets, source.Bucket)
+				seenBuckets[source.Bucket] = true
+			}
+			for _, bucket := range source.Buckets {
+				bucket = strings.Trim(strings.TrimSpace(bucket), "/")
+				if bucket == "" || seenBuckets[bucket] {
+					continue
+				}
+				seenBuckets[bucket] = true
+				buckets = append(buckets, bucket)
+			}
+			if len(buckets) > 0 {
+				source.Buckets = buckets
+				source.Bucket = ""
+			} else {
+				source.Buckets = nil
+			}
+		}
 		source.Prefix = strings.Trim(strings.TrimSpace(source.Prefix), "/")
 		source.Region = strings.TrimSpace(source.Region)
 		source.Profile = strings.TrimSpace(source.Profile)

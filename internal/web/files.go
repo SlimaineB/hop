@@ -72,10 +72,11 @@ func (s *Server) handleAPIFilesSources(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	type sourceInfo struct {
-		Name   string `json:"name"`
-		Type   string `json:"type"`
-		Bucket string `json:"bucket,omitempty"`
-		Env    string `json:"env,omitempty"`
+		Name    string   `json:"name"`
+		Type    string   `json:"type"`
+		Bucket  string   `json:"bucket,omitempty"`
+		Buckets []string `json:"buckets,omitempty"`
+		Env     string   `json:"env,omitempty"`
 	}
 	sources := s.options.Files.Sources()
 	out := make([]sourceInfo, 0, len(sources))
@@ -83,6 +84,7 @@ func (s *Server) handleAPIFilesSources(w http.ResponseWriter, r *http.Request) {
 		info := sourceInfo{Name: source.Name(), Type: source.Type()}
 		if bucket, ok := source.(*files.S3); ok {
 			info.Bucket = bucket.Bucket()
+			info.Buckets = bucket.Buckets()
 			info.Env = bucket.Env()
 		}
 		out = append(out, info)

@@ -220,6 +220,7 @@ Examples:
 		a.newAllCommand(),
 		a.newGitCommand(),
 		a.newPkgCommand(),
+		a.newRegistriesCommand(),
 		a.newPodCommand(),
 		a.newDiagCommand(),
 		a.newAppCommand(),

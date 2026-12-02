@@ -605,7 +605,7 @@ hop all --plain "vm myapp"
 | Pods | `pods` | none | Kubernetes contexts |
 | VMs / SSH | `servers` | `vm`, `vms` | `~/.ssh/config`, `servers` and live cloud providers |
 | Git repositories | `repos` | `git`, `repos` | Local discovery, GitHub/GitLab/Bitbucket links |
-| Packages | `packages` | `pkg`, `packages`, `registry` | GHCR, GitLab, Docker registry v2 and custom types |
+| Packages | `packages` | `pkg`, `packages` | GHCR, GitLab, Docker registry v2 and custom types |
 | Containers | `containers` | `container`, `ctr`, `docker`, `podman` | Local Docker and Podman engines |
 | Tickets | `tickets` | `ticket`, `issue` | Network calls only when requested |
 | Shortcuts | `shortcuts` | `link`, `links` | Configured browser links |
@@ -742,10 +742,9 @@ In a terminal the command opens the package manager with a two-column layout:
 the image list on the left and registry, type, tags and pull command on the
 right. Press `a` to add an image to `packages.images`, `d` to remove a configured
 image, `y` to copy the pull command, `enter` to open the registry page, `/` to
-filter, `r` to search registries and `q` to quit. Press `R` to manage
-registries: `a` adds a registry, `e` edits it, `d` removes it, and the `type`
-field accepts `ghcr`, `gitlab`, `docker` or any Docker Registry v2 provider.
-`--table` and `--json` keep the scriptable output.
+filter, `r` to search registries and `q` to quit. Registry endpoints are managed
+separately with `hop registries`. `--table` and `--json` keep the scriptable
+output.
 
 ```bash
 hop pkg                       # package manager TUI
@@ -762,7 +761,25 @@ packages:
   cache_ttl: 5m
   timeout: 8s
   tag_limit: 50
+```
 
+### Container registries
+
+`hop registries` is the TUI and CLI for registry endpoints in
+`container_registries`. The web has a dedicated **Registries** page; **Packages**
+is limited to images and tags.
+
+```bash
+hop registries                # registry manager TUI
+hop registries --table        # name, host, type, credentials and images
+hop registries --json
+```
+
+Press `a` to add a registry, `e` to edit it, `d` to remove it, `/` to filter,
+and `q` to quit. The `type` field accepts `ghcr`, `gitlab`, `docker` or any
+Docker Registry v2 provider.
+
+```yaml
 container_registries:
   - name: ghcr
     host: ghcr.io
@@ -776,6 +793,10 @@ container_registries:
 
 `username_env` / `token_env` enable bearer-token auth for private registries.
 Tag fetching caches results; `search` never writes credentials to disk.
+
+Registry copy (`Packages` → **Copy**) copies an image or multi-platform index from
+one configured registry to another. The destination registry comes from
+`container_registries`; its credentials need push access.
 
 ## Containers
 
@@ -887,9 +908,9 @@ ask again** in the dialog) to disable it. Disable the feature with
 `profiles`. For a unified browser over local, SSH and S3, use `hop files`;
 buckets appear there as directories. Each S3 source talks to the S3 API
 directly through the AWS SDK for Go (no `aws` CLI binary needed) and can pin a
-profile, region, endpoint, or a single bucket. Credentials come from the
-standard AWS chain: `~/.aws/credentials`, `~/.aws/config`, environment
-variables, SSO or instance roles.
+profile, region, endpoint, a single bucket, or a static bucket list. Credentials
+come from the standard AWS chain: `~/.aws/credentials`, `~/.aws/config`,
+environment variables, SSO or instance roles.
 
 With no `s3.sources`, hop reads `~/.aws/config` and `~/.aws/credentials`,
 discovers every profile, and queries all of them concurrently. `hop s3 profiles`
@@ -933,11 +954,18 @@ s3:
       region: eu-west-3
       # endpoint: "https://minio.example.com"  # S3-compatible storage
       # path_style: true                      # force path-style addressing
-      # bucket: artifacts                     # optional: list one bucket
+      # buckets: [artifacts, backups, logs]   # optional: static bucket list
+      # bucket: artifacts                     # optional: pin one bucket
     - name: backup
       profile: backup
       bucket: backups
 ```
+
+Use `buckets:` when a source should expose several buckets at once. The list is
+static: hop does not call `ListBuckets` for that source, so it works with
+credentials that lack `s3:ListAllMyBuckets`. Use `bucket:` only when the source
+should open directly inside a single bucket. If both are set, `bucket` is merged
+into `buckets`.
 
 Environment detection treats `/` as a separator, so `acme/team/prod` infers
 `prod`. Set `env:` explicitly when the profile name is ambiguous or uses a
@@ -1114,7 +1142,7 @@ The UI is split by domain instead of forcing every object type into one search:
 
 - `/` (and `/cockpit`) is the main integrated cockpit: the orbit bubbles are
   the configured applications plus the workspace menus, split into **develop**
-  on the left (repositories, packages, tickets, config) and **operate** on the
+  on the left (repositories, registries, packages, tickets, config) and **operate** on the
   right (monitoring, servers, files, Kubernetes, containers, diagnostics).
   Unconfigured workloads stay out of the orbit and remain available in the
   Kubernetes views. The sidebars mirror that split and the embedded views open
@@ -1128,7 +1156,7 @@ The UI is split by domain instead of forcing every object type into one search:
   directory (one file per domain), see a section inventory, validate before
   writing, reject stale saves, and create a missing config safely. Its Visual
   tab only keeps settings that do not belong to one inventory (shortcuts, login
-  providers, plugins); servers, apps, Git, packages, tickets,
+  providers, plugins); servers, apps, Git, registries, packages, tickets,
   Kubernetes, files, S3 and cloud providers are edited from their own page.
   **Import config** opens a checklist for SSH hosts and AWS profiles so each hop
   context only exposes the entries you choose;
@@ -1142,14 +1170,14 @@ The UI is split by domain instead of forcing every object type into one search:
   target panes for drag-and-drop or **Copy here** transfers;
 - `/diagnostics` runs configured application probes in parallel and shows a
   severity-ordered summary with HTTP, TCP, log and command probes;
-- `/containers`, `/git`, `/packages`, and `/tickets` are dedicated inventories
-  with their own search fields. Git, packages and tickets show provider tabs
-  (for example GitHub/GitLab/Bitbucket, GHCR/GitLab/Artifactory, Jira/GitLab)
-  that filter the current results; the tabs combine configured providers with
-  providers discovered in the response. Repositories, packages and tickets
-  render as a paginated list by default (25 per page); the List/Cards toggle in
-  the results header switches to the card grid and remembers the choice in
-  `localStorage`;
+- `/registries` manages the container registry endpoints from
+  `container_registries`; `/packages` only lists images and tags. Git, packages
+  and tickets show provider tabs (for example GitHub/GitLab/Bitbucket,
+  GHCR/GitLab/Artifactory, Jira/GitLab) that filter the current results; the
+  tabs combine configured providers with providers discovered in the response.
+  Registries, repositories, packages and tickets render as a paginated list by
+  default (25 per page); the List/Cards toggle in the results header switches to
+  the card grid and remembers the choice in `localStorage`;
 - `/search` remains the cross-domain result page, but the primary global entry
   point is the command palette.
 
@@ -1202,7 +1230,8 @@ PVC, Node); click any node for facts and a copyable `kubectl` command.
 | `hop settings` | Edit every config option in a TUI; aliases `options`, `config-tui` |
 | `hop all [terms...]` | Unified cockpit TUI, aliases `cockpit`, `everything` |
 | `hop git [terms...]` | Git manager TUI with local + remote entries (GitLab/GitHub/Bitbucket); `--table`, `--json`; aliases `repos`, `repo`, `repository`, `repositories` |
-| `hop pkg [terms...]` | Package manager TUI with image and registry panels; `--table`, `--json`; aliases `packages`, `package`, `registry` |
+| `hop pkg [terms...]` | Package manager TUI for images and tags; `--table`, `--json`; aliases `packages`, `package` |
+| `hop registries` | Container registry manager TUI; `--table`, `--json`; aliases `registry`, `container-registries` |
 | `hop containers [terms...]` | Container manager TUI; `--table`, `--json`; aliases `container`, `ctr`, `docker`, `podman` |
 | `hop files [SOURCE[:PATH]]` | Browse local, SSH and S3 sources (TUI in a terminal); aliases `file`, `fs`; `--json` |
 | `hop files ls [TARGET]` | List local, SSH and S3 sources or directories |

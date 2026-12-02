@@ -26,13 +26,13 @@ type PackageItem struct {
 
 // RegistryItem is one container registry shown by the package manager.
 type RegistryItem struct {
-	Name        string
-	Host        string
-	Type        string
-	Username    string
-	UsernameEnv string
-	TokenEnv    string
-	Images      []string
+	Name        string   `json:"name"`
+	Host        string   `json:"host"`
+	Type        string   `json:"type,omitempty"`
+	Username    string   `json:"username,omitempty"`
+	UsernameEnv string   `json:"username_env,omitempty"`
+	TokenEnv    string   `json:"token_env,omitempty"`
+	Images      []string `json:"images,omitempty"`
 }
 
 // PackageOptions wires the package manager to the CLI.
@@ -48,6 +48,8 @@ type PackageOptions struct {
 	DeleteRegistry   func(name string) error
 	Reload           func() ([]PackageItem, error)
 	ReloadRegistries func() ([]RegistryItem, error)
+	PackagesOnly     bool
+	RegistriesOnly   bool
 }
 
 var registrySection = config.OptionSection{
@@ -128,6 +130,29 @@ func NewPackages(opts PackageOptions) PackagesModel {
 		input:      input,
 		width:      110,
 		height:     30,
+	}
+	model.input.SetValue(model.query)
+	model.input.CursorEnd()
+	model.applyFilter("")
+	return model
+}
+
+// NewRegistries opens the container registry manager directly.
+func NewRegistries(opts PackageOptions) PackagesModel {
+	opts.RegistriesOnly = true
+	input := textinput.New()
+	input.Placeholder = "filter registries"
+	input.Prompt = "› "
+	input.CharLimit = 200
+	input.Width = 64
+
+	model := PackagesModel{
+		opts:         opts,
+		registries:   append([]RegistryItem(nil), opts.Registries...),
+		registryMode: true,
+		input:        input,
+		width:        110,
+		height:       30,
 	}
 	model.input.SetValue(model.query)
 	model.input.CursorEnd()
@@ -242,6 +267,10 @@ func (m PackagesModel) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "?":
 		m.help = true
 	case "R":
+		if m.opts.PackagesOnly {
+			m.status = "container registries are managed by hop registries"
+			return m, nil
+		}
 		m.registryMode = true
 		m.savedQuery = m.query
 		m.query = ""
@@ -299,6 +328,9 @@ func (m PackagesModel) handleRegistryKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "?":
 		m.help = true
 	case "esc", "R":
+		if m.opts.RegistriesOnly {
+			return m, tea.Quit
+		}
 		m.registryMode = false
 		m.query = m.savedQuery
 		m.input.SetValue(m.query)
@@ -782,7 +814,7 @@ func (m PackagesModel) listView(width, height int) string {
 	content := []string{styleSection.Render(clip(fmt.Sprintf("PACKAGES  %d", len(m.hits)), width-4))}
 	if len(m.hits) == 0 {
 		content = append(content, styleMuted.Render("  no packages found"))
-		content = append(content, styleDim.Render("  press a to add an image, r to search registries"))
+		content = append(content, styleDim.Render("  press a to add an image, r to search remote images"))
 	}
 	start := m.offset
 	if start > len(m.hits) {
@@ -969,7 +1001,11 @@ func (m PackagesModel) registryPreviewView(width, height int) string {
 			lines = append(lines, styleMuted.Render(clip("  "+image, max(16, width-4))))
 		}
 	}
-	lines = append(lines, "", styleDim.Render("a adds · e edits · d removes · R back to packages"))
+	if m.opts.RegistriesOnly {
+		lines = append(lines, "", styleDim.Render("a adds · e edits · d removes · esc quits"))
+	} else {
+		lines = append(lines, "", styleDim.Render("a adds · e edits · d removes · R back to packages"))
+	}
 	for len(lines) < height {
 		lines = append(lines, "")
 	}
@@ -1002,7 +1038,10 @@ func (m PackagesModel) registryFormView() string {
 func (m PackagesModel) registryFooterView(width int) string {
 	keys := [][2]string{
 		{"a", "add registry"}, {"e", "edit"}, {"d", "remove"}, {"/", "filter"},
-		{"r", "reload"}, {"R", "packages"}, {"?", "help"}, {"q", "quit"},
+		{"r", "reload"}, {"?", "help"}, {"q", "quit"},
+	}
+	if !m.opts.RegistriesOnly {
+		keys = append(keys[:5], append([][2]string{{"R", "packages"}}, keys[5:]...)...)
 	}
 	parts := make([]string, 0, len(keys))
 	for _, key := range keys {
@@ -1022,7 +1061,10 @@ func (m PackagesModel) registryFooterView(width int) string {
 func (m PackagesModel) footerView(width int) string {
 	keys := [][2]string{
 		{"enter", "open"}, {"y", "copy pull"}, {"a", "add image"}, {"d", "remove"},
-		{"/", "filter"}, {"r", "search"}, {"R", "registries"}, {"?", "help"}, {"q", "quit"},
+		{"/", "filter"}, {"r", "search"}, {"?", "help"}, {"q", "quit"},
+	}
+	if !m.opts.PackagesOnly {
+		keys = append(keys[:6], append([][2]string{{"R", "registries"}}, keys[6:]...)...)
 	}
 	parts := make([]string, 0, len(keys))
 	for _, key := range keys {
@@ -1063,9 +1105,13 @@ func (m PackagesModel) helpView() string {
 			styleHelpKey.Render("d") + styleDim.Render("           remove the selected registry"),
 			styleHelpKey.Render("/ or i") + styleDim.Render("      filter registries"),
 			styleHelpKey.Render("r") + styleDim.Render("           reload registries"),
-			styleHelpKey.Render("R or esc") + styleDim.Render("     back to packages"),
-			styleHelpKey.Render("q") + styleDim.Render("           quit"),
 		}
+		if m.opts.RegistriesOnly {
+			lines = append(lines, styleHelpKey.Render("esc")+styleDim.Render("             quit"))
+		} else {
+			lines = append(lines, styleHelpKey.Render("R or esc")+styleDim.Render("     back to packages"))
+		}
+		lines = append(lines, styleHelpKey.Render("q")+styleDim.Render("           quit"))
 		return styleBox.Width(max(60, m.width-2)).Render(strings.Join(lines, "\n"))
 	}
 	lines := []string{
@@ -1077,9 +1123,11 @@ func (m PackagesModel) helpView() string {
 		styleHelpKey.Render("a") + styleDim.Render("           add an image to packages.images"),
 		styleHelpKey.Render("d") + styleDim.Render("           remove a configured image"),
 		styleHelpKey.Render("/ or i") + styleDim.Render("      filter packages"),
-		styleHelpKey.Render("r") + styleDim.Render("           search registries again"),
-		styleHelpKey.Render("R") + styleDim.Render("           manage registries and registry types"),
+		styleHelpKey.Render("r") + styleDim.Render("           search remote images again"),
 		styleHelpKey.Render("q") + styleDim.Render("           quit"),
+	}
+	if !m.opts.PackagesOnly {
+		lines = append(lines[:len(lines)-1], append([]string{styleHelpKey.Render("R") + styleDim.Render("           manage registries and registry types")}, lines[len(lines)-1:]...)...)
 	}
 	return styleBox.Width(max(60, m.width-2)).Render(strings.Join(lines, "\n"))
 }

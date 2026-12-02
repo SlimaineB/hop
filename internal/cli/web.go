@@ -36,6 +36,7 @@ type webLauncher struct {
 	servers    *servers.Service
 	containers *containers.Service
 	files      *files.Service
+	packages   *containerregistry.Service
 	providers  *providers.Set
 	plugins    *plugin.Registry
 	dashboard  *dashboard.Service
@@ -71,6 +72,7 @@ func newWebLauncher(service *app.Service, cfg *config.Config, configPath string)
 	}
 	reposService := repos.New(cfg)
 	registryService := containerregistry.New(cfg)
+	launcher.packages = registryService
 	var pods plugins.PodSearcher
 	if service != nil {
 		pods = service
@@ -114,6 +116,7 @@ func (l *webLauncher) newServer(contextName string, contexts []web.ContextInfo) 
 		Contexts:    contexts,
 		Servers:     l.servers,
 		Files:       l.files,
+		Packages:    l.packages,
 		Shortcuts:   shortcutsOrNil(l.cfg),
 		LiveLimit:   l.cfg.Search.LiveLimit,
 		Registry:    l.plugins,

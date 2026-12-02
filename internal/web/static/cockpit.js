@@ -12,6 +12,7 @@
     { match: /^\/dashboard$|^\/$/, view: "overview", label: "Monitoring" },
     { match: /^\/kubernetes$|^\/pod$|^\/pods$/, view: "kubernetes", label: "Kubernetes" },
     { match: /^\/git$/, view: "repos", label: "Git" },
+    { match: /^\/registries$/, view: "registries", label: "Registries" },
     { match: /^\/packages$/, view: "packages", label: "Packages" },
     { match: /^\/tickets$/, view: "tickets", label: "Tickets" },
     { match: /^\/servers$|^\/server$/, view: "servers", label: "Servers" },
@@ -24,6 +25,7 @@
 
   const MENU_ITEMS = [
     { key: "repos", title: "Git", short: "RE", side: "dev", view: "repos", href: "/git?embed=1", description: "Browse and manage Git repos" },
+    { key: "registries", title: "Registries", short: "RG", side: "dev", view: "registries", href: "/registries?embed=1", description: "Manage container registry endpoints" },
     { key: "packages", title: "Packages", short: "PK", side: "dev", view: "packages", href: "/packages?embed=1", description: "Search and manage container images" },
     { key: "tickets", title: "Tickets", short: "TI", side: "dev", view: "tickets", href: "/tickets?embed=1", description: "Search, open and create tickets" },
     { key: "config", title: "Config", short: "CF", side: "dev", view: "config", href: "/config?embed=1", description: "Edit contexts, providers and sources" },

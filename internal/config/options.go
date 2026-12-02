@@ -268,10 +268,11 @@ func OptionSections() []OptionSection {
 		{
 			ID:          "s3_sources",
 			Title:       "S3 sources",
-			Description: "AWS profiles, buckets and S3-compatible endpoints used by hop files. Environment is inferred from the profile name; set env to override it.",
+			Description: "AWS profiles, buckets and S3-compatible endpoints used by hop files. Use buckets for a static list, or bucket for a single pinned bucket. Environment is inferred from the profile name; set env to override it.",
 			Fields: []OptionField{
 				{Key: "name", Label: "Name", Type: "text", Placeholder: "lab", Required: true},
-				{Key: "bucket", Label: "Bucket", Type: "text", Placeholder: "my-bucket"},
+				{Key: "buckets", Label: "Buckets", Type: "list", Placeholder: "artifacts, backups", Help: "Static bucket list shown at the source root. Avoids one source per bucket and does not require ListAllMyBuckets."},
+				{Key: "bucket", Label: "Single bucket (legacy)", Type: "text", Placeholder: "my-bucket", Help: "Pin exactly one bucket and show its objects directly at the source root. Prefer Buckets for new configs."},
 				{Key: "prefix", Label: "Prefix", Type: "text", Placeholder: "logs/"},
 				{Key: "region", Label: "Region", Type: "text", Placeholder: "us-east-1"},
 				{Key: "profile", Label: "AWS profile", Type: "text", Placeholder: "default"},

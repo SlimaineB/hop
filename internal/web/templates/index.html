@@ -97,5 +97,53 @@
   {{if .ShowProviders}}<div class="page-tabs provider-tabs" id="provider-tabs" role="tablist" aria-label="Providers" hidden></div>{{end}}
   <div id="results-body" class="results-body" data-empty-hint="{{.EmptyHint}}"></div>
 </section>
+{{if eq .Source "packages"}}
+<div class="pkg-copy-modal" id="package-copy-modal" hidden>
+  <div class="pkg-copy-backdrop" data-package-copy-cancel></div>
+  <form class="pkg-copy-panel" id="package-copy-form" role="dialog" aria-modal="true" aria-labelledby="package-copy-title">
+    <div class="pkg-copy-head">
+      <div>
+        <span class="section-kicker">container registry</span>
+        <h2 id="package-copy-title">Copy image</h2>
+      </div>
+      <button class="pkg-copy-close" id="package-copy-close" type="button" aria-label="Close">&times;</button>
+    </div>
+    <p class="pkg-copy-lede">Copies the manifests and layers from the source tag to another configured registry. Multi-platform indexes are preserved.</p>
+    <div class="pkg-copy-grid">
+      <label class="pkg-copy-field pkg-copy-field-wide">
+        <span>Source image</span>
+        <input id="package-copy-source" type="text" readonly>
+      </label>
+      <label class="pkg-copy-field">
+        <span>Source tag</span>
+        <input id="package-copy-source-tag" type="text" list="package-copy-source-tags" autocomplete="off" spellcheck="false">
+        <datalist id="package-copy-source-tags"></datalist>
+      </label>
+      <label class="pkg-copy-field">
+        <span>Target registry</span>
+        <select id="package-copy-registry"></select>
+      </label>
+      <label class="pkg-copy-field pkg-copy-field-wide">
+        <span>Target repository</span>
+        <input id="package-copy-repository" type="text" autocomplete="off" spellcheck="false">
+      </label>
+      <label class="pkg-copy-field">
+        <span>Target tag</span>
+        <input id="package-copy-target-tag" type="text" autocomplete="off" spellcheck="false">
+      </label>
+    </div>
+    <div class="pkg-copy-preview">
+      <span>Destination</span>
+      <code id="package-copy-preview"></code>
+    </div>
+    <p class="pkg-copy-warning">An existing target tag is replaced. Source and target credentials are read from <code>container_registries</code>.</p>
+    <p class="pkg-copy-error" id="package-copy-error" hidden></p>
+    <div class="pkg-copy-actions">
+      <button class="ghost" id="package-copy-cancel" type="button">Cancel</button>
+      <button class="primary" id="package-copy-confirm" type="submit">Copy image</button>
+    </div>
+  </form>
+</div>
+{{end}}
 {{template "foot" .}}
 {{end}}

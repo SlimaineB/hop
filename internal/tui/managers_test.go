@@ -206,3 +206,20 @@ func TestPackagesRegistryModeAndSave(t *testing.T) {
 		t.Fatalf("status = %q", got.status)
 	}
 }
+
+func TestRegistriesManagerStartsInRegistryMode(t *testing.T) {
+	model := NewRegistries(PackageOptions{
+		Registries: []RegistryItem{{Name: "ghcr", Host: "ghcr.io", Type: "ghcr"}},
+	})
+	updated, _ := model.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	view := updated.View()
+	for _, needle := range []string{"hop · registries", "REGISTRIES", "ghcr", "esc quits"} {
+		if !strings.Contains(view, needle) {
+			t.Fatalf("view missing %q: %q", needle, view)
+		}
+	}
+	updated, _ = updated.Update(keyRunes("a"))
+	if got := updated.(PackagesModel); got.registryForm == nil {
+		t.Fatal("a did not open the registry form")
+	}
+}

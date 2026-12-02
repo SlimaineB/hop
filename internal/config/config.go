@@ -1151,8 +1151,9 @@ files:
 #      root: /var/log
 
 # S3 sources for 'hop s3'. Each source talks to the S3 API through the AWS SDK;
-# without a bucket it lists every bucket. Sources declared here are merged with
-# the profiles discovered in ~/.aws (falling back to default credentials).
+# use buckets for a static bucket list, bucket for one pinned bucket, or neither
+# to list every bucket. Sources declared here are merged with the profiles
+# discovered in ~/.aws (falling back to default credentials).
 s3:
   timeout: 8s
   sources: []
@@ -1163,7 +1164,8 @@ s3:
 #      region: eu-west-3
 #      # endpoint: "https://minio.example.com"   # S3-compatible storage
 #      # path_style: true                       # force path-style addressing
-#      # bucket: artifacts                      # optional: list one bucket
+#      # buckets: [artifacts, backups, logs]    # optional: static bucket list
+#      # bucket: artifacts                     # optional: pin one bucket
 #    - name: backup
 #      profile: backup
 #      bucket: backups

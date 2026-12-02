@@ -142,6 +142,7 @@
     const parts = [source.name, typeLabel(source.type) + " source"];
     if (source.env) parts.push(source.env + " env");
     if (source.bucket) parts.push("bucket " + source.bucket);
+    if (Array.isArray(source.buckets) && source.buckets.length) parts.push("buckets " + source.buckets.join(", "));
     return parts.join(" · ");
   }
 
@@ -309,7 +310,7 @@
     const st = state.zones[zone];
     if (st.backend !== "s3" || !isRoot(zone) || !searchTerms(st.filter).length) return false;
     const info = sourceInfo(st.source);
-    return !(info && info.bucket);
+    return !(info && (info.bucket || (Array.isArray(info.buckets) && info.buckets.length)));
   }
 
   function loadS3Buckets() {

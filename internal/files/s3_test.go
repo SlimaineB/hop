@@ -349,3 +349,21 @@ func TestNewS3FiltersDiscoveredProfiles(t *testing.T) {
 		t.Fatalf("sources = %+v", names)
 	}
 }
+
+func TestS3StaticBucketList(t *testing.T) {
+	source := newTestS3Source(t, "http://127.0.0.1:1")
+	source.buckets = []string{"artifacts", "backups"}
+	entries, err := source.List(context.Background(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 2 || entries[0].Name != "artifacts" || entries[1].Name != "backups" {
+		t.Fatalf("entries = %+v", entries)
+	}
+	if !entries[0].IsDir || entries[0].Bucket != "artifacts" {
+		t.Fatalf("entry = %+v", entries[0])
+	}
+	if got := source.Buckets(); len(got) != 2 || got[0] != "artifacts" {
+		t.Fatalf("buckets = %+v", got)
+	}
+}

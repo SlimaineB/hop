@@ -18,6 +18,30 @@
   const statsEl = document.getElementById("stats");
   const source = (tagInput.getAttribute("data-sources") || "").trim();
   const emptyHint = (resultsBody && resultsBody.getAttribute("data-empty-hint")) || "";
+  const packageCopy = {
+    modal: document.getElementById("package-copy-modal"),
+    form: document.getElementById("package-copy-form"),
+    source: document.getElementById("package-copy-source"),
+    sourceTag: document.getElementById("package-copy-source-tag"),
+    sourceTags: document.getElementById("package-copy-source-tags"),
+    registry: document.getElementById("package-copy-registry"),
+    repository: document.getElementById("package-copy-repository"),
+    targetTag: document.getElementById("package-copy-target-tag"),
+    preview: document.getElementById("package-copy-preview"),
+    error: document.getElementById("package-copy-error"),
+    confirm: document.getElementById("package-copy-confirm"),
+    cancel: document.getElementById("package-copy-cancel"),
+    close: document.getElementById("package-copy-close"),
+    sourceBase: "",
+    sourceRegistry: "",
+    registries: [],
+    loaded: false,
+    loading: null,
+    busy: false,
+    targetTagTouched: false,
+    controller: null,
+    returnFocus: null
+  };
   const providerData = document.getElementById("provider-data");
   const providerTabs = document.getElementById("provider-tabs");
   const configuredProviders = [];
@@ -263,6 +287,7 @@
 
   async function runSearch(options) {
     const opts = options || {};
+    if (source === "registries") return runRegistrySearch(opts);
     if (!opts.silent) commitInput();
     const query = queryString();
     if (state.controller) state.controller.abort();
@@ -301,6 +326,66 @@
       if (error.name === "AbortError") return;
       if (opts.quiet) {
         helpers.toast("Live refresh failed: " + (error.message || "error"), true);
+      } else {
+        showError(error);
+      }
+    } finally {
+      if (state.controller === controller && !opts.quiet) setBusy(false);
+    }
+  }
+
+  async function runRegistrySearch(opts) {
+    if (!opts.silent) commitInput();
+    const query = queryString();
+    if (state.controller) state.controller.abort();
+    const controller = new AbortController();
+    state.controller = controller;
+    if (!opts.quiet) {
+      setBusy(true);
+      showSkeleton();
+      state.pages = {};
+    }
+    state.lastQuery = query;
+    const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
+    try {
+      const response = await fetch("/api/registries", {
+        signal: controller.signal,
+        headers: { Accept: "application/json" }
+      });
+      const data = await response.json().catch(function () { return {}; });
+      if (!response.ok) throw new Error(data.error || "HTTP " + response.status);
+      const items = (Array.isArray(data.registries) ? data.registries : []).map(function (entry) {
+        return {
+          title: entry.name || entry.host,
+          subtitle: entry.host,
+          badge: entry.type || "registry",
+          meta: { host: entry.host, type: entry.type || "registry" },
+          copy: entry.host,
+          payload: { registry: entry }
+        };
+      }).filter(function (item) {
+        if (!terms.length) return true;
+        const haystack = (item.title + " " + item.subtitle + " " + (item.badge || "")).toLowerCase();
+        return terms.every(function (term) { return haystack.indexOf(term) >= 0; });
+      });
+      const result = {
+        sections: [{
+          id: "registries",
+          kind: "registries",
+          title: "Container registries",
+          items: items,
+          total: items.length
+        }],
+        total: items.length,
+        duration: 0
+      };
+      state.lastResult = result;
+      renderResponse(result, query);
+      updateURL(query);
+    } catch (error) {
+      if (error.name === "AbortError") return;
+      if (opts.quiet) {
+        helpers.toast("Registry refresh failed: " + (error.message || "error"), true);
       } else {
         showError(error);
       }
@@ -644,6 +729,9 @@
       case "packages":
         body = state.view === "cards" ? packageGrid(slice) : packageList(slice);
         break;
+      case "registries":
+        body = state.view === "cards" ? genericGrid(slice) : genericTable(slice);
+        break;
       case "tickets":
         body = state.view === "cards" ? ticketGrid(slice) : ticketList(slice);
         break;
@@ -717,7 +805,7 @@
         '<td class="hide-sm mono">' + h(image.registry || "—") + "</td>" +
         '<td class="hide-sm">' + (image.provider ? '<span class="badge">' + h(image.provider) + "</span>" : "—") + "</td>" +
         "<td>" + (tags || "—") + "</td>" +
-        '<td><div class="row-actions">' + copyButton(image.pull, "Copy docker pull") + "</div></td></tr>";
+        '<td><div class="row-actions">' + packageCopyButton(image) + copyButton(image.pull, "Copy docker pull") + "</div></td></tr>";
     });
     return html + "</tbody></table></div>";
   }
@@ -770,6 +858,17 @@
       '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">' +
       '<rect x="9" y="9" width="11" height="11" rx="2"></rect>' +
       '<path d="M5 15V5a2 2 0 0 1 2-2h10"></path></svg></button>';
+  }
+
+  function packageCopyButton(image) {
+    if (!packageCopy.modal) return "";
+    const tags = (image.tags || []).join(" ");
+    return '<button class="ghost small" type="button" data-package-copy' +
+      ' title="Copy image to another registry"' +
+      ' data-registry="' + h(image.registry || "") + '"' +
+      ' data-repository="' + h(image.repository || "") + '"' +
+      ' data-tags="' + h(tags) + '"' +
+      ' data-reference="' + h(image.reference || "") + '">Copy</button>';
   }
 
   function podStatusClass(pod) {
@@ -1074,7 +1173,7 @@
         (image.provider ? '<span class="badge">' + h(image.provider) + "</span>" : "") + "</div>" +
         '<div class="card-sub"><span class="mono">' + h(image.registry + "/" + image.repository) + "</span></div>" +
         (tags ? '<div class="tag-list">' + tags + "</div>" : "") +
-        '<div class="card-actions">' + copyButton(image.pull, "Copy docker pull") + "</div>" +
+        '<div class="card-actions">' + packageCopyButton(image) + copyButton(image.pull, "Copy docker pull") + "</div>" +
         "</article>";
     });
     return html + "</div>";
@@ -1185,6 +1284,236 @@
     return slash >= 0 ? value.slice(slash + 1) : value;
   }
 
+  function packageCopyBase(registry, repository) {
+    const host = String(registry || "").trim().replace(/\/+$/, "");
+    const repo = String(repository || "").trim().replace(/^\/+/, "");
+    if (!host || !repo) return "";
+    return host + "/" + repo;
+  }
+
+  function packageCopyGuessTag(reference, tags) {
+    if (tags.length) return tags.indexOf("latest") >= 0 ? "latest" : tags[0];
+    const value = String(reference || "").trim();
+    if (!value || value.indexOf("@") >= 0) return "latest";
+    const slash = value.lastIndexOf("/");
+    const colon = value.lastIndexOf(":");
+    if (colon > slash) return value.slice(colon + 1) || "latest";
+    return "latest";
+  }
+
+  function setPackageCopyError(message) {
+    if (!packageCopy.error) return;
+    packageCopy.error.textContent = message || "";
+    packageCopy.error.hidden = !message;
+  }
+
+  function refreshPackageCopy() {
+    if (!packageCopy.modal) return;
+    const sourceTag = String(packageCopy.sourceTag.value || "").trim();
+    packageCopy.source.value = packageCopy.sourceBase
+      ? packageCopy.sourceBase + (sourceTag ? ":" + sourceTag : "")
+      : "";
+    const host = String(packageCopy.registry.value || "").trim().replace(/\/+$/, "");
+    const repository = String(packageCopy.repository.value || "").trim().replace(/^\/+/, "");
+    const targetTag = String(packageCopy.targetTag.value || "").trim();
+    packageCopy.preview.textContent = host && repository && targetTag
+      ? host + "/" + repository + ":" + targetTag
+      : "Choose a registry, repository and tag";
+  }
+
+  function fillPackageCopyRegistries(preferredHost) {
+    if (!packageCopy.registry) return;
+    packageCopy.registry.innerHTML = "";
+    if (!packageCopy.registries.length) {
+      const option = document.createElement("option");
+      option.value = "";
+      option.textContent = "No registries configured";
+      packageCopy.registry.appendChild(option);
+      packageCopy.registry.disabled = true;
+      refreshPackageCopy();
+      return;
+    }
+    packageCopy.registry.disabled = false;
+    packageCopy.registries.forEach(function (entry) {
+      const option = document.createElement("option");
+      option.value = entry.host;
+      option.textContent = entry.name && entry.name !== entry.host
+        ? entry.name + " · " + entry.host
+        : entry.host;
+      packageCopy.registry.appendChild(option);
+    });
+    const preferred = packageCopy.registries.find(function (entry) {
+      return entry.host !== preferredHost;
+    }) || packageCopy.registries[0];
+    packageCopy.registry.value = preferred.host;
+    refreshPackageCopy();
+  }
+
+  function loadPackageCopyRegistries(preferredHost) {
+    if (!packageCopy.modal) return Promise.resolve();
+    if (packageCopy.loaded) {
+      fillPackageCopyRegistries(preferredHost);
+      return Promise.resolve();
+    }
+    if (packageCopy.loading) {
+      return packageCopy.loading.then(function () {
+        fillPackageCopyRegistries(preferredHost);
+      });
+    }
+    packageCopy.registry.disabled = true;
+    packageCopy.registry.innerHTML = '<option value="">Loading registries…</option>';
+    packageCopy.loading = fetch("/api/registries", {
+      headers: { Accept: "application/json" }
+    }).then(function (response) {
+      return response.json().catch(function () { return {}; }).then(function (data) {
+        if (!response.ok) throw new Error(data.error || "HTTP " + response.status);
+        return data;
+      });
+    }).then(function (data) {
+      packageCopy.registries = Array.isArray(data.registries) ? data.registries : [];
+      packageCopy.loaded = true;
+      fillPackageCopyRegistries(preferredHost);
+    }).then(function () {
+      packageCopy.loading = null;
+    }, function (error) {
+      packageCopy.loading = null;
+      throw error;
+    });
+    return packageCopy.loading;
+  }
+
+  function setPackageCopyBusy(busy) {
+    packageCopy.busy = busy;
+    if (packageCopy.confirm) {
+      packageCopy.confirm.disabled = busy;
+      packageCopy.confirm.textContent = busy ? "Copying…" : "Copy image";
+    }
+  }
+
+  function openPackageCopy(button) {
+    if (!packageCopy.modal) return;
+    const registry = String(button.getAttribute("data-registry") || "").trim();
+    const repository = String(button.getAttribute("data-repository") || "").trim();
+    const reference = String(button.getAttribute("data-reference") || "").trim();
+    const tags = String(button.getAttribute("data-tags") || "").split(/\s+/).filter(Boolean);
+    const tag = packageCopyGuessTag(reference, tags);
+    packageCopy.sourceBase = packageCopyBase(registry, repository);
+    packageCopy.sourceRegistry = registry;
+    packageCopy.targetTagTouched = false;
+    packageCopy.sourceTag.value = tag;
+    packageCopy.sourceTags.innerHTML = tags.map(function (value) {
+      return '<option value="' + h(value) + '"></option>';
+    }).join("");
+    packageCopy.repository.value = repository;
+    packageCopy.targetTag.value = tag;
+    packageCopy.returnFocus = document.activeElement;
+    setPackageCopyError("");
+    fillPackageCopyRegistries(registry);
+    refreshPackageCopy();
+    packageCopy.modal.hidden = false;
+    document.body.classList.add("pkg-copy-open");
+    loadPackageCopyRegistries(registry).catch(function (error) {
+      setPackageCopyError("Cannot load registries: " + (error.message || String(error)));
+    });
+    setTimeout(function () { packageCopy.sourceTag.focus(); }, 20);
+  }
+
+  function closePackageCopy() {
+    if (!packageCopy.modal || packageCopy.modal.hidden) return;
+    if (packageCopy.controller) {
+      packageCopy.controller.abort();
+      packageCopy.controller = null;
+    }
+    setPackageCopyBusy(false);
+    packageCopy.modal.hidden = true;
+    document.body.classList.remove("pkg-copy-open");
+    if (packageCopy.returnFocus && typeof packageCopy.returnFocus.focus === "function") {
+      packageCopy.returnFocus.focus();
+    }
+    packageCopy.returnFocus = null;
+    setPackageCopyError("");
+  }
+
+  function submitPackageCopy(event) {
+    event.preventDefault();
+    if (!packageCopy.modal || packageCopy.busy) return;
+    const sourceRef = String(packageCopy.source.value || "").trim();
+    const host = String(packageCopy.registry.value || "").trim().replace(/\/+$/, "");
+    const repository = String(packageCopy.repository.value || "").trim().replace(/^\/+/, "");
+    const tag = String(packageCopy.targetTag.value || "").trim();
+    if (!sourceRef || !host || !repository || !tag) {
+      setPackageCopyError("Choose a target registry, repository and tag.");
+      return;
+    }
+    if (!/^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$/.test(tag)) {
+      setPackageCopyError("Target tag is invalid.");
+      return;
+    }
+    if (/\s/.test(repository)) {
+      setPackageCopyError("Target repository cannot contain spaces.");
+      return;
+    }
+    const destination = host + "/" + repository + ":" + tag;
+    if (sourceRef === destination) {
+      setPackageCopyError("Source and destination are the same image.");
+      return;
+    }
+    setPackageCopyError("");
+    setPackageCopyBusy(true);
+    packageCopy.controller = new AbortController();
+    fetch("/api/packages/copy", {
+      method: "POST",
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify({ source: sourceRef, destination: destination }),
+      signal: packageCopy.controller.signal
+    }).then(function (response) {
+      return response.json().catch(function () { return {}; }).then(function (data) {
+        if (!response.ok) throw new Error(data.error || "HTTP " + response.status);
+        return data;
+      });
+    }).then(function (data) {
+      packageCopy.controller = null;
+      setPackageCopyBusy(false);
+      closePackageCopy();
+      helpers.toast("Copied to " + (data.destination || destination));
+    }).catch(function (error) {
+      packageCopy.controller = null;
+      setPackageCopyBusy(false);
+      if (error.name === "AbortError") return;
+      setPackageCopyError(error.message || String(error));
+    });
+  }
+
+  function bindPackageCopy() {
+    if (!packageCopy.modal) return;
+    resultsBody.addEventListener("click", function (event) {
+      const button = event.target && event.target.closest ? event.target.closest("[data-package-copy]") : null;
+      if (!button) return;
+      openPackageCopy(button);
+    });
+    packageCopy.form.addEventListener("submit", submitPackageCopy);
+    packageCopy.cancel.addEventListener("click", closePackageCopy);
+    packageCopy.close.addEventListener("click", closePackageCopy);
+    packageCopy.modal.querySelector("[data-package-copy-cancel]").addEventListener("click", closePackageCopy);
+    packageCopy.sourceTag.addEventListener("input", function () {
+      if (!packageCopy.targetTagTouched) packageCopy.targetTag.value = String(packageCopy.sourceTag.value || "").trim();
+      refreshPackageCopy();
+    });
+    packageCopy.targetTag.addEventListener("input", function () {
+      packageCopy.targetTagTouched = true;
+      refreshPackageCopy();
+    });
+    packageCopy.registry.addEventListener("change", refreshPackageCopy);
+    packageCopy.repository.addEventListener("input", refreshPackageCopy);
+    document.addEventListener("keydown", function (event) {
+      if (event.key === "Escape" && !packageCopy.modal.hidden) {
+        event.preventDefault();
+        closePackageCopy();
+      }
+    });
+    loadPackageCopyRegistries("").catch(function () {});
+  }
+
   function renderEmpty(query) {
     const message = emptyHint || (query
       ? "No source matches these tags. Try fewer constraints or a partial name."
@@ -1251,6 +1580,7 @@
     bindViewToggle();
     bindPager();
     bindProviderTabs();
+    bindPackageCopy();
     runSearch();
     setTimeout(focusInput, 80);
   }

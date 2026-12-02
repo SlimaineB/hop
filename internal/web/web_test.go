@@ -118,6 +118,7 @@ func TestDomainPagesExposeProviders(t *testing.T) {
 	}{
 		{"/kubernetes", `data-page-config="kubeconfigs,kube_contexts"`},
 		{"/git", `data-page-config-add="git_repos"`},
+		{"/registries", `data-page-config-add="container_registries"`},
 		{"/packages", `data-page-config-add="packages_images"`},
 		{"/tickets", `data-page-config-add="providers"`},
 	}

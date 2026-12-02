@@ -60,3 +60,21 @@ func TestNormalizeS3Env(t *testing.T) {
 		}
 	}
 }
+
+func TestNormalizeS3Buckets(t *testing.T) {
+	cfg := &Config{S3: S3Files{Sources: []S3SourceConfig{
+		{Name: "static", Buckets: []string{" artifacts ", "/backups/", "artifacts", ""}},
+		{Name: "mixed", Bucket: "legacy", Buckets: []string{"next"}},
+	}}}
+	cfg.Normalize()
+	if got := cfg.S3.Sources[0].Buckets; len(got) != 2 || got[0] != "artifacts" || got[1] != "backups" {
+		t.Fatalf("buckets = %+v", got)
+	}
+	if cfg.S3.Sources[0].Bucket != "" {
+		t.Fatalf("bucket = %q", cfg.S3.Sources[0].Bucket)
+	}
+	mixed := cfg.S3.Sources[1]
+	if mixed.Bucket != "" || len(mixed.Buckets) != 2 || mixed.Buckets[0] != "legacy" || mixed.Buckets[1] != "next" {
+		t.Fatalf("mixed = %+v", mixed)
+	}
+}

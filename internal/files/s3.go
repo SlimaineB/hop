@@ -28,6 +28,7 @@ import (
 type S3 struct {
 	name      string
 	bucket    string
+	buckets   []string
 	prefix    string
 	profile   string
 	env       string
@@ -43,6 +44,7 @@ func NewS3Source(source config.S3SourceConfig) *S3 {
 	return &S3{
 		name:      source.Name,
 		bucket:    source.Bucket,
+		buckets:   append([]string(nil), source.Buckets...),
 		prefix:    source.Prefix,
 		profile:   source.Profile,
 		env:       s3SourceEnv(source),
@@ -127,9 +129,12 @@ func (s *S3) Type() string { return "s3" }
 // from its profile/name.
 func (s *S3) Env() string { return s.env }
 
-// Bucket returns the pinned bucket, or an empty string when the source lists
-// every bucket in the account.
+// Bucket returns the pinned bucket, or an empty string when the source uses a
+// static bucket list or lists every bucket in the account.
 func (s *S3) Bucket() string { return s.bucket }
+
+// Buckets returns the configured static bucket list, if any.
+func (s *S3) Buckets() []string { return append([]string(nil), s.buckets...) }
 
 func (s *S3) Join(base, name string) string { return joinPath(base, name) }
 
@@ -221,6 +226,20 @@ func (s *S3) List(ctx context.Context, rel string) ([]Entry, error) {
 }
 
 func (s *S3) listBuckets(ctx context.Context) ([]Entry, error) {
+	if len(s.buckets) > 0 {
+		entries := make([]Entry, 0, len(s.buckets))
+		for _, name := range s.buckets {
+			entries = append(entries, Entry{
+				Source: s.name,
+				Type:   s.Type(),
+				Path:   name,
+				Name:   name,
+				IsDir:  true,
+				Bucket: name,
+			})
+		}
+		return entries, nil
+	}
 	client, err := s.getClient()
 	if err != nil {
 		return nil, err

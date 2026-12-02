@@ -133,7 +133,7 @@ func (a *App) newS3Command() *cobra.Command {
 browser over local, SSH and S3 sources, use 'hop files'; buckets appear there
 as directories. This command stays S3-focused and keeps 'profiles'. With no
 's3.sources', hop discovers the profiles in ~/.aws and queries all of them in
-parallel. Sources can pin a profile, region, endpoint or a single bucket.
+parallel. Sources can pin a profile, region, endpoint, one bucket, or a static bucket list.
 
 Examples:
   hop s3                              list every profile and bucket
