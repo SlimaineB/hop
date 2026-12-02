@@ -55,6 +55,7 @@ type issue struct {
 
 type issuePage struct {
 	Values []issue `json:"values"`
+	Next   string  `json:"next"`
 }
 
 func New(id string, cfg config.ProviderConfig) (providers.TicketProvider, error) {
@@ -194,9 +195,6 @@ func (p *Provider) URL(key string) string {
 
 func (p *Provider) Search(ctx context.Context, query string, limit int) ([]providers.Ticket, error) {
 	if limit <= 0 {
-		limit = 10
-	}
-	if limit > 50 {
 		limit = 50
 	}
 	query = strings.ToLower(strings.TrimSpace(query))
@@ -211,21 +209,18 @@ func (p *Provider) Search(ctx context.Context, query string, limit int) ([]provi
 	tickets := make([]providers.Ticket, 0, limit)
 	successes := 0
 	var lastErr error
+	searchLimit := limit
+	if query != "" {
+		searchLimit = min(limit*5, 500)
+	}
 	for _, project := range projects {
-		params := url.Values{}
-		params.Set("pagelen", strconv.Itoa(limit))
-		params.Set("sort", "-updated_on")
-		var page issuePage
-		endpoint := p.apiURL + "/repositories/" + escapeProject(project) + "/issues?" + params.Encode()
-		if err := p.do(ctx, http.MethodGet, endpoint, nil, &page); err != nil {
+		items, err := p.searchProject(ctx, project, query, searchLimit)
+		if err != nil {
 			lastErr = err
 			continue
 		}
 		successes++
-		for _, item := range page.Values {
-			if query != "" && !strings.Contains(strings.ToLower(item.Title+" "+item.Content.Raw), query) {
-				continue
-			}
+		for _, item := range items {
 			ticket := p.ticket(item, project)
 			key := ticket.Provider + "|" + ticket.Key
 			if seen[key] {
@@ -245,6 +240,42 @@ func (p *Provider) Search(ctx context.Context, query string, limit int) ([]provi
 		tickets = tickets[:limit]
 	}
 	return tickets, nil
+}
+
+func (p *Provider) searchProject(ctx context.Context, project, query string, limit int) ([]issue, error) {
+	params := url.Values{}
+	params.Set("pagelen", strconv.Itoa(min(50, limit)))
+	params.Set("sort", "-updated_on")
+	endpoint := p.apiURL + "/repositories/" + escapeProject(project) + "/issues?" + params.Encode()
+	items := make([]issue, 0, limit)
+	for endpoint != "" && len(items) < limit {
+		var page issuePage
+		if err := p.do(ctx, http.MethodGet, endpoint, nil, &page); err != nil {
+			return nil, err
+		}
+		for _, item := range page.Values {
+			if query != "" && !strings.Contains(strings.ToLower(item.Title+" "+item.Content.Raw), query) {
+				continue
+			}
+			items = append(items, item)
+			if len(items) >= limit {
+				break
+			}
+		}
+		if page.Next == "" || len(page.Values) == 0 {
+			break
+		}
+		base, err := url.Parse(endpoint)
+		if err != nil {
+			break
+		}
+		next, err := url.Parse(page.Next)
+		if err != nil {
+			break
+		}
+		endpoint = base.ResolveReference(next).String()
+	}
+	return items, nil
 }
 
 func (p *Provider) Get(ctx context.Context, key string) (providers.Ticket, error) {
@@ -304,12 +335,13 @@ func (p *Provider) ticket(item issue, project string) providers.Ticket {
 		target = p.baseURL + "/" + escapeProject(project) + "/issues/" + strconv.Itoa(item.ID)
 	}
 	return providers.Ticket{
-		Provider: p.id,
-		Key:      key,
-		Title:    item.Title,
-		Status:   item.State,
-		URL:      target,
-		Updated:  item.UpdatedOn,
+		Provider:    p.id,
+		Key:         key,
+		Title:       item.Title,
+		Description: strings.TrimSpace(item.Content.Raw),
+		Status:      item.State,
+		URL:         target,
+		Updated:     item.UpdatedOn,
 	}
 }
 

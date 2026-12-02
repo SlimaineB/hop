@@ -919,10 +919,13 @@
       test.className = "ghost page-config-test";
       test.textContent = "Test connection";
       test.disabled = state.saving;
+      const testResult = document.createElement("span");
+      testResult.className = "page-config-test-result";
       test.addEventListener("click", function () {
-        testForm(section, form, test);
+        testForm(section, form, test, testResult);
       });
       actions.appendChild(test);
+      actions.appendChild(testResult);
     }
     const cancel = document.createElement("button");
     cancel.type = "button";
@@ -953,14 +956,14 @@
     formHost.appendChild(form);
   }
 
-  function testForm(section, form, button) {
+  function testForm(section, form, button, resultNode) {
     if (state.saving) return;
     const item = collect(form, section);
     const label = item.name || section.title || "entry";
     const original = button.textContent;
     button.disabled = true;
     button.textContent = "Testing…";
-    setMessage("Testing " + label + "…", "");
+    setTestResult(resultNode, "Testing " + label + "…", "");
     requestJSON("/api/config/test", {
       method: "POST",
       headers: { Accept: "application/json", "Content-Type": "application/json" },
@@ -971,13 +974,19 @@
         button.textContent = original;
         const detail = result.detail ? " · " + result.detail : "";
         const latency = result.latency_ms ? " · " + result.latency_ms + "ms" : "";
-        setMessage(result.message + detail + latency, result.ok ? "ok" : "err");
+        setTestResult(resultNode, result.message + detail + latency, result.ok ? "ok" : "err");
       })
       .catch(function (error) {
         button.disabled = state.saving;
         button.textContent = original;
-        setMessage(error.message, "err");
+        setTestResult(resultNode, error.message, "err");
       });
+  }
+
+  function setTestResult(node, text, tone) {
+    if (!node) return;
+    node.textContent = text || "";
+    node.className = "page-config-test-result" + (tone ? " " + tone : "");
   }
 
   function collect(form, section) {

@@ -62,10 +62,11 @@ type Sources struct {
 }
 
 type Packages struct {
-	Images   []string `yaml:"images,omitempty"`
-	CacheTTL Duration `yaml:"cache_ttl,omitempty"`
-	Timeout  Duration `yaml:"timeout,omitempty"`
-	TagLimit int      `yaml:"tag_limit,omitempty"`
+	Images     []string         `yaml:"images,omitempty"`
+	Registries []RegistryConfig `yaml:"registries,omitempty"`
+	CacheTTL   Duration         `yaml:"cache_ttl,omitempty"`
+	Timeout    Duration         `yaml:"timeout,omitempty"`
+	TagLimit   int              `yaml:"tag_limit,omitempty"`
 }
 
 type RegistryConfig struct {

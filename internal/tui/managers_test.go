@@ -100,6 +100,61 @@ func TestTicketsEmptyViewAndCreate(t *testing.T) {
 	}
 }
 
+func TestTicketsInitialSearchLoadsRecentAndShowsDetail(t *testing.T) {
+	var searched string
+	model := NewTickets(TicketOptions{
+		Search: func(query string) ([]TicketItem, error) {
+			searched = query
+			return []TicketItem{{
+				Provider:    "jira",
+				Key:         "OPS-123",
+				Title:       "Checkout timeout",
+				Description: "Payments are timing out after the deploy.",
+				Status:      "In Progress",
+				URL:         "https://jira.example.test/browse/OPS-123",
+				Updated:     "2026-12-02T10:00:00Z",
+			}}, nil
+		},
+	})
+	cmd := model.Init()
+	if cmd == nil {
+		t.Fatal("initial search was not started")
+	}
+	updated, _ := model.Update(cmd())
+	if searched != "" {
+		t.Fatalf("initial search query = %q", searched)
+	}
+	view := updated.View()
+	for _, needle := range []string{"OPS-123", "Payments are timing out", "https://jira.example.test/browse/OPS-123"} {
+		if !strings.Contains(view, needle) {
+			t.Fatalf("view missing %q: %q", needle, view)
+		}
+	}
+}
+
+func TestTicketsSearchFromInput(t *testing.T) {
+	var searched string
+	model := NewTickets(TicketOptions{
+		Search: func(query string) ([]TicketItem, error) {
+			searched = query
+			return []TicketItem{{Provider: "jira", Key: "OPS-1", Title: "Checkout timeout"}}, nil
+		},
+	})
+	updated, _ := model.Update(keyRunes("/"))
+	updated, _ = updated.Update(keyRunes("checkout"))
+	updated, cmd := updated.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if cmd == nil {
+		t.Fatal("search returned no command")
+	}
+	updated, _ = updated.Update(cmd())
+	if searched != "checkout" {
+		t.Fatalf("searched = %q", searched)
+	}
+	if got := updated.(TicketsModel); len(got.hits) != 1 || got.hits[0].Key != "OPS-1" {
+		t.Fatalf("hits = %+v", got.hits)
+	}
+}
+
 func TestContainersEmptyView(t *testing.T) {
 	model := NewContainers(ContainerOptions{EmptyHint: "docker daemon unavailable"})
 	updated, _ := model.Update(tea.WindowSizeMsg{Width: 120, Height: 40})

@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"path"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 
@@ -143,39 +144,50 @@ func (p *Provider) URL(key string) string {
 
 func (p *Provider) Search(ctx context.Context, query string, limit int) ([]providers.Ticket, error) {
 	if limit <= 0 {
-		limit = 10
-	}
-	if limit > 50 {
 		limit = 50
 	}
 	jql := p.jql(query)
-	endpoint := p.baseURL + "/rest/api/2/search?jql=" + url.QueryEscape(jql) +
-		"&maxResults=" + fmt.Sprintf("%d", limit) + "&fields=summary,status,updated"
-	var response struct {
-		Issues []struct {
-			Key    string `json:"key"`
-			Fields struct {
-				Summary string `json:"summary"`
-				Status  struct {
-					Name string `json:"name"`
-				} `json:"status"`
-				Updated string `json:"updated"`
-			} `json:"fields"`
-		} `json:"issues"`
-	}
-	if err := p.do(ctx, http.MethodGet, endpoint, nil, &response); err != nil {
-		return nil, err
-	}
-	tickets := make([]providers.Ticket, 0, len(response.Issues))
-	for _, issue := range response.Issues {
-		tickets = append(tickets, providers.Ticket{
-			Provider: p.id,
-			Key:      issue.Key,
-			Title:    issue.Fields.Summary,
-			Status:   issue.Fields.Status.Name,
-			URL:      p.URL(issue.Key),
-			Updated:  issue.Fields.Updated,
-		})
+	tickets := make([]providers.Ticket, 0, limit)
+	startAt := 0
+	for len(tickets) < limit {
+		pageSize := min(100, limit-len(tickets))
+		endpoint := p.baseURL + "/rest/api/2/search?jql=" + url.QueryEscape(jql) +
+			"&startAt=" + fmt.Sprintf("%d", startAt) +
+			"&maxResults=" + fmt.Sprintf("%d", pageSize) +
+			"&fields=summary,description,status,updated"
+		var response struct {
+			StartAt int `json:"startAt"`
+			Total   int `json:"total"`
+			Issues  []struct {
+				Key    string `json:"key"`
+				Fields struct {
+					Summary     string          `json:"summary"`
+					Description json.RawMessage `json:"description"`
+					Status      struct {
+						Name string `json:"name"`
+					} `json:"status"`
+					Updated string `json:"updated"`
+				} `json:"fields"`
+			} `json:"issues"`
+		}
+		if err := p.do(ctx, http.MethodGet, endpoint, nil, &response); err != nil {
+			return nil, err
+		}
+		for _, issue := range response.Issues {
+			tickets = append(tickets, providers.Ticket{
+				Provider:    p.id,
+				Key:         issue.Key,
+				Title:       issue.Fields.Summary,
+				Description: jiraText(issue.Fields.Description),
+				Status:      issue.Fields.Status.Name,
+				URL:         p.URL(issue.Key),
+				Updated:     issue.Fields.Updated,
+			})
+		}
+		startAt += len(response.Issues)
+		if len(tickets) >= limit || len(response.Issues) == 0 || len(response.Issues) < pageSize || (response.Total > 0 && startAt >= response.Total) {
+			break
+		}
 	}
 	return tickets, nil
 }
@@ -185,12 +197,13 @@ func (p *Provider) Get(ctx context.Context, key string) (providers.Ticket, error
 		key = normalized
 	}
 	key = strings.TrimSpace(key)
-	endpoint := p.baseURL + "/rest/api/2/issue/" + url.PathEscape(key) + "?fields=summary,status,updated"
+	endpoint := p.baseURL + "/rest/api/2/issue/" + url.PathEscape(key) + "?fields=summary,description,status,updated"
 	var response struct {
 		Key    string `json:"key"`
 		Fields struct {
-			Summary string `json:"summary"`
-			Status  struct {
+			Summary     string          `json:"summary"`
+			Description json.RawMessage `json:"description"`
+			Status      struct {
 				Name string `json:"name"`
 			} `json:"status"`
 			Updated string `json:"updated"`
@@ -200,12 +213,13 @@ func (p *Provider) Get(ctx context.Context, key string) (providers.Ticket, error
 		return providers.Ticket{}, err
 	}
 	return providers.Ticket{
-		Provider: p.id,
-		Key:      response.Key,
-		Title:    response.Fields.Summary,
-		Status:   response.Fields.Status.Name,
-		URL:      p.URL(response.Key),
-		Updated:  response.Fields.Updated,
+		Provider:    p.id,
+		Key:         response.Key,
+		Title:       response.Fields.Summary,
+		Description: jiraText(response.Fields.Description),
+		Status:      response.Fields.Status.Name,
+		URL:         p.URL(response.Key),
+		Updated:     response.Fields.Updated,
 	}, nil
 }
 
@@ -311,6 +325,46 @@ func (p *Provider) jql(query string) string {
 		return "ORDER BY updated DESC"
 	}
 	return strings.Join(clauses, " AND ") + " ORDER BY updated DESC"
+}
+
+func jiraText(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	var text string
+	if err := json.Unmarshal(raw, &text); err == nil {
+		return strings.TrimSpace(text)
+	}
+	var value any
+	if err := json.Unmarshal(raw, &value); err != nil {
+		return ""
+	}
+	parts := make([]string, 0, 8)
+	collectJiraText(value, &parts)
+	return strings.Join(parts, " ")
+}
+
+func collectJiraText(value any, parts *[]string) {
+	switch item := value.(type) {
+	case map[string]any:
+		if text, ok := item["text"].(string); ok && strings.TrimSpace(text) != "" {
+			*parts = append(*parts, strings.TrimSpace(text))
+		}
+		keys := make([]string, 0, len(item))
+		for key := range item {
+			if key != "text" {
+				keys = append(keys, key)
+			}
+		}
+		sort.Strings(keys)
+		for _, key := range keys {
+			collectJiraText(item[key], parts)
+		}
+	case []any:
+		for _, child := range item {
+			collectJiraText(child, parts)
+		}
+	}
 }
 
 func cleanProjects(values []string) []string {

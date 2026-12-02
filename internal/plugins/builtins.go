@@ -462,7 +462,14 @@ func (s *ticketSource) Search(ctx context.Context, query plugin.Query) (plugin.R
 	if len(terms) == 0 {
 		return plugin.Result{ID: s.ID(), Title: s.Title(), Kind: s.Kind()}, nil
 	}
-	tickets, err := s.searchTickets(ctx, terms)
+	limit := query.Limit
+	if limit <= 0 {
+		limit = 20
+	}
+	if limit > 200 {
+		limit = 200
+	}
+	tickets, err := s.searchTickets(ctx, terms, limit)
 	if err != nil {
 		return plugin.Result{}, err
 	}
@@ -489,8 +496,8 @@ func (s *ticketSource) Search(ctx context.Context, query plugin.Query) (plugin.R
 	return plugin.Result{ID: s.ID(), Title: s.Title(), Kind: s.Kind(), Items: items, Total: len(items)}, nil
 }
 
-func (s *ticketSource) searchTickets(ctx context.Context, terms []string) ([]providers.Ticket, error) {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+func (s *ticketSource) searchTickets(ctx context.Context, terms []string, limit int) ([]providers.Ticket, error) {
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	if len(terms) == 1 {
 		if matches := s.providers.DetectKey(terms[0]); len(matches) > 0 {
@@ -503,7 +510,7 @@ func (s *ticketSource) searchTickets(ctx context.Context, terms []string) ([]pro
 	var tickets []providers.Ticket
 	var failures []string
 	for _, provider := range s.providers.All() {
-		found, err := provider.Search(ctx, query, 5)
+		found, err := provider.Search(ctx, query, limit)
 		if err != nil {
 			failures = append(failures, provider.ID()+": "+err.Error())
 			continue
@@ -511,13 +518,10 @@ func (s *ticketSource) searchTickets(ctx context.Context, terms []string) ([]pro
 		tickets = append(tickets, found...)
 	}
 	sort.SliceStable(tickets, func(i, j int) bool {
-		if tickets[i].Provider != tickets[j].Provider {
-			return tickets[i].Provider < tickets[j].Provider
-		}
-		return tickets[i].Key < tickets[j].Key
+		return tickets[i].Updated > tickets[j].Updated
 	})
-	if len(tickets) > 10 {
-		tickets = tickets[:10]
+	if len(tickets) > limit {
+		tickets = tickets[:limit]
 	}
 	if len(tickets) == 0 && len(failures) > 0 {
 		return nil, fmt.Errorf("%s", strings.Join(failures, "; "))

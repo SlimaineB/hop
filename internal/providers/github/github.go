@@ -40,6 +40,7 @@ type Provider struct {
 type issue struct {
 	Number        int             `json:"number"`
 	Title         string          `json:"title"`
+	Body          string          `json:"body"`
 	State         string          `json:"state"`
 	HTMLURL       string          `json:"html_url"`
 	UpdatedAt     string          `json:"updated_at"`
@@ -176,9 +177,6 @@ func (p *Provider) URL(key string) string {
 
 func (p *Provider) Search(ctx context.Context, query string, limit int) ([]providers.Ticket, error) {
 	if limit <= 0 {
-		limit = 10
-	}
-	if limit > 50 {
 		limit = 50
 	}
 	query = strings.TrimSpace(query)
@@ -243,36 +241,50 @@ func (p *Provider) Search(ctx context.Context, query string, limit int) ([]provi
 }
 
 func (p *Provider) searchScope(ctx context.Context, scope, query string, limit int) ([]issue, error) {
-	if query != "" || scope != "" {
-		parts := []string{"is:issue"}
-		if scope != "" {
-			parts = append(parts, scope)
-		}
-		if query != "" {
-			parts = append(parts, query)
+	issues := make([]issue, 0, limit)
+	for page := 1; len(issues) < limit; page++ {
+		pageSize := min(100, limit-len(issues))
+		if query != "" || scope != "" {
+			parts := []string{"is:issue"}
+			if scope != "" {
+				parts = append(parts, scope)
+			}
+			if query != "" {
+				parts = append(parts, query)
+			}
+			params := url.Values{}
+			params.Set("q", strings.Join(parts, " "))
+			params.Set("sort", "updated")
+			params.Set("order", "desc")
+			params.Set("per_page", strconv.Itoa(pageSize))
+			params.Set("page", strconv.Itoa(page))
+			var response issueSearch
+			if err := p.do(ctx, http.MethodGet, p.apiURL+"/search/issues?"+params.Encode(), nil, &response); err != nil {
+				return nil, err
+			}
+			issues = append(issues, response.Items...)
+			if len(response.Items) < pageSize {
+				break
+			}
+			continue
 		}
 		params := url.Values{}
-		params.Set("q", strings.Join(parts, " "))
+		params.Set("filter", "all")
+		params.Set("state", "all")
 		params.Set("sort", "updated")
-		params.Set("order", "desc")
-		params.Set("per_page", strconv.Itoa(limit))
-		var response issueSearch
-		if err := p.do(ctx, http.MethodGet, p.apiURL+"/search/issues?"+params.Encode(), nil, &response); err != nil {
+		params.Set("direction", "desc")
+		params.Set("per_page", strconv.Itoa(pageSize))
+		params.Set("page", strconv.Itoa(page))
+		var response []issue
+		if err := p.do(ctx, http.MethodGet, p.apiURL+"/issues?"+params.Encode(), nil, &response); err != nil {
 			return nil, err
 		}
-		return response.Items, nil
+		issues = append(issues, response...)
+		if len(response) < pageSize {
+			break
+		}
 	}
-	params := url.Values{}
-	params.Set("filter", "all")
-	params.Set("state", "all")
-	params.Set("sort", "updated")
-	params.Set("direction", "desc")
-	params.Set("per_page", strconv.Itoa(limit))
-	var response []issue
-	if err := p.do(ctx, http.MethodGet, p.apiURL+"/issues?"+params.Encode(), nil, &response); err != nil {
-		return nil, err
-	}
-	return response, nil
+	return issues, nil
 }
 
 func (p *Provider) Get(ctx context.Context, key string) (providers.Ticket, error) {
@@ -336,12 +348,13 @@ func (p *Provider) ticket(item issue, fallbackProject string) providers.Ticket {
 		target = p.baseURL + "/" + escapeProject(project) + "/issues/" + strconv.Itoa(item.Number)
 	}
 	return providers.Ticket{
-		Provider: p.id,
-		Key:      key,
-		Title:    item.Title,
-		Status:   item.State,
-		URL:      target,
-		Updated:  item.UpdatedAt,
+		Provider:    p.id,
+		Key:         key,
+		Title:       item.Title,
+		Description: strings.TrimSpace(item.Body),
+		Status:      item.State,
+		URL:         target,
+		Updated:     item.UpdatedAt,
 	}
 }
 

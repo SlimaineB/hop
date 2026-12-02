@@ -324,15 +324,19 @@ func (m MenuModel) footerView(width int) string {
 	return styleDim.Render(strings.Repeat("─", max(1, width))) + "\n" + lipgloss.NewStyle().MaxWidth(max(1, width)).Render(footer)
 }
 
+func menuHelpLine(key, description string) string {
+	return styleHelpKey.Render(padRight(key, 12)) + styleDim.Render(description)
+}
+
 func (m MenuModel) helpView() string {
 	lines := []string{
 		styleTitle.Render("hop · general menu"),
 		"",
-		styleHelpKey.Render("↑↓ / j k") + styleDim.Render("   move selection"),
-		styleHelpKey.Render("1-9") + styleDim.Render("        quick jump to a command"),
-		styleHelpKey.Render("enter / o") + styleDim.Render("  run the selected command"),
-		styleHelpKey.Render("g / G") + styleDim.Render("      first / last"),
-		styleHelpKey.Render("q") + styleDim.Render("          quit"),
+		menuHelpLine("↑↓ / j k", "move selection"),
+		menuHelpLine("1-9", "quick jump to a command"),
+		menuHelpLine("enter / o", "run the selected command"),
+		menuHelpLine("g / G", "first / last"),
+		menuHelpLine("q", "quit"),
 		"",
 		styleDim.Render("Each command opens its own TUI or output, then returns to this menu."),
 	}

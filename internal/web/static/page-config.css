@@ -483,9 +483,17 @@ body.page-config-open {
   font-size: 12px;
 }
 
-.page-config-form-actions .page-config-test {
-  margin-right: auto;
+.page-config-test-result {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--muted-2);
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
 }
+
+.page-config-test-result.ok { color: var(--ok); }
+.page-config-test-result.err { color: var(--err); }
+.page-config-test-result.warn { color: var(--warn); }
 
 .page-config-nested-lists {
   display: flex;

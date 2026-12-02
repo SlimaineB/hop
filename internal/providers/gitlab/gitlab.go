@@ -38,13 +38,14 @@ type Provider struct {
 }
 
 type issue struct {
-	IID        int    `json:"iid"`
-	ProjectID  int    `json:"project_id"`
-	Title      string `json:"title"`
-	State      string `json:"state"`
-	WebURL     string `json:"web_url"`
-	UpdatedAt  string `json:"updated_at"`
-	References struct {
+	IID         int    `json:"iid"`
+	ProjectID   int    `json:"project_id"`
+	Title       string `json:"title"`
+	Description string `json:"description"`
+	State       string `json:"state"`
+	WebURL      string `json:"web_url"`
+	UpdatedAt   string `json:"updated_at"`
+	References  struct {
 		Short    string `json:"short"`
 		Relative string `json:"relative"`
 		Full     string `json:"full"`
@@ -205,13 +206,9 @@ func (p *Provider) URL(key string) string {
 
 func (p *Provider) Search(ctx context.Context, query string, limit int) ([]providers.Ticket, error) {
 	if limit <= 0 {
-		limit = 10
-	}
-	if limit > 50 {
 		limit = 50
 	}
 	params := url.Values{}
-	params.Set("per_page", strconv.Itoa(limit))
 	params.Set("order_by", "updated_at")
 	params.Set("sort", "desc")
 	params.Set("scope", "all")
@@ -222,9 +219,8 @@ func (p *Provider) Search(ctx context.Context, query string, limit int) ([]provi
 
 	scopes := p.scopes()
 	if len(scopes) == 0 {
-		var response []issue
-		endpoint := p.baseURL + "/api/v4/issues?" + params.Encode()
-		if err := p.do(ctx, http.MethodGet, endpoint, nil, &response); err != nil {
+		response, err := p.searchIssues(ctx, p.baseURL+"/api/v4/issues", params, limit)
+		if err != nil {
 			return nil, err
 		}
 		return p.tickets(response, limit), nil
@@ -235,9 +231,9 @@ func (p *Provider) Search(ctx context.Context, query string, limit int) ([]provi
 	successes := 0
 	var lastErr error
 	for _, scope := range scopes {
-		var response []issue
-		endpoint := p.baseURL + "/api/v4/" + scope.kind + "/" + escapeProject(scope.path) + "/issues?" + params.Encode()
-		if err := p.do(ctx, http.MethodGet, endpoint, nil, &response); err != nil {
+		endpoint := p.baseURL + "/api/v4/" + scope.kind + "/" + escapeProject(scope.path) + "/issues"
+		response, err := p.searchIssues(ctx, endpoint, params, limit)
+		if err != nil {
 			lastErr = err
 			continue
 		}
@@ -261,6 +257,28 @@ func (p *Provider) Search(ctx context.Context, query string, limit int) ([]provi
 		tickets = tickets[:limit]
 	}
 	return tickets, nil
+}
+
+func (p *Provider) searchIssues(ctx context.Context, endpoint string, base url.Values, limit int) ([]issue, error) {
+	issues := make([]issue, 0, limit)
+	for page := 1; len(issues) < limit; page++ {
+		params := url.Values{}
+		for key, values := range base {
+			params[key] = append([]string(nil), values...)
+		}
+		pageSize := min(100, limit-len(issues))
+		params.Set("per_page", strconv.Itoa(pageSize))
+		params.Set("page", strconv.Itoa(page))
+		var response []issue
+		if err := p.do(ctx, http.MethodGet, endpoint+"?"+params.Encode(), nil, &response); err != nil {
+			return nil, err
+		}
+		issues = append(issues, response...)
+		if len(response) < pageSize {
+			break
+		}
+	}
+	return issues, nil
 }
 
 // SearchProjects finds GitLab repositories. When groups are configured the

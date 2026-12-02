@@ -42,7 +42,8 @@ func (a *App) newIssueCommand() *cobra.Command {
 A ticket key opens directly:
   hop issue OPS-123
 
-Free-form terms search every configured provider:
+Free-form terms search every configured provider and open the interactive
+manager, prefilled with the query (use --table for plain output):
   hop issue "checkout timeout"
 
 If several providers can handle the request, hop prompts a menu. Provider
@@ -61,8 +62,16 @@ aliases also work without a flag:
 				return err
 			}
 			interactive := term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd()))
-			if len(args) == 0 && (asTUI || interactive) && !printURL && !asTable {
-				return a.runTicketsTUI(cfg, set)
+			if asTUI && !printURL && !asTable {
+				return a.runTicketsTUI(cfg, set, strings.Join(args, " "))
+			}
+			if interactive && !printURL && !asTable {
+				if len(args) == 0 {
+					return a.runTicketsTUI(cfg, set, "")
+				}
+				if !(len(args) == 1 && len(detectProviders(set.All(), args[0])) > 0) {
+					return a.runTicketsTUI(cfg, set, strings.Join(args, " "))
+				}
 			}
 			return a.runIssue(cmd, cfg, set, "", args, printURL)
 		},
@@ -81,6 +90,8 @@ aliases also work without a flag:
 
 func (a *App) newIssueSearchCommand() *cobra.Command {
 	var limit int
+	var asTable bool
+	var asTUI bool
 	cmd := &cobra.Command{
 		Use:   "search [terms...]",
 		Short: "Search tickets across providers",
@@ -94,10 +105,16 @@ func (a *App) newIssueSearchCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return a.searchTickets(cmd, set.All(), strings.Join(args, " "), limit)
+			query := strings.Join(args, " ")
+			if asTUI || (terminalInteractive() && !asTable) {
+				return a.runTicketsTUI(cfg, set, query)
+			}
+			return a.searchTickets(cmd, set.All(), query, limit)
 		},
 	}
-	cmd.Flags().IntVar(&limit, "limit", 10, "maximum tickets per provider")
+	cmd.Flags().IntVar(&limit, "limit", 50, "maximum tickets per provider")
+	cmd.Flags().BoolVar(&asTable, "table", false, "print a table instead of opening the TUI")
+	cmd.Flags().BoolVar(&asTUI, "tui", false, "open the interactive ticket manager")
 	return cmd
 }
 
@@ -210,14 +227,22 @@ func (a *App) newIssueProvidersCommand() *cobra.Command {
 	}
 }
 
-func (a *App) runTicketsTUI(cfg *config.Config, set *providers.Set) error {
-	ids := set.IDs()
+func (a *App) runTicketsTUI(cfg *config.Config, set *providers.Set, initial string) error {
+	return a.runTicketsTUIFor(cfg, set, set.All(), initial)
+}
+
+func (a *App) runTicketsTUIFor(cfg *config.Config, set *providers.Set, list []providers.TicketProvider, initial string) error {
+	ids := make([]string, 0, len(list))
+	for _, provider := range list {
+		ids = append(ids, provider.ID())
+	}
 	sort.Strings(ids)
 	model := tui.NewTickets(tui.TicketOptions{
+		Initial:         initial,
 		Providers:       ids,
 		DefaultProvider: cfg.Issues.DefaultProvider,
 		Search: func(query string) ([]tui.TicketItem, error) {
-			return searchTicketItems(context.Background(), set, query)
+			return searchTicketItems(context.Background(), list, query, 200)
 		},
 		Create: func(providerID, title, body, project, issueType string) (tui.TicketItem, error) {
 			provider, err := ticketProviderForCreate(set, cfg, providerID)
@@ -244,13 +269,14 @@ func (a *App) runTicketsTUI(cfg *config.Config, set *providers.Set) error {
 				url = provider.URL(ticket.Key)
 			}
 			return tui.TicketItem{
-				Provider: ticket.Provider,
-				Type:     provider.Type(),
-				Key:      ticket.Key,
-				Title:    ticket.Title,
-				Status:   ticket.Status,
-				URL:      url,
-				Updated:  ticket.Updated,
+				Provider:    ticket.Provider,
+				Type:        provider.Type(),
+				Key:         ticket.Key,
+				Title:       ticket.Title,
+				Description: ticket.Description,
+				Status:      ticket.Status,
+				URL:         url,
+				Updated:     ticket.Updated,
 			}, nil
 		},
 		OpenURL:  actions.OpenBrowser,
@@ -287,47 +313,59 @@ func ticketProviderForCreate(set *providers.Set, cfg *config.Config, id string) 
 	return nil, fmt.Errorf("provider is required; configured: %s", strings.Join(ids, ", "))
 }
 
-func searchTicketItems(ctx context.Context, set *providers.Set, query string) ([]tui.TicketItem, error) {
+func searchTicketItems(ctx context.Context, list []providers.TicketProvider, query string, limit int) ([]tui.TicketItem, error) {
 	query = strings.TrimSpace(query)
-	if query == "" {
-		return nil, nil
+	if limit <= 0 {
+		limit = 50
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
+	if query != "" {
+		if match := detectProviders(list, query); len(match) > 0 {
+			if ticket, err := match[0].Get(ctx, query); err == nil {
+				return []tui.TicketItem{ticketItem(match[0], ticket)}, nil
+			}
+		}
+	}
 	var items []tui.TicketItem
 	var failures []string
-	for _, provider := range set.All() {
-		found, err := provider.Search(ctx, query, 10)
+	for _, provider := range list {
+		found, err := provider.Search(ctx, query, limit)
 		if err != nil {
 			failures = append(failures, fmt.Sprintf("%s: %v", provider.ID(), err))
 			continue
 		}
 		for _, ticket := range found {
-			url := ticket.URL
-			if url == "" {
-				url = provider.URL(ticket.Key)
-			}
-			items = append(items, tui.TicketItem{
-				Provider: ticket.Provider,
-				Type:     provider.Type(),
-				Key:      ticket.Key,
-				Title:    ticket.Title,
-				Status:   ticket.Status,
-				URL:      url,
-				Updated:  ticket.Updated,
-			})
+			items = append(items, ticketItem(provider, ticket))
 		}
 	}
 	if len(items) == 0 && len(failures) > 0 {
 		return nil, fmt.Errorf("%s", strings.Join(failures, "; "))
 	}
 	sort.SliceStable(items, func(i, j int) bool {
-		if items[i].Provider != items[j].Provider {
-			return items[i].Provider < items[j].Provider
-		}
-		return items[i].Key < items[j].Key
+		return items[i].Updated > items[j].Updated
 	})
+	if len(items) > limit {
+		items = items[:limit]
+	}
 	return items, nil
+}
+
+func ticketItem(provider providers.TicketProvider, ticket providers.Ticket) tui.TicketItem {
+	url := ticket.URL
+	if url == "" {
+		url = provider.URL(ticket.Key)
+	}
+	return tui.TicketItem{
+		Provider:    ticket.Provider,
+		Type:        provider.Type(),
+		Key:         ticket.Key,
+		Title:       ticket.Title,
+		Description: ticket.Description,
+		Status:      ticket.Status,
+		URL:         url,
+		Updated:     ticket.Updated,
+	}
 }
 
 func (a *App) runIssue(cmd *cobra.Command, cfg *config.Config, set *providers.Set, forced string, args []string, printURL bool) error {
@@ -361,7 +399,15 @@ func (a *App) runIssue(cmd *cobra.Command, cfg *config.Config, set *providers.Se
 			return fmt.Errorf("no configured provider recognizes ticket key %s", args[0])
 		}
 	}
-	return a.searchTickets(cmd, providerList(set, forced), strings.Join(args, " "), 10)
+	query := strings.Join(args, " ")
+	if terminalInteractive() {
+		list := providerList(set, forced)
+		if forced == "" {
+			return a.runTicketsTUI(cfg, set, query)
+		}
+		return a.runTicketsTUIFor(cfg, set, list, query)
+	}
+	return a.searchTickets(cmd, providerList(set, forced), query, 50)
 }
 
 func (a *App) runProviderAlias(cmd *cobra.Command, cfg *config.Config, id string, args []string, printURL bool) error {
@@ -374,7 +420,10 @@ func (a *App) runProviderAlias(cmd *cobra.Command, cfg *config.Config, id string
 		return fmt.Errorf("provider %q is not configured", id)
 	}
 	if len(args) == 0 {
-		return a.searchTickets(cmd, []providers.TicketProvider{provider}, "", 10)
+		if terminalInteractive() {
+			return a.runTicketsTUIFor(cfg, set, []providers.TicketProvider{provider}, "")
+		}
+		return a.searchTickets(cmd, []providers.TicketProvider{provider}, "", 50)
 	}
 	switch strings.ToLower(args[0]) {
 	case "new":
@@ -384,7 +433,11 @@ func (a *App) runProviderAlias(cmd *cobra.Command, cfg *config.Config, id string
 		}
 		return a.createTicket(cmd, provider, title, "", "", "", false)
 	case "search":
-		return a.searchTickets(cmd, []providers.TicketProvider{provider}, strings.Join(args[1:], " "), 10)
+		query := strings.Join(args[1:], " ")
+		if terminalInteractive() {
+			return a.runTicketsTUIFor(cfg, set, []providers.TicketProvider{provider}, query)
+		}
+		return a.searchTickets(cmd, []providers.TicketProvider{provider}, query, 50)
 	case "open":
 		if len(args) != 2 {
 			return fmt.Errorf("usage: hop %s open KEY", id)

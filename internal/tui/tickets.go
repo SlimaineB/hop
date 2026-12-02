@@ -11,13 +11,14 @@ import (
 
 // TicketItem is one ticket shown by the ticket manager.
 type TicketItem struct {
-	Provider string
-	Type     string
-	Key      string
-	Title    string
-	Status   string
-	URL      string
-	Updated  string
+	Provider    string
+	Type        string
+	Key         string
+	Title       string
+	Description string
+	Status      string
+	URL         string
+	Updated     string
 }
 
 // TicketOptions wires the ticket manager to the CLI.
@@ -149,11 +150,15 @@ func NewTickets(opts TicketOptions) TicketsModel {
 	model.input.SetValue(model.query)
 	model.input.CursorEnd()
 	model.applyFilter("")
+	if opts.Search != nil && len(model.hits) == 0 {
+		model.searching = true
+		model.status = ticketSearchStatus(model.query)
+	}
 	return model
 }
 
 func (m TicketsModel) Init() tea.Cmd {
-	if strings.TrimSpace(m.query) != "" && m.opts.Search != nil {
+	if m.opts.Search != nil {
 		return m.searchCmd()
 	}
 	return nil
@@ -179,9 +184,16 @@ func (m TicketsModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.all = msg.items
-		m.applyFilter("")
-		if len(msg.items) == 0 && strings.TrimSpace(m.query) != "" {
-			m.status = "no tickets found for " + m.query
+		m.hits = append(m.hits[:0], msg.items...)
+		m.cursor = 0
+		m.offset = 0
+		m.ensureVisible()
+		if len(msg.items) == 0 {
+			if strings.TrimSpace(m.query) == "" {
+				m.status = "no recent tickets found"
+			} else {
+				m.status = "no tickets found for " + m.query
+			}
 		} else {
 			m.status = ""
 		}
@@ -236,14 +248,8 @@ func (m TicketsModel) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.input.Blur()
 			m.query = strings.TrimSpace(m.input.Value())
 			m.input.SetValue(m.query)
-			if m.query == "" {
-				m.all = nil
-				m.applyFilter("")
-				m.status = ""
-				return m, nil
-			}
 			m.searching = true
-			m.status = "searching " + m.query + "…"
+			m.status = ticketSearchStatus(m.query)
 			return m, m.searchCmd()
 		case "esc":
 			m.editing = false
@@ -294,12 +300,12 @@ func (m TicketsModel) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.form.resize(m.width)
 		m.status = ""
 	case "r":
-		if m.opts.Search == nil || strings.TrimSpace(m.query) == "" {
+		if m.opts.Search == nil {
 			m.status = "press / to search tickets"
 			return m, nil
 		}
 		m.searching = true
-		m.status = "searching " + m.query + "…"
+		m.status = ticketSearchStatus(m.query)
 		return m, m.searchCmd()
 	case "esc":
 		m.status = ""
@@ -431,7 +437,7 @@ func matchesTicket(item TicketItem, terms []string) bool {
 		return true
 	}
 	haystack := strings.ToLower(strings.Join([]string{
-		item.Provider, item.Key, item.Title, item.Status, item.Updated,
+		item.Provider, item.Key, item.Title, item.Description, item.Status, item.Updated,
 	}, " "))
 	for _, term := range terms {
 		if !strings.Contains(haystack, term) {
@@ -593,14 +599,20 @@ func (m TicketsModel) previewView(width, height int) string {
 		styleMuted.Render("ticket"),
 		"",
 		styleSection.Render("DETAIL"),
-		styleMuted.Render("provider ") + dashTUI(item.Provider),
-		styleMuted.Render("status   ") + dashTUI(item.Status),
-		styleMuted.Render("updated  ") + dashTUI(item.Updated),
+		ticketDetailLine("provider", item.Provider),
+		ticketDetailLine("status", item.Status),
+		ticketDetailLine("updated", item.Updated),
 		"",
 		styleSection.Render("TITLE"),
 	}
 	for _, line := range wrapTicketText(item.Title, max(16, width-4)) {
 		lines = append(lines, line)
+	}
+	if strings.TrimSpace(item.Description) != "" {
+		lines = append(lines, "", styleSection.Render("DESCRIPTION"))
+		for _, line := range wrapTicketText(item.Description, max(16, width-4)) {
+			lines = append(lines, line)
+		}
 	}
 	if item.URL != "" {
 		lines = append(lines, "", styleSection.Render("URL"), styleMuted.Render(clip(item.URL, max(16, width-4))))
@@ -654,15 +666,30 @@ func (m TicketsModel) helpView() string {
 	lines := []string{
 		styleTitle.Render("hop · tickets"),
 		"",
-		styleHelpKey.Render("↑↓ / j k") + styleDim.Render("     move selection"),
-		styleHelpKey.Render("enter / o") + styleDim.Render("   open the ticket"),
-		styleHelpKey.Render("n or a") + styleDim.Render("      create a new ticket"),
-		styleHelpKey.Render("y") + styleDim.Render("           copy the ticket key"),
-		styleHelpKey.Render("/ or i") + styleDim.Render("      search tickets"),
-		styleHelpKey.Render("r") + styleDim.Render("           repeat the current search"),
-		styleHelpKey.Render("q") + styleDim.Render("           quit"),
+		ticketHelpLine("↑↓ / j k", "move selection"),
+		ticketHelpLine("enter / o", "open the ticket in the browser"),
+		ticketHelpLine("n or a", "create a new ticket"),
+		ticketHelpLine("y", "copy the ticket key"),
+		ticketHelpLine("/ or i", "search tickets"),
+		ticketHelpLine("r", "reload recent tickets or repeat the search"),
+		ticketHelpLine("q", "quit"),
 	}
 	return styleBox.Width(max(60, m.width-2)).Render(strings.Join(lines, "\n"))
+}
+
+func ticketHelpLine(key, description string) string {
+	return styleHelpKey.Render(padRight(key, 12)) + styleDim.Render(description)
+}
+
+func ticketSearchStatus(query string) string {
+	if strings.TrimSpace(query) == "" {
+		return "loading recent tickets…"
+	}
+	return "searching " + query + "…"
+}
+
+func ticketDetailLine(label, value string) string {
+	return styleMuted.Render(padRight(label, 9)) + dashTUI(value)
 }
 
 func wrapTicketText(value string, width int) []string {

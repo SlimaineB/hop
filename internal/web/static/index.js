@@ -733,14 +733,21 @@
       const title = web
         ? '<a class="action-link" href="' + h(web) + '" target="_blank" rel="noopener">' + h(ticket.title || ticket.key) + "</a>"
         : h(ticket.title || ticket.key);
+      const description = ticketSnippet(ticket.description);
       html += '<tr><td><span class="badge mono">' + h(ticket.key) + "</span></td>" +
-        "<td>" + title + "</td>" +
+        "<td>" + title + (description ? '<div class="muted">' + h(description) + "</div>" : "") + "</td>" +
         '<td class="hide-sm">' + (ticket.provider ? '<span class="badge">' + h(ticket.provider) + "</span>" : "—") + "</td>" +
         "<td>" + (ticket.status ? '<span class="badge">' + h(ticket.status) + "</span>" : "—") + "</td>" +
         '<td class="hide-sm">' + h(ticket.updated || "—") + "</td>" +
         '<td><div class="row-actions">' + copyButton(ticket.key, "Copy ticket key") + "</div></td></tr>";
     });
     return html + "</tbody></table></div>";
+  }
+
+  function ticketSnippet(value) {
+    const text = String(value || "").replace(/\s+/g, " ").trim();
+    if (!text) return "";
+    return text.length > 240 ? text.slice(0, 237) + "…" : text;
   }
 
   function actionLink(url, label) {
@@ -1075,9 +1082,11 @@
       const title = web
         ? '<a class="card-title" href="' + h(web) + '" target="_blank" rel="noopener">' + h(ticket.title || ticket.key) + "</a>"
         : '<span class="card-title">' + h(ticket.title || ticket.key) + "</span>";
+      const description = ticketSnippet(ticket.description);
       html += '<article class="card">' +
         '<div class="card-head">' + title +
         '<span class="badge mono">' + h(ticket.key) + "</span>" + "</div>" +
+        (description ? '<p class="card-desc">' + h(description) + "</p>" : "") +
         '<div class="card-sub">' +
         (ticket.provider ? '<span class="badge">' + h(ticket.provider) + "</span>" : "") +
         (ticket.status ? '<span class="badge">' + h(ticket.status) + "</span>" : "") +

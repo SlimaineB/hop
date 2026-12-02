@@ -51,7 +51,7 @@ type PackageOptions struct {
 }
 
 var registrySection = config.OptionSection{
-	ID:    "registries",
+	ID:    "container_registries",
 	Title: "Container registries",
 	Fields: []config.OptionField{
 		{Key: "name", Label: "Name", Type: "text", Placeholder: "ghcr", Required: true},

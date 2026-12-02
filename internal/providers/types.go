@@ -7,12 +7,13 @@ import (
 )
 
 type Ticket struct {
-	Provider string `json:"provider"`
-	Key      string `json:"key"`
-	Title    string `json:"title"`
-	Status   string `json:"status,omitempty"`
-	URL      string `json:"url,omitempty"`
-	Updated  string `json:"updated,omitempty"`
+	Provider    string `json:"provider"`
+	Key         string `json:"key"`
+	Title       string `json:"title"`
+	Description string `json:"description,omitempty"`
+	Status      string `json:"status,omitempty"`
+	URL         string `json:"url,omitempty"`
+	Updated     string `json:"updated,omitempty"`
 }
 
 type TicketDraft struct {

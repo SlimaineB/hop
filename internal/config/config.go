@@ -314,6 +314,21 @@ func (c *Config) Normalize() {
 	c.Apps = normalizeApps(c.Apps)
 	normalizeDiagnostics(&c.Diagnostics)
 	c.Packages.Images = cleanList(c.Packages.Images)
+	if len(c.Packages.Registries) > 0 {
+		seen := map[string]bool{}
+		for _, registry := range c.ContainerRegistries {
+			seen[registryKey(registry)] = true
+		}
+		for _, registry := range c.Packages.Registries {
+			key := registryKey(registry)
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			c.ContainerRegistries = append(c.ContainerRegistries, registry)
+		}
+		c.Packages.Registries = nil
+	}
 	for i := range c.ContainerRegistries {
 		registry := &c.ContainerRegistries[i]
 		registry.Name = strings.TrimSpace(registry.Name)
@@ -365,6 +380,15 @@ func (c *Config) Normalize() {
 		plugins = append(plugins, plugin)
 	}
 	c.Plugins = plugins
+}
+
+func registryKey(registry RegistryConfig) string {
+	name := strings.ToLower(strings.TrimSpace(registry.Name))
+	host := strings.ToLower(strings.TrimSpace(registry.Host))
+	if name != "" {
+		return name + "|" + host
+	}
+	return host
 }
 
 func containerEngineType(value string) string {
