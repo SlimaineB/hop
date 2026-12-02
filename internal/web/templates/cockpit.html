@@ -9,6 +9,7 @@
   <script src="/static/theme.js"></script>
   <link rel="stylesheet" href="/static/app.css">
   <link rel="stylesheet" href="/static/cockpit.css">
+  <link rel="stylesheet" href="/static/page-config.css">
 </head>
 <body class="cockpit-body">
   <svg class="cx-sprite" aria-hidden="true">
@@ -169,6 +170,8 @@
       <span class="cx-footer-note">{{version}} · menus overlay · orbit stays live</span>
     </footer>
 
+    {{template "page-config" .}}
+
     <div class="cx-toast" id="toast" role="status" aria-live="polite" hidden></div>
 
     <div class="cx-help" id="help" hidden>
@@ -188,6 +191,7 @@
     </div>
   </div>
   <script src="/static/context.js" defer></script>
+  <script src="/static/page-config.js" defer></script>
   <script src="/static/cockpit.js" defer></script>
 </body>
 </html>

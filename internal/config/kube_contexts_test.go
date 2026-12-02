@@ -22,7 +22,10 @@ servers:
 	if err := os.WriteFile(path, []byte(original), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := UpdateKubeExclude(path, []string{"prod-eu", "prod-us", "prod-eu"}); err != nil {
+	if _, err := UpdateKubeContexts(path, []string{"prod-eu", "prod-us", "prod-eu"}, map[string]string{
+		"dev-eu": " dev ",
+		"":       "ignored",
+	}); err != nil {
 		t.Fatalf("update: %v", err)
 	}
 	data, err := os.ReadFile(path)
@@ -43,12 +46,35 @@ servers:
 	if len(cfg.Kube.Environments) != 2 || len(cfg.Servers) != 1 {
 		t.Fatalf("document not preserved: %+v", cfg)
 	}
+	if len(cfg.Kube.ContextEnv) != 1 || cfg.Kube.ContextEnv["dev-eu"] != "dev" {
+		t.Fatalf("context env = %v", cfg.Kube.ContextEnv)
+	}
 
-	if _, err := UpdateKubeExclude(path, nil); err != nil {
+	if _, err := UpdateKubeContexts(path, nil, nil); err != nil {
 		t.Fatalf("clear: %v", err)
 	}
 	data, _ = os.ReadFile(path)
 	if strings.Contains(string(data), "exclude_contexts") {
 		t.Fatalf("exclude_contexts should be removed:\n%s", data)
+	}
+	if strings.Contains(string(data), "context_env") {
+		t.Fatalf("context_env should be removed:\n%s", data)
+	}
+}
+
+func TestResolveExplicitContextEnvironmentOverridesWorkspace(t *testing.T) {
+	cfg := Default()
+	cfg.Workspaces = []Workspace{{Name: "prod", Context: "*prod*", Env: "prod", Display: "Production"}}
+	cfg.Kube.ContextEnv = map[string]string{"prod-eu": "staging"}
+
+	resolved := cfg.Resolve("prod-eu", "c1")
+	if resolved.Env != "staging" {
+		t.Fatalf("env = %q, want explicit staging", resolved.Env)
+	}
+	if resolved.Display != "Production" {
+		t.Fatalf("workspace display should still apply: %+v", resolved)
+	}
+	if got := cfg.Resolve("prod-us", "c1").Env; got != "prod" {
+		t.Fatalf("non-overridden env = %q, want workspace prod", got)
 	}
 }

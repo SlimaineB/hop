@@ -727,6 +727,18 @@ kbd {
   font-family: var(--font-mono);
 }
 
+.ticket-key-link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.ticket-key-link:hover,
+.ticket-key-link:focus-visible {
+  border-color: rgba(103, 232, 249, 0.55);
+  color: var(--accent);
+  text-decoration: none;
+}
+
 .badge.range {
   border-color: rgba(251, 191, 36, 0.45);
   background: rgba(251, 191, 36, 0.1);

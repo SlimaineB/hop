@@ -18,6 +18,7 @@ type OptionField struct {
 	Label       string `json:"label"`
 	Type        string `json:"type"`
 	Placeholder string `json:"placeholder,omitempty"`
+	Help        string `json:"help,omitempty"`
 	Required    bool   `json:"required,omitempty"`
 }
 
@@ -146,9 +147,9 @@ func OptionSections() []OptionSection {
 				{Key: "username", Label: "Username / email", Type: "text", Placeholder: "me@example.com"},
 				{Key: "username_env", Label: "Username env", Type: "text", Placeholder: "JIRA_USER"},
 				{Key: "username_command", Label: "Username command", Type: "text", Placeholder: "$(cmd) or leave empty"},
-				{Key: "token", Label: "Token", Type: "text", Placeholder: "token, $(cmd) or leave empty"},
-				{Key: "token_env", Label: "Token env", Type: "text", Placeholder: "JIRA_TOKEN"},
-				{Key: "token_command", Label: "Token command", Type: "text", Placeholder: "cmd or leave empty"},
+				{Key: "token", Label: "Token (literal)", Type: "text", Placeholder: "literal token or $(command)", Help: "Direct value. Takes precedence over Token env and Token command."},
+				{Key: "token_env", Label: "Token env", Type: "text", Placeholder: "JIRA_TOKEN", Help: "Read the token from this environment variable. Used when Token is empty; overrides Token command."},
+				{Key: "token_command", Label: "Token command", Type: "text", Placeholder: "gh auth token", Help: "Shell command whose stdout is the token. Used only when Token and Token env are empty."},
 				{Key: "auth_scheme", Label: "Auth scheme", Type: "text", Placeholder: "bearer, basic or private-token"},
 				{Key: "projects", Label: "Projects", Type: "list", Placeholder: "OPS, DEV or owner/repo"},
 				{Key: "groups", Label: "Groups", Type: "list", Placeholder: "platform, acme"},
@@ -249,9 +250,9 @@ func OptionSections() []OptionSection {
 				{Key: "username", Label: "Username", Type: "text", Placeholder: "me"},
 				{Key: "username_env", Label: "Username env", Type: "text", Placeholder: "GHCR_USER"},
 				{Key: "username_command", Label: "Username command", Type: "text", Placeholder: "$(cmd) or leave empty"},
-				{Key: "token", Label: "Token", Type: "text", Placeholder: "token, $(cmd) or leave empty"},
-				{Key: "token_env", Label: "Token env", Type: "text", Placeholder: "GHCR_TOKEN"},
-				{Key: "token_command", Label: "Token command", Type: "text", Placeholder: "cmd or leave empty"},
+				{Key: "token", Label: "Token (literal)", Type: "text", Placeholder: "literal token or $(command)", Help: "Direct value. Takes precedence over Token env and Token command."},
+				{Key: "token_env", Label: "Token env", Type: "text", Placeholder: "GHCR_TOKEN", Help: "Read the token from this environment variable. Used when Token is empty; overrides Token command."},
+				{Key: "token_command", Label: "Token command", Type: "text", Placeholder: "gh auth token", Help: "Shell command whose stdout is the token. Used only when Token and Token env are empty."},
 				{Key: "images", Label: "Images", Type: "list", Placeholder: "group/app, group/api"},
 			},
 		},

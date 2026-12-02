@@ -163,19 +163,20 @@ type ServerConfig struct {
 }
 
 type Kube struct {
-	Kubeconfigs       []string `yaml:"kubeconfigs"`
-	IncludeContexts   []string `yaml:"include_contexts"`
-	ExcludeContexts   []string `yaml:"exclude_contexts"`
-	Environments      []string `yaml:"environments"`
-	Concurrency       int      `yaml:"concurrency"`
-	RequestTimeout    Duration `yaml:"request_timeout"`
-	CacheTTL          Duration `yaml:"cache_ttl"`
-	AllNamespaces     *bool    `yaml:"all_namespaces"`
-	Namespaces        []string `yaml:"namespaces"`
-	ExcludeNamespaces []string `yaml:"exclude_namespaces"`
-	ResolveOwners     bool     `yaml:"resolve_owners"`
-	MaxPods           int      `yaml:"max_pods,omitempty"`
-	MaxPodsPerContext int      `yaml:"max_pods_per_context,omitempty"`
+	Kubeconfigs       []string          `yaml:"kubeconfigs"`
+	IncludeContexts   []string          `yaml:"include_contexts"`
+	ExcludeContexts   []string          `yaml:"exclude_contexts"`
+	ContextEnv        map[string]string `yaml:"context_env,omitempty"`
+	Environments      []string          `yaml:"environments"`
+	Concurrency       int               `yaml:"concurrency"`
+	RequestTimeout    Duration          `yaml:"request_timeout"`
+	CacheTTL          Duration          `yaml:"cache_ttl"`
+	AllNamespaces     *bool             `yaml:"all_namespaces"`
+	Namespaces        []string          `yaml:"namespaces"`
+	ExcludeNamespaces []string          `yaml:"exclude_namespaces"`
+	ResolveOwners     bool              `yaml:"resolve_owners"`
+	MaxPods           int               `yaml:"max_pods,omitempty"`
+	MaxPodsPerContext int               `yaml:"max_pods_per_context,omitempty"`
 }
 
 func (k Kube) ListAllNamespaces() bool {

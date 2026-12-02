@@ -30,7 +30,7 @@
   const tabButtons = Array.prototype.slice.call(document.querySelectorAll(".config-tab"));
   const VISUAL_PAGE_SIZE = 12;
   const CONTEXT_PAGE_SIZE = 24;
-  const GENERAL_SECTIONS = ["shortcuts", "login", "workspaces", "plugins"];
+  const GENERAL_SECTIONS = ["shortcuts", "login", "plugins"];
   const fields = [
     ["apps", "Apps"],
     ["servers", "Servers"],
@@ -38,7 +38,6 @@
     ["providers", "Providers"],
     ["login", "Login providers"],
     ["kubeconfigs", "Kubeconfigs"],
-    ["workspaces", "Workspaces"],
     ["git_roots", "Git roots"],
     ["container_registries", "Container registries"],
     ["s3_sources", "S3 sources"],
@@ -58,6 +57,8 @@
     kubeQuery: "",
     kubePage: 1,
     kubeSelected: {},
+    kubeEnv: {},
+    kubeEnvironments: [],
     visualReadOnly: false,
     visual: null,
     visualQueries: {},
@@ -134,8 +135,18 @@
     state.kubeReadOnly = readOnly;
     state.kubeDirty = false;
     state.kubeSelected = {};
+    state.kubeEnv = {};
+    state.kubeEnvironments = ((view && view.environments) || []).slice();
+    const envSeen = {};
+    state.kubeEnvironments.forEach(function (value) { envSeen[value] = true; });
     contexts.forEach(function (context) {
       state.kubeSelected[context.name] = Boolean(context.included);
+      if (context.env_override) state.kubeEnv[context.name] = context.env_override;
+      [context.env, context.env_override].forEach(function (value) {
+        if (!value || envSeen[value]) return;
+        envSeen[value] = true;
+        state.kubeEnvironments.push(value);
+      });
     });
     ensureKubeContextTools();
     renderKubeContextItems();
@@ -145,7 +156,7 @@
       } else if (view && view.error) {
         contextsNote.textContent = view.error;
       } else {
-        contextsNote.textContent = "Uncheck a context to add it to kube.exclude_contexts.";
+        contextsNote.textContent = "Uncheck a context to exclude it, or set an environment when the context name is not enough.";
       }
     }
     contextsSection.hidden = false;
@@ -219,11 +230,12 @@
       contextsList.appendChild(empty);
     }
     slice.forEach(function (context) {
-      const label = document.createElement("label");
-      label.className = "config-context-item";
-      label.dataset.context = context.name;
+      const row = document.createElement("div");
+      row.className = "config-context-item";
+      row.dataset.context = context.name;
       const input = document.createElement("input");
       input.type = "checkbox";
+      input.setAttribute("aria-label", "Include " + (context.display || context.name));
       input.checked = Boolean(state.kubeSelected[context.name]);
       input.disabled = readOnly;
       input.addEventListener("change", function () {
@@ -237,11 +249,36 @@
       name.title = context.name;
       const meta = document.createElement("span");
       meta.className = "context-meta";
-      meta.textContent = context.env || context.cluster || "";
-      label.appendChild(input);
-      label.appendChild(name);
-      label.appendChild(meta);
-      contextsList.appendChild(label);
+      meta.textContent = context.cluster || "";
+      const env = document.createElement("select");
+      env.className = "config-context-env";
+      env.setAttribute("aria-label", "Environment for " + (context.display || context.name));
+      env.disabled = readOnly;
+      const auto = document.createElement("option");
+      auto.value = "";
+      auto.textContent = context.env ? "auto · " + context.env : "auto";
+      env.appendChild(auto);
+      const seen = {};
+      state.kubeEnvironments.concat(context.env_override || "", context.env || "").forEach(function (value) {
+        if (!value || seen[value]) return;
+        seen[value] = true;
+        const option = document.createElement("option");
+        option.value = value;
+        option.textContent = value;
+        env.appendChild(option);
+      });
+      env.value = state.kubeEnv[context.name] || "";
+      env.addEventListener("change", function () {
+        if (env.value) state.kubeEnv[context.name] = env.value;
+        else delete state.kubeEnv[context.name];
+        state.kubeDirty = true;
+        updateContextDirty();
+      });
+      row.appendChild(input);
+      row.appendChild(name);
+      row.appendChild(meta);
+      row.appendChild(env);
+      contextsList.appendChild(row);
     });
     const pager = document.getElementById("config-contexts-pager");
     if (pager) {
@@ -257,7 +294,7 @@
     if (!contextsSave) return;
     contextsSave.disabled = state.kubeReadOnly || !state.kubeDirty;
     if (contextsSection) contextsSection.classList.toggle("dirty", state.kubeDirty);
-    contextsSave.textContent = "Save selection";
+    contextsSave.textContent = "Save contexts";
   }
 
   function loadKubeContexts() {
@@ -290,7 +327,7 @@
     fetch("/api/kube-contexts", {
       method: "POST",
       headers: { Accept: "application/json", "Content-Type": "application/json" },
-      body: JSON.stringify({ exclude: excluded })
+      body: JSON.stringify({ exclude: excluded, env: state.kubeEnv })
     })
       .then(function (response) {
         return response.json().catch(function () { return {}; }).then(function (body) {
@@ -300,7 +337,7 @@
       })
       .then(function (view) {
         renderKubeContexts(view);
-        setMessage("Kubernetes context selection saved. Reload the page (multi-context) or restart hop web (single-context) to apply it.", "ok");
+        setMessage("Kubernetes contexts saved. Reload the page (multi-context) or restart hop web (single-context) to apply them.", "ok");
       })
       .catch(function (error) {
         contextsSave.disabled = false;

@@ -478,6 +478,22 @@
   font-size: 10px;
 }
 
+.config-context-env {
+  flex: 0 0 auto;
+  max-width: 140px;
+  padding: 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: rgba(8, 14, 26, 0.75);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
+.config-context-env:disabled {
+  opacity: 0.55;
+}
+
 .config-context-empty {
   color: var(--muted);
   font-size: 12px;
@@ -640,6 +656,7 @@
 }
 
 [data-theme="light"] .config-context-item,
+[data-theme="light"] .config-context-env,
 [data-theme="light"] .config-list-search,
 [data-theme="light"] .config-login-form input,
 [data-theme="light"] .config-visual-form,

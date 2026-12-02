@@ -181,7 +181,7 @@ func TestTemplatesRender(t *testing.T) {
 		if cockpitPage.Code != http.StatusOK {
 			t.Fatalf("cockpit %s status = %d, body=%s", path, cockpitPage.Code, cockpitPage.Body.String())
 		}
-		for _, needle := range []string{"cx-app-field", "cockpit.js", "cockpit.css", "cx-rail-left", "cx-rail-right", "Monitoring", "Kubernetes", "Applications", "side-switch", "frame-view"} {
+		for _, needle := range []string{"cx-app-field", "cockpit.js", "cockpit.css", "page-config.js", "page-config.css", `id="page-config"`, "cx-rail-left", "cx-rail-right", "Monitoring", "Kubernetes", "Applications", "side-switch", "frame-view"} {
 			if !strings.Contains(cockpitPage.Body.String(), needle) {
 				t.Fatalf("cockpit %s body missing %q", path, needle)
 			}
@@ -610,7 +610,7 @@ users:
 	}
 
 	post := httptest.NewRecorder()
-	request := httptest.NewRequest(http.MethodPost, "/api/kube-contexts", strings.NewReader(`{"exclude":["prod-eu"]}`))
+	request := httptest.NewRequest(http.MethodPost, "/api/kube-contexts", strings.NewReader(`{"exclude":["prod-eu"],"env":{"dev-eu":"dev"}}`))
 	request.Header.Set("Content-Type", "application/json")
 	server.Handler().ServeHTTP(post, request)
 	if post.Code != http.StatusOK {
@@ -625,6 +625,9 @@ users:
 	for _, item := range view.Contexts {
 		if item.Name == "prod-eu" && item.Included {
 			t.Fatalf("prod-eu should be excluded: %+v", view.Contexts)
+		}
+		if item.Name == "dev-eu" && item.EnvOverride != "dev" {
+			t.Fatalf("dev-eu env override = %q", item.EnvOverride)
 		}
 	}
 }

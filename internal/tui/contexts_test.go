@@ -28,23 +28,31 @@ func TestContextPanelSwitchesHopContext(t *testing.T) {
 	}
 }
 
-func TestContextPanelSavesExclusions(t *testing.T) {
+func TestContextPanelSavesExclusionsAndEnv(t *testing.T) {
 	var saved []string
+	var savedEnv map[string]string
 	model := New(Options{
-		HopContext:  "work",
-		HopContexts: []string{"work"},
+		HopContext:   "work",
+		HopContexts:  []string{"work"},
+		Environments: []string{"dev", "prod"},
 		KubeContexts: []ContextChoice{
 			{Name: "dev-eu", Included: true},
 			{Name: "prod-eu", Included: true},
 		},
-		SaveKubeExclusions: func(excluded []string) error {
+		SaveKubeContexts: func(excluded []string, env map[string]string) error {
 			saved = append([]string(nil), excluded...)
+			savedEnv = map[string]string{}
+			for name, value := range env {
+				savedEnv[name] = value
+			}
 			return nil
 		},
 	})
 	updated, _ := model.Update(keyRune("c"))
 	updated, _ = updated.Update(tea.KeyMsg{Type: tea.KeyTab})
 	updated, _ = updated.Update(keyRune(" "))
+	updated, _ = updated.Update(tea.KeyMsg{Type: tea.KeyDown})
+	updated, _ = updated.Update(keyRune("e"))
 	updated, _ = updated.Update(keyRune("s"))
 	outcome := updated.(Model).Outcome()
 	if outcome == nil || !outcome.Reload {
@@ -52,6 +60,32 @@ func TestContextPanelSavesExclusions(t *testing.T) {
 	}
 	if len(saved) != 1 || saved[0] != "dev-eu" {
 		t.Fatalf("saved = %v", saved)
+	}
+	if got := savedEnv["prod-eu"]; got != "dev" {
+		t.Fatalf("saved env = %v", savedEnv)
+	}
+}
+
+func TestContextPanelCyclesExplicitEnv(t *testing.T) {
+	model := New(Options{
+		HopContext:   "work",
+		HopContexts:  []string{"work"},
+		Environments: []string{"dev", "prod"},
+		KubeContexts: []ContextChoice{{Name: "cluster-1", Env: "dev", Included: true}},
+	})
+	model.contextMode = true
+	model.openContextMode()
+	model.contextSection = 1
+	model.contextCursor = 0
+	updated, _ := model.Update(keyRune("e"))
+	model = updated.(Model)
+	if model.contextEnv["cluster-1"] != "dev" {
+		t.Fatalf("first cycle should set dev: %v", model.contextEnv)
+	}
+	updated, _ = model.Update(keyRune("e"))
+	model = updated.(Model)
+	if model.contextEnv["cluster-1"] != "prod" {
+		t.Fatalf("second cycle should set prod: %v", model.contextEnv)
 	}
 }
 

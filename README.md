@@ -1128,7 +1128,7 @@ The UI is split by domain instead of forcing every object type into one search:
   directory (one file per domain), see a section inventory, validate before
   writing, reject stale saves, and create a missing config safely. Its Visual
   tab only keeps settings that do not belong to one inventory (shortcuts, login
-  providers, workspaces, plugins); servers, apps, Git, packages, tickets,
+  providers, plugins); servers, apps, Git, packages, tickets,
   Kubernetes, files, S3 and cloud providers are edited from their own page.
   **Import config** opens a checklist for SSH hosts and AWS profiles so each hop
   context only exposes the entries you choose;
@@ -1427,7 +1427,11 @@ Kubernetes requests use protobuf when the API supports it, with JSON as the
 fallback. Pod discovery is one-shot: paginated `List` calls (500 per page), no
 watch or shared informer, so hop does not hold long-lived watch connections.
 Contexts are listed in parallel up to `kube.concurrency` (12 by default);
-`concurrency: 0` explicitly queries every selected context at once.
+`concurrency: 0` explicitly queries every selected context at once. Set
+`kube.context_env` to label contexts whose names do not contain `dev`, `uat`,
+`prod` or another environment; it also overrides workspace-derived envs. The
+same labels can be edited from **Kubernetes → Configure → Kubernetes contexts**
+or with `e` in the TUI context panel.
 
 For EKS contexts whose credential plugin runs `aws eks get-token`, hop caches
 the resulting token per context in `os.UserCacheDir()/hop/aws-tokens/` (mode
@@ -1442,6 +1446,9 @@ kube:
   kubeconfigs: []
   include_contexts: ["prod-*", "staging-*"]
   exclude_contexts: ["*-readonly"]
+  context_env:                   # explicit env when the context name is ambiguous
+    prod-eu: prod
+    staging-eu: staging
   environments: [dev, uat, prod] # values accepted by --env / env: filters
   concurrency: 12                 # default; 0 = all selected at once (risky)
   request_timeout: 10s
@@ -1536,8 +1543,9 @@ total when the list is truncated. Set either to `0` to disable the cap.
 
 ### Workspaces
 
-Workspaces map a context pattern to an environment, display name, org ID, and
-specific links.
+Workspaces are an advanced YAML-only mapping. They map a context pattern to an
+environment, display name, org ID, and specific links. For a one-off environment
+override, prefer `kube.context_env`.
 
 ```yaml
 workspaces:

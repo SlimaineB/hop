@@ -113,6 +113,7 @@ func (c *Config) Normalize() {
 		c.Kube.Concurrency = 256
 	}
 	c.Kube.Environments = normalizeEnvironments(c.Kube.Environments)
+	c.Kube.ContextEnv = normalizeContextEnv(c.Kube.ContextEnv)
 	if c.Kube.RequestTimeout.Get() <= 0 {
 		c.Kube.RequestTimeout = Duration(10 * time.Second)
 	}
@@ -458,6 +459,9 @@ func (c *Config) Resolve(context, cluster string) Resolved {
 		env = ws.Env
 		display = ws.Display
 		orgID = ws.OrgID
+	}
+	if override := strings.TrimSpace(c.Kube.ContextEnv[context]); override != "" {
+		env = override
 	}
 	if env == "" {
 		env = InferEnv(context)
@@ -893,6 +897,25 @@ func writeConfigNode(configPath string, doc *yaml.Node, includeHeader bool) erro
 		return fmt.Errorf("write config %s: %w", configPath, err)
 	}
 	return nil
+}
+
+func normalizeContextEnv(values map[string]string) map[string]string {
+	if len(values) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(values))
+	for name, env := range values {
+		name = strings.TrimSpace(name)
+		env = strings.TrimSpace(env)
+		if name == "" || env == "" {
+			continue
+		}
+		out[name] = env
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 func normalizeEnvironments(values []string) []string {

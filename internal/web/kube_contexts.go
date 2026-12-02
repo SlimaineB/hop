@@ -12,20 +12,22 @@ import (
 )
 
 type kubeContextItem struct {
-	Name     string `json:"name"`
-	Cluster  string `json:"cluster,omitempty"`
-	Env      string `json:"env,omitempty"`
-	Display  string `json:"display,omitempty"`
-	Included bool   `json:"included"`
+	Name        string `json:"name"`
+	Cluster     string `json:"cluster,omitempty"`
+	Env         string `json:"env,omitempty"`
+	EnvOverride string `json:"env_override,omitempty"`
+	Display     string `json:"display,omitempty"`
+	Included    bool   `json:"included"`
 }
 
 type kubeContextsView struct {
-	ConfigPath string            `json:"config_path"`
-	ReadOnly   bool              `json:"read_only"`
-	Include    []string          `json:"include"`
-	Exclude    []string          `json:"exclude"`
-	Contexts   []kubeContextItem `json:"contexts"`
-	Error      string            `json:"error,omitempty"`
+	ConfigPath   string            `json:"config_path"`
+	ReadOnly     bool              `json:"read_only"`
+	Include      []string          `json:"include"`
+	Exclude      []string          `json:"exclude"`
+	Environments []string          `json:"environments"`
+	Contexts     []kubeContextItem `json:"contexts"`
+	Error        string            `json:"error,omitempty"`
 }
 
 func (s *Server) handleAPIKubeContexts(w http.ResponseWriter, r *http.Request) {
@@ -60,6 +62,7 @@ func (s *Server) loadKubeContexts(w http.ResponseWriter) {
 	}
 	view.Include = append([]string(nil), cfg.Kube.IncludeContexts...)
 	view.Exclude = append([]string(nil), cfg.Kube.ExcludeContexts...)
+	view.Environments = append([]string(nil), cfg.Kube.EnvironmentList()...)
 
 	contexts, err := kube.ListAllContexts(cfg.Kube.Kubeconfigs)
 	if err != nil {
@@ -73,11 +76,12 @@ func (s *Server) loadKubeContexts(w http.ResponseWriter) {
 		included := (len(cfg.Kube.IncludeContexts) == 0 || glob.MatchAny(cfg.Kube.IncludeContexts, context.Name)) &&
 			!glob.MatchAny(cfg.Kube.ExcludeContexts, context.Name)
 		view.Contexts = append(view.Contexts, kubeContextItem{
-			Name:     context.Name,
-			Cluster:  context.Cluster,
-			Env:      resolved.Env,
-			Display:  resolved.Display,
-			Included: included,
+			Name:        context.Name,
+			Cluster:     context.Cluster,
+			Env:         resolved.Env,
+			EnvOverride: cfg.Kube.ContextEnv[context.Name],
+			Display:     resolved.Display,
+			Included:    included,
 		})
 	}
 	writeJSON(w, http.StatusOK, view)
@@ -101,7 +105,8 @@ func (s *Server) saveKubeContexts(w http.ResponseWriter, r *http.Request) {
 	body := http.MaxBytesReader(w, r.Body, maxConfigUpload)
 	defer body.Close()
 	var request struct {
-		Exclude []string `json:"exclude"`
+		Exclude []string           `json:"exclude"`
+		Env     *map[string]string `json:"env"`
 	}
 	decoder := json.NewDecoder(body)
 	decoder.DisallowUnknownFields()
@@ -109,7 +114,13 @@ func (s *Server) saveKubeContexts(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, errors.New("decode request: "+err.Error()))
 		return
 	}
-	if _, err := config.UpdateKubeExclude(path, request.Exclude); err != nil {
+	env := map[string]string(nil)
+	if request.Env != nil {
+		env = *request.Env
+	} else if cfg := s.kubeConfig(); cfg != nil {
+		env = cfg.Kube.ContextEnv
+	}
+	if _, err := config.UpdateKubeContexts(path, request.Exclude, env); err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}

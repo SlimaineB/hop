@@ -1,0 +1,32 @@
+{{define "page-config"}}
+  <div class="page-config" id="page-config" hidden>
+    <div class="page-config-backdrop" data-page-config-close></div>
+    <aside class="page-config-panel" role="dialog" aria-modal="true" aria-labelledby="page-config-title">
+      <header class="page-config-head">
+        <div>
+          <span class="page-config-kicker">current page config</span>
+          <h2 id="page-config-title">Configure</h2>
+          <p id="page-config-description">Edit the entries used by this page.</p>
+        </div>
+        <button class="page-config-close" type="button" data-page-config-close aria-label="Close configuration">×</button>
+      </header>
+      <div class="page-config-tabs" id="page-config-tabs" role="tablist" aria-label="Configuration sections"></div>
+      <div class="page-config-body">
+        <div class="page-config-tools">
+          <input id="page-config-search" class="page-config-search" type="search" placeholder="Filter entries…" autocomplete="off" spellcheck="false" aria-label="Filter configuration entries">
+          <span class="page-config-count" id="page-config-count"></span>
+          <button class="ghost" id="page-config-reload" type="button">Reload</button>
+          <button class="primary" id="page-config-add" type="button">Add</button>
+        </div>
+        <div class="page-config-message" id="page-config-message" role="status" aria-live="polite"></div>
+        <div id="page-config-form"></div>
+        <div class="page-config-list" id="page-config-list"></div>
+        <div class="page-config-pager" id="page-config-pager"></div>
+      </div>
+      <footer class="page-config-foot">
+        <span>Saves directly to this context’s config files.</span>
+        <button class="ghost" type="button" data-page-config-close>Done</button>
+      </footer>
+    </aside>
+  </div>
+{{end}}

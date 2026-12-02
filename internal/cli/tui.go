@@ -82,19 +82,20 @@ func (a *App) runTUIOnce(service *app.Service, cfg *config.Config, query string)
 	hopContexts, kubeContexts := a.tuiContexts(cfg)
 	program := tea.NewProgram(
 		tui.New(tui.Options{
-			Service:            service,
-			Initial:            query,
-			Contexts:           splitList(a.flags.contexts),
-			Namespaces:         splitList(a.flags.namespaces),
-			Env:                a.flags.env,
-			Limit:              a.flags.limit,
-			ForceRefresh:       a.flags.refresh,
-			OpenWeb:            launcher.OpenPod,
-			Diagnostics:        engine,
-			HopContext:         a.contextName,
-			HopContexts:        hopContexts,
-			KubeContexts:       kubeContexts,
-			SaveKubeExclusions: a.saveKubeExclusions,
+			Service:          service,
+			Initial:          query,
+			Contexts:         splitList(a.flags.contexts),
+			Namespaces:       splitList(a.flags.namespaces),
+			Env:              a.flags.env,
+			Limit:            a.flags.limit,
+			ForceRefresh:     a.flags.refresh,
+			OpenWeb:          launcher.OpenPod,
+			Diagnostics:      engine,
+			HopContext:       a.contextName,
+			HopContexts:      hopContexts,
+			KubeContexts:     kubeContexts,
+			Environments:     kubeEnvironments(cfg, kubeContexts),
+			SaveKubeContexts: a.saveKubeContexts,
 		}),
 		tea.WithAltScreen(),
 	)
@@ -123,17 +124,36 @@ func (a *App) tuiContexts(cfg *config.Config) ([]string, []tui.ContextChoice) {
 		included := (len(cfg.Kube.IncludeContexts) == 0 || glob.MatchAny(cfg.Kube.IncludeContexts, context.Name)) &&
 			!glob.MatchAny(cfg.Kube.ExcludeContexts, context.Name)
 		choices = append(choices, tui.ContextChoice{
-			Name:     context.Name,
-			Cluster:  context.Cluster,
-			Env:      resolved.Env,
-			Display:  resolved.Display,
-			Included: included,
+			Name:        context.Name,
+			Cluster:     context.Cluster,
+			Env:         resolved.Env,
+			EnvOverride: cfg.Kube.ContextEnv[context.Name],
+			Display:     resolved.Display,
+			Included:    included,
 		})
 	}
 	return hopContexts, choices
 }
 
-func (a *App) saveKubeExclusions(excluded []string) error {
-	_, err := config.UpdateKubeExclude(a.resolvedConfigPath(), excluded)
+func (a *App) saveKubeContexts(excluded []string, env map[string]string) error {
+	_, err := config.UpdateKubeContexts(a.resolvedConfigPath(), excluded, env)
 	return err
+}
+
+func kubeEnvironments(cfg *config.Config, choices []tui.ContextChoice) []string {
+	values := append([]string(nil), cfg.Kube.EnvironmentList()...)
+	seen := map[string]bool{}
+	for _, value := range values {
+		seen[value] = true
+	}
+	for _, choice := range choices {
+		for _, value := range []string{choice.Env, choice.EnvOverride} {
+			if value == "" || seen[value] {
+				continue
+			}
+			seen[value] = true
+			values = append(values, value)
+		}
+	}
+	return values
 }

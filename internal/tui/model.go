@@ -29,10 +29,11 @@ type Options struct {
 	OpenWeb      func(ref kube.PodRef, query string) (string, error)
 	Diagnostics  *diag.Engine
 
-	HopContext         string
-	HopContexts        []string
-	KubeContexts       []ContextChoice
-	SaveKubeExclusions func(excluded []string) error
+	HopContext       string
+	HopContexts      []string
+	KubeContexts     []ContextChoice
+	Environments     []string
+	SaveKubeContexts func(excluded []string, env map[string]string) error
 }
 
 type Model struct {
@@ -59,6 +60,7 @@ type Model struct {
 	contextSection  int
 	contextCursor   int
 	contextExcluded map[string]bool
+	contextEnv      map[string]string
 	outcome         *Outcome
 
 	detail        *app.Detail

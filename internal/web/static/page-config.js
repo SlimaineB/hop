@@ -146,6 +146,8 @@
     returnFocus: null,
     kubeView: null,
     kubeSelected: {},
+    kubeEnv: {},
+    kubeEnvironments: [],
     kubeDirty: false
   };
 
@@ -178,9 +180,20 @@
           name: context.name,
           cluster: context.cluster,
           env: context.env,
+          env_override: context.env_override || "",
           display: context.display,
           included: Boolean(context.included)
         };
+      });
+      state.kubeEnvironments = (current.environments || []).slice();
+      const envSeen = {};
+      state.kubeEnvironments.forEach(function (value) { envSeen[value] = true; });
+      contexts.forEach(function (context) {
+        [context.env, context.env_override].forEach(function (value) {
+          if (!value || envSeen[value]) return;
+          envSeen[value] = true;
+          state.kubeEnvironments.push(value);
+        });
       });
       byID.kube_contexts = {
         id: "kube_contexts",
@@ -192,8 +205,10 @@
         kube: current
       };
       state.kubeSelected = {};
+      state.kubeEnv = {};
       contexts.forEach(function (context) {
         state.kubeSelected[context.name] = Boolean(context.included);
+        if (context.env_override) state.kubeEnv[context.name] = context.env_override;
       });
       state.kubeDirty = false;
     }
@@ -583,12 +598,12 @@
     const actions = document.createElement("div");
     actions.className = "page-config-kube-actions";
     const note = document.createElement("span");
-    note.textContent = "Unchecked clusters are excluded from this hop context.";
+    note.textContent = "Unchecked clusters are excluded. Set an environment when the context name is not enough.";
     const save = document.createElement("button");
     save.type = "button";
     save.id = "page-config-kube-save";
     save.className = "primary";
-    save.textContent = "Save selection";
+    save.textContent = "Save contexts";
     save.disabled = readOnly || !state.kubeDirty;
     save.addEventListener("click", function () {
       saveKubeContexts(section, save);
@@ -601,10 +616,8 @@
     const terms = queryTerms();
     const filtered = items.filter(function (item) {
       if (!terms.length) return true;
-      return [item.name, item.cluster, item.env, item.display].join(" ").toLowerCase().indexOf(terms[0]) !== -1 &&
-        terms.every(function (term) {
-          return [item.name, item.cluster, item.env, item.display].join(" ").toLowerCase().indexOf(term) !== -1;
-        });
+      const hay = [item.name, item.cluster, item.env, item.env_override, item.display].join(" ").toLowerCase();
+      return terms.every(function (term) { return hay.indexOf(term) !== -1; });
     });
     const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
     let page = state.pages[section.id] || 1;
@@ -623,10 +636,11 @@
     }
 
     slice.forEach(function (item) {
-      const row = document.createElement("label");
+      const row = document.createElement("div");
       row.className = "page-config-kube-item";
       const input = document.createElement("input");
       input.type = "checkbox";
+      input.setAttribute("aria-label", "Include " + (item.display || item.name));
       input.checked = Boolean(state.kubeSelected[item.name]);
       input.disabled = readOnly;
       input.addEventListener("change", function () {
@@ -643,8 +657,35 @@
       meta.textContent = [item.name, item.cluster, item.env].filter(Boolean).join(" · ");
       main.appendChild(name);
       main.appendChild(meta);
+
+      const env = document.createElement("select");
+      env.className = "page-config-kube-env";
+      env.setAttribute("aria-label", "Environment for " + (item.display || item.name));
+      env.disabled = readOnly;
+      const auto = document.createElement("option");
+      auto.value = "";
+      auto.textContent = item.env ? "auto · " + item.env : "auto";
+      env.appendChild(auto);
+      const seen = {};
+      state.kubeEnvironments.concat(item.env_override || "", item.env || "").forEach(function (value) {
+        if (!value || seen[value]) return;
+        seen[value] = true;
+        const option = document.createElement("option");
+        option.value = value;
+        option.textContent = value;
+        env.appendChild(option);
+      });
+      env.value = state.kubeEnv[item.name] || "";
+      env.addEventListener("change", function () {
+        if (env.value) state.kubeEnv[item.name] = env.value;
+        else delete state.kubeEnv[item.name];
+        state.kubeDirty = true;
+        updateKubeSave();
+      });
+
       row.appendChild(input);
       row.appendChild(main);
+      row.appendChild(env);
       listNode.appendChild(row);
     });
 
@@ -665,18 +706,18 @@
     });
     state.saving = true;
     button.disabled = true;
-    setMessage("Saving Kubernetes context selection…", "");
+    setMessage("Saving Kubernetes contexts…", "");
     requestJSON("/api/kube-contexts", {
       method: "POST",
       headers: { Accept: "application/json", "Content-Type": "application/json" },
-      body: JSON.stringify({ exclude: excluded })
+      body: JSON.stringify({ exclude: excluded, env: state.kubeEnv })
     })
       .then(function (view) {
         state.saving = false;
         applyView(state.view, view);
         state.selected = section.id;
         render();
-        setMessage("Kubernetes context selection saved.", "ok");
+        setMessage("Kubernetes contexts saved.", "ok");
         notifyConfigChange("kube_contexts", "");
       })
       .catch(function (error) {
@@ -906,6 +947,12 @@
         input.title = "The name is the stable key for this entry.";
       }
       label.appendChild(input);
+      if (field.help) {
+        const help = document.createElement("span");
+        help.className = "page-config-field-help";
+        help.textContent = field.help;
+        label.appendChild(help);
+      }
       fields.appendChild(label);
     });
     form.appendChild(fields);
@@ -1154,6 +1201,8 @@
     state.returnFocus = trigger;
     state.kubeView = null;
     state.kubeSelected = {};
+    state.kubeEnv = {};
+    state.kubeEnvironments = [];
     state.kubeDirty = false;
     searchNode.value = "";
     root.hidden = false;
@@ -1209,6 +1258,11 @@
     const section = currentSection();
     if (!section) return;
     state.pages[section.id] = 1;
+    if (section.virtual === "kube_contexts") {
+      render();
+      searchNode.focus();
+      return;
+    }
     renderList(section);
   });
 

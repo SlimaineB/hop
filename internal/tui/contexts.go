@@ -11,11 +11,12 @@ import (
 
 // ContextChoice is a Kubernetes context offered by the context panel.
 type ContextChoice struct {
-	Name     string
-	Cluster  string
-	Env      string
-	Display  string
-	Included bool
+	Name        string
+	Cluster     string
+	Env         string
+	EnvOverride string
+	Display     string
+	Included    bool
 }
 
 // Outcome tells the CLI to reload or switch hop context after the TUI exits.
@@ -32,9 +33,13 @@ func (m *Model) openContextMode() {
 	m.contextSection = 0
 	m.contextCursor = 0
 	m.contextExcluded = map[string]bool{}
+	m.contextEnv = map[string]string{}
 	for _, choice := range m.opts.KubeContexts {
 		if !choice.Included {
 			m.contextExcluded[choice.Name] = true
+		}
+		if choice.EnvOverride != "" {
+			m.contextEnv[choice.Name] = choice.EnvOverride
 		}
 	}
 	for i, name := range m.opts.HopContexts {
@@ -104,8 +109,29 @@ func (m Model) handleContextKey(key string) (tea.Model, tea.Cmd) {
 		} else {
 			m.contextExcluded[name] = true
 		}
+	case "e":
+		name := m.opts.KubeContexts[m.contextCursor].Name
+		options := m.contextEnvOptions()
+		current := m.contextEnv[name]
+		next := ""
+		found := false
+		for i, option := range options {
+			if option == current {
+				found = true
+				next = options[(i+1)%len(options)]
+				break
+			}
+		}
+		if !found && len(options) > 1 {
+			next = options[1]
+		}
+		if next == "" {
+			delete(m.contextEnv, name)
+		} else {
+			m.contextEnv[name] = next
+		}
 	case "s":
-		if m.opts.SaveKubeExclusions == nil {
+		if m.opts.SaveKubeContexts == nil {
 			m.status = "context editing is disabled"
 			return m, nil
 		}
@@ -114,7 +140,13 @@ func (m Model) handleContextKey(key string) (tea.Model, tea.Cmd) {
 			excluded = append(excluded, name)
 		}
 		sort.Strings(excluded)
-		if err := m.opts.SaveKubeExclusions(excluded); err != nil {
+		env := make(map[string]string, len(m.contextEnv))
+		for name, value := range m.contextEnv {
+			if value != "" {
+				env[name] = value
+			}
+		}
+		if err := m.opts.SaveKubeContexts(excluded, env); err != nil {
 			m.status = "save contexts: " + err.Error()
 			return m, nil
 		}
@@ -122,6 +154,37 @@ func (m Model) handleContextKey(key string) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	}
 	return m, nil
+}
+
+func (m Model) contextEnvOptions() []string {
+	options := []string{""}
+	seen := map[string]bool{"": true}
+	add := func(value string) {
+		value = strings.TrimSpace(value)
+		if value == "" || seen[value] {
+			return
+		}
+		seen[value] = true
+		options = append(options, value)
+	}
+	for _, value := range m.opts.Environments {
+		add(value)
+	}
+	for _, choice := range m.opts.KubeContexts {
+		add(choice.Env)
+		add(choice.EnvOverride)
+	}
+	for _, value := range m.contextEnv {
+		add(value)
+	}
+	return options
+}
+
+func (m Model) contextEnvValue(choice ContextChoice) string {
+	if value := m.contextEnv[choice.Name]; value != "" {
+		return value
+	}
+	return choice.Env
 }
 
 func (m Model) contextView() string {
@@ -223,8 +286,11 @@ func (m Model) contextListView(width, height int) string {
 		line := boxStyle.Render(box) + " " + padRight(clip(label, nameWidth), nameWidth)
 		remaining := width - 4 - lipgloss.Width(line) - 2
 		meta := choice.Name
-		if choice.Env != "" {
-			meta += " · " + choice.Env
+		if env := m.contextEnvValue(choice); env != "" {
+			meta += " · " + env
+			if m.contextEnv[choice.Name] == "" {
+				meta += " (auto)"
+			}
 		}
 		if remaining > 4 {
 			line += " " + styleMuted.Render(clip(meta, remaining))
@@ -278,6 +344,12 @@ func (m Model) contextDetailView(width, height int) string {
 		if m.contextExcluded[choice.Name] {
 			state = "excluded"
 		}
+		env := m.contextEnvValue(choice)
+		if env == "" {
+			env = "auto"
+		} else if m.contextEnv[choice.Name] == "" {
+			env += " (auto)"
+		}
 		lines = []string{
 			styleTitle.Render(clip(label, max(16, width-4))),
 			styleMuted.Render("kube context"),
@@ -285,10 +357,10 @@ func (m Model) contextDetailView(width, height int) string {
 			styleSection.Render("CONTEXT"),
 			styleMuted.Render("name     ") + dashTUI(choice.Name),
 			styleMuted.Render("cluster  ") + dashTUI(choice.Cluster),
-			styleMuted.Render("env      ") + dashTUI(choice.Env),
+			styleMuted.Render("env      ") + dashTUI(env),
 			styleMuted.Render("state    ") + dashTUI(state),
 			"",
-			styleDim.Render("space toggles inclusion · s saves · esc closes"),
+			styleDim.Render("space toggles · e cycles env · s saves · esc closes"),
 		}
 	}
 	for len(lines) < height {
@@ -303,7 +375,7 @@ func (m Model) contextDetailView(width, height int) string {
 func (m Model) contextFooterView(width int) string {
 	keys := [][2]string{
 		{"tab", "section"}, {"↑↓", "move"}, {"space", "toggle"},
-		{"enter", "switch"}, {"s", "save"}, {"esc", "close"},
+		{"e", "env"}, {"enter", "switch"}, {"s", "save"}, {"esc", "close"},
 	}
 	parts := make([]string, 0, len(keys))
 	for _, key := range keys {

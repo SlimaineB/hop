@@ -15,7 +15,7 @@ func (a *App) newSettingsCommand() *cobra.Command {
 		Short:   "Edit hop configuration in a TUI",
 		Long: `Open a TUI for almost every configuration option: servers/VMs, apps,
 shortcuts, Jira/GitLab/GitHub/Bitbucket providers, Git roots, kubeconfigs, registries, S3 and
-file sources, workspaces and plugins.
+file sources, and plugins.
 
 The same schema drives the web config UI, so both stay consistent. Press a to
 add (for example a VM), enter to edit, d to delete, and p to use a preset such
@@ -36,6 +36,7 @@ func (a *App) runSettingsTUI() error {
 	if err != nil {
 		return err
 	}
+	sections = visibleSettingsSections(sections)
 	model := tui.NewSettings(tui.SettingsOptions{
 		Sections: sections,
 		Save: func(section string, item map[string]any) error {
@@ -46,8 +47,22 @@ func (a *App) runSettingsTUI() error {
 			_, err := config.DeleteOptionItem(path, section, name)
 			return err
 		},
-		Reload: load,
+		Reload: func() ([]config.OptionSectionView, error) {
+			sections, err := load()
+			return visibleSettingsSections(sections), err
+		},
 	})
 	_, err = tea.NewProgram(model, tea.WithAltScreen()).Run()
 	return err
+}
+
+func visibleSettingsSections(sections []config.OptionSectionView) []config.OptionSectionView {
+	out := make([]config.OptionSectionView, 0, len(sections))
+	for _, section := range sections {
+		if section.ID == "workspaces" {
+			continue
+		}
+		out = append(out, section)
+	}
+	return out
 }

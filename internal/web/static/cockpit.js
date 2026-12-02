@@ -542,6 +542,26 @@
       portalLabel.textContent = "app portal";
       portal.appendChild(portalLabel);
       linksBox.appendChild(portal);
+      const pods = document.createElement("a");
+      const podsURL = new URL("/kubernetes", window.location.origin);
+      podsURL.searchParams.set("embed", "1");
+      podsURL.searchParams.set("q", app.key);
+      pods.href = podsURL.pathname + podsURL.search;
+      pods.className = "cx-inspector-link-row";
+      pods.dataset.view = "kubernetes";
+      pods.dataset.label = "Kubernetes";
+      const podsGlyph = document.createElement("span");
+      podsGlyph.className = "cx-link-icon";
+      podsGlyph.textContent = "▦";
+      const podsLabel = document.createElement("span");
+      podsLabel.textContent = "pods";
+      pods.appendChild(podsGlyph);
+      pods.appendChild(podsLabel);
+      pods.addEventListener("click", function (event) {
+        event.preventDefault();
+        showView("kubernetes", pods.getAttribute("href"), "Kubernetes");
+      });
+      linksBox.appendChild(pods);
       const configure = document.createElement("button");
       configure.type = "button";
       configure.className = "cx-inspector-link-row";
@@ -594,13 +614,13 @@
       el("inspect-link-label").textContent = "open " + app.title.toLowerCase();
       return;
     }
-    const target = new URL("/kubernetes", window.location.origin);
+    const target = new URL("/app", window.location.origin);
+    target.searchParams.set("name", app.key);
     target.searchParams.set("embed", "1");
-    target.searchParams.set("q", app.key);
     link.href = target.pathname + target.search;
-    link.dataset.view = "kubernetes";
-    link.dataset.label = "Kubernetes";
-    el("inspect-link-label").textContent = "open pods";
+    link.dataset.view = "app";
+    link.dataset.label = "App portal";
+    el("inspect-link-label").textContent = "open app";
   }
 
   function closeInspector() {
