@@ -39,7 +39,15 @@ type AppConfig struct {
 	Tags           []string              `yaml:"tags,omitempty"`
 	Probes         []AppProbeConfig      `yaml:"probes,omitempty"`
 	Links          []AppLinkConfig       `yaml:"links,omitempty"`
+	Servers        []string              `yaml:"servers,omitempty"`
+	Kubernetes     []AppKubeTargetConfig `yaml:"kubernetes,omitempty"`
 	Dependencies   []AppDependencyConfig `yaml:"dependencies,omitempty"`
+}
+
+type AppKubeTargetConfig struct {
+	Context   string `json:"context,omitempty" yaml:"context,omitempty"`
+	Namespace string `json:"namespace,omitempty" yaml:"namespace,omitempty"`
+	Query     string `json:"query,omitempty" yaml:"query,omitempty"`
 }
 
 type AppDependencyConfig struct {
@@ -62,23 +70,51 @@ func (d AppDependencyConfig) Resolve(ctx context.Context) (string, error) {
 // AppLinkConfig is a named link shown by 'hop app' (UI, Swagger, repository…).
 // A link can point to an HTTP URL, a baremetal/VM server, or Kubernetes.
 type AppLinkConfig struct {
-	Name      string `yaml:"name,omitempty"`
-	Kind      string `yaml:"kind,omitempty"`
-	Icon      string `yaml:"icon,omitempty"`
-	URL       string `yaml:"url,omitempty"`
-	Server    string `yaml:"server,omitempty"`
-	Context   string `yaml:"context,omitempty"`
-	Namespace string `yaml:"namespace,omitempty"`
+	Name        string                `yaml:"name,omitempty"`
+	Kind        string                `yaml:"kind,omitempty"`
+	Icon        string                `yaml:"icon,omitempty"`
+	URL         string                `yaml:"url,omitempty"`
+	Server      string                `yaml:"server,omitempty"`
+	Context     string                `yaml:"context,omitempty"`
+	Namespace   string                `yaml:"namespace,omitempty"`
+	Credentials []AppCredentialConfig `yaml:"credentials,omitempty"`
+}
+
+type AppCredentialConfig struct {
+	Name       string `yaml:"name,omitempty"`
+	Kind       string `yaml:"kind,omitempty"`
+	Value      string `yaml:"value,omitempty"`
+	Env        string `yaml:"env,omitempty"`
+	DefaultEnv string `yaml:"default_env,omitempty"`
+	Command    string `yaml:"command,omitempty"`
+	Secret     bool   `yaml:"secret,omitempty"`
+}
+
+func (c AppCredentialConfig) Resolve(ctx context.Context) (string, error) {
+	return secret.Resolve(ctx, secret.Spec{
+		Literal:    c.Value,
+		Env:        c.Env,
+		DefaultEnv: c.DefaultEnv,
+		Command:    c.Command,
+		Timeout:    10 * time.Second,
+	})
+}
+
+type RenderedAppCredential struct {
+	Name   string `json:"name"`
+	Kind   string `json:"kind,omitempty"`
+	Secret bool   `json:"secret,omitempty"`
 }
 
 // RenderedAppLink is an app link with placeholders expanded. Command is set
 // for links that resolve to a local hop command (server, Kubernetes).
 type RenderedAppLink struct {
-	Name    string `json:"name"`
-	Kind    string `json:"kind,omitempty"`
-	Icon    string `json:"icon,omitempty"`
-	URL     string `json:"url,omitempty"`
-	Command string `json:"command,omitempty"`
+	Name        string                  `json:"name"`
+	Kind        string                  `json:"kind,omitempty"`
+	Icon        string                  `json:"icon,omitempty"`
+	URL         string                  `json:"url,omitempty"`
+	Command     string                  `json:"command,omitempty"`
+	Credentials []RenderedAppCredential `json:"credentials,omitempty"`
 }
 
 type AppProbeConfig struct {
@@ -135,6 +171,9 @@ func normalizeApps(apps []AppConfig) []AppConfig {
 		app.VersionURL = strings.TrimSpace(app.VersionURL)
 		app.VersionCommand = strings.TrimSpace(app.VersionCommand)
 		app.Links = normalizeAppLinks(app.Links)
+		app.Servers = normalizeAppServers(app.Servers)
+		app.Kubernetes = normalizeAppKubernetes(app.Kubernetes)
+		app.Servers, app.Kubernetes = inferAppTargets(app.Servers, app.Kubernetes, app.Links)
 		if app.LogPattern == "" {
 			app.LogPattern = defaultLogPattern
 		}
@@ -147,6 +186,121 @@ func normalizeApps(apps []AppConfig) []AppConfig {
 		app.Probes = normalizeAppProbes(app)
 		app.Dependencies = normalizeAppDependencies(app.Dependencies)
 		out = append(out, app)
+	}
+	return out
+}
+
+func normalizeAppServers(servers []string) []string {
+	servers = cleanList(servers)
+	seen := map[string]bool{}
+	out := make([]string, 0, len(servers))
+	for _, server := range servers {
+		key := strings.ToLower(server)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, server)
+	}
+	return out
+}
+
+func normalizeAppKubernetes(targets []AppKubeTargetConfig) []AppKubeTargetConfig {
+	out := make([]AppKubeTargetConfig, 0, len(targets))
+	seen := map[string]bool{}
+	for _, target := range targets {
+		target.Context = strings.TrimSpace(target.Context)
+		target.Namespace = strings.TrimSpace(target.Namespace)
+		target.Query = strings.TrimSpace(target.Query)
+		if target.Context == "" && target.Namespace == "" && target.Query == "" {
+			continue
+		}
+		key := strings.ToLower(target.Context + "\x1f" + target.Namespace + "\x1f" + target.Query)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, target)
+	}
+	return out
+}
+
+func inferAppTargets(servers []string, targets []AppKubeTargetConfig, links []AppLinkConfig) ([]string, []AppKubeTargetConfig) {
+	seenServers := map[string]bool{}
+	for _, server := range servers {
+		seenServers[strings.ToLower(server)] = true
+	}
+	seenTargets := map[string]bool{}
+	seenScopes := map[string]bool{}
+	for _, target := range targets {
+		seenTargets[strings.ToLower(target.Context+"\x1f"+target.Namespace+"\x1f"+target.Query)] = true
+		seenScopes[strings.ToLower(target.Context+"\x1f"+target.Namespace)] = true
+	}
+	for _, link := range links {
+		switch link.Kind {
+		case "server", "vm", "ssh", "baremetal":
+			server := strings.TrimSpace(link.Server)
+			if server == "" {
+				server = strings.TrimSpace(link.URL)
+			}
+			if server == "" || strings.Contains(server, "://") {
+				continue
+			}
+			key := strings.ToLower(server)
+			if !seenServers[key] {
+				seenServers[key] = true
+				servers = append(servers, server)
+			}
+		case "kube", "kubernetes", "pod", "cluster":
+			if link.Context == "" && link.Namespace == "" {
+				continue
+			}
+			target := AppKubeTargetConfig{Context: link.Context, Namespace: link.Namespace}
+			key := strings.ToLower(target.Context + "\x1f" + target.Namespace + "\x1f")
+			scope := strings.ToLower(target.Context + "\x1f" + target.Namespace)
+			if !seenTargets[key] && !seenScopes[scope] {
+				seenTargets[key] = true
+				seenScopes[scope] = true
+				targets = append(targets, target)
+			}
+		}
+	}
+	return servers, targets
+}
+
+func normalizeAppCredentials(creds []AppCredentialConfig) []AppCredentialConfig {
+	out := make([]AppCredentialConfig, 0, len(creds))
+	seen := map[string]bool{}
+	for _, cred := range creds {
+		cred.Name = strings.TrimSpace(cred.Name)
+		cred.Kind = strings.ToLower(strings.TrimSpace(cred.Kind))
+		cred.Value = strings.TrimSpace(cred.Value)
+		cred.Env = strings.TrimSpace(cred.Env)
+		cred.DefaultEnv = strings.TrimSpace(cred.DefaultEnv)
+		cred.Command = strings.TrimSpace(cred.Command)
+		if cred.Name == "" {
+			cred.Name = cred.Kind
+		}
+		if cred.Kind == "" {
+			cred.Kind = cred.Name
+		}
+		if cred.Name == "" {
+			cred.Name = "credential"
+			cred.Kind = "credential"
+		}
+		key := strings.ToLower(cred.Name)
+		if seen[key] {
+			for i := 2; ; i++ {
+				candidate := key + "-" + strconv.Itoa(i)
+				if !seen[candidate] {
+					cred.Name = cred.Name + "-" + strconv.Itoa(i)
+					key = candidate
+					break
+				}
+			}
+		}
+		seen[key] = true
+		out = append(out, cred)
 	}
 	return out
 }
@@ -235,6 +389,7 @@ func normalizeAppLinks(links []AppLinkConfig) []AppLinkConfig {
 		link.Server = strings.TrimSpace(link.Server)
 		link.Context = strings.TrimSpace(link.Context)
 		link.Namespace = strings.TrimSpace(link.Namespace)
+		link.Credentials = normalizeAppCredentials(link.Credentials)
 		if link.Kind == "" {
 			switch {
 			case link.Server != "":
@@ -285,6 +440,13 @@ func (a AppConfig) RenderedLinks() []RenderedAppLink {
 	out := make([]RenderedAppLink, 0, len(a.Links))
 	for _, link := range a.Links {
 		rendered := RenderedAppLink{Name: link.Name, Kind: link.Kind, Icon: renderAppURL(link.Icon, a)}
+		for _, cred := range link.Credentials {
+			rendered.Credentials = append(rendered.Credentials, RenderedAppCredential{
+				Name:   cred.Name,
+				Kind:   cred.Kind,
+				Secret: cred.Secret,
+			})
+		}
 		switch link.Kind {
 		case "server", "vm", "ssh", "baremetal":
 			server := link.Server

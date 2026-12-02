@@ -22,11 +22,16 @@ type diagnosticsData struct {
 }
 
 type diagnosticAppMeta struct {
-	Icon         string                   `json:"icon"`
-	Title        string                   `json:"title"`
-	Links        []config.RenderedAppLink `json:"links,omitempty"`
-	LogPaths     []string                 `json:"log_paths,omitempty"`
-	Dependencies []diagnosticDependency   `json:"dependencies,omitempty"`
+	Icon         string                       `json:"icon"`
+	Title        string                       `json:"title"`
+	Description  string                       `json:"description,omitempty"`
+	Env          string                       `json:"env,omitempty"`
+	Tags         []string                     `json:"tags,omitempty"`
+	Servers      []string                     `json:"servers,omitempty"`
+	Kubernetes   []config.AppKubeTargetConfig `json:"kubernetes,omitempty"`
+	Links        []config.RenderedAppLink     `json:"links,omitempty"`
+	LogPaths     []string                     `json:"log_paths,omitempty"`
+	Dependencies []diagnosticDependency       `json:"dependencies,omitempty"`
 }
 
 type diagnosticDependency struct {
@@ -74,6 +79,11 @@ func (s *Server) handleAPIDiagnosticsApps(w http.ResponseWriter, r *http.Request
 		meta[app.Name] = diagnosticAppMeta{
 			Icon:         app.Icon,
 			Title:        app.Title,
+			Description:  app.Description,
+			Env:          app.Env,
+			Tags:         app.Tags,
+			Servers:      app.Servers,
+			Kubernetes:   app.Kubernetes,
 			Links:        app.RenderedLinks(),
 			LogPaths:     app.LogFiles(),
 			Dependencies: deps,

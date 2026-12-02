@@ -237,10 +237,35 @@ func (s *Service) aggregate(overview *Overview, snapshot *app.Snapshot, metrics 
 		"cluster":   {},
 		"namespace": {},
 	}
+	configuredApps := s.configuredApps()
+	configuredAppKeys := make(map[string]string, len(configuredApps))
+	for _, app := range configuredApps {
+		key := strings.TrimSpace(app.Name)
+		if key == "" {
+			continue
+		}
+		configuredAppKeys[strings.ToLower(key)] = key
+		bucket := &bucketAggregate{
+			Bucket: Bucket{
+				Key: key, Title: bucketTitle("app", key), Kind: "app",
+				Icon: app.Icon, Links: app.RenderedLinks(),
+			},
+			contexts:   map[string]bool{},
+			namespaces: map[string]bool{},
+			apps:       map[string]bool{},
+			envs:       map[string]int{},
+		}
+		if app.Title != "" {
+			bucket.Title = app.Title
+		}
+		if app.Env != "" {
+			bucket.envs[app.Env] = 0
+		}
+		groups["app"][key] = bucket
+	}
 	nodes := map[string]*NodeCard{}
 	contexts := map[string]bool{}
 	namespaces := map[string]bool{}
-	apps := map[string]bool{}
 	var issues []PodIssue
 
 	totals := overview.Totals
@@ -254,7 +279,6 @@ func (s *Service) aggregate(overview *Overview, snapshot *app.Snapshot, metrics 
 
 		contexts[pod.Context] = true
 		namespaces[pod.Namespace] = true
-		apps[appName] = true
 
 		for kind, key := range map[string]string{
 			"env":       env,
@@ -262,6 +286,13 @@ func (s *Service) aggregate(overview *Overview, snapshot *app.Snapshot, metrics 
 			"cluster":   pod.Context,
 			"namespace": pod.Namespace,
 		} {
+			if kind == "app" {
+				configuredKey, ok := configuredAppKeys[strings.ToLower(appName)]
+				if !ok {
+					continue
+				}
+				key = configuredKey
+			}
 			if groups[kind][key] == nil {
 				groups[kind][key] = &bucketAggregate{
 					Bucket:     Bucket{Key: key, Title: bucketTitle(kind, key), Kind: kind},
@@ -363,7 +394,7 @@ func (s *Service) aggregate(overview *Overview, snapshot *app.Snapshot, metrics 
 
 	totals.Contexts = len(contexts)
 	totals.Namespaces = len(namespaces)
-	totals.Apps = len(apps)
+	totals.Apps = len(configuredAppKeys)
 	totals.Nodes = len(nodes)
 	overview.Totals = totals
 
@@ -433,6 +464,23 @@ func applyPod(bucket *Bucket, pod kube.Pod, usage kube.PodMetrics) {
 	if !pod.Ready && pod.Phase == "Running" {
 		bucket.NotReady++
 	}
+}
+
+func (s *Service) configuredApps() []config.AppConfig {
+	if s.cfg == nil {
+		return nil
+	}
+	seen := make(map[string]bool, len(s.cfg.Apps))
+	out := make([]config.AppConfig, 0, len(s.cfg.Apps))
+	for _, app := range s.cfg.Apps {
+		key := strings.ToLower(strings.TrimSpace(app.Name))
+		if key == "" || seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, app)
+	}
+	return out
 }
 
 func (s *Service) applyAppMeta(buckets []Bucket) {

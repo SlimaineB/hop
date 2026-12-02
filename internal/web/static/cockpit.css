@@ -1319,6 +1319,7 @@
   color: var(--text);
   font: 600 10px/1 var(--font-mono);
   text-decoration: none;
+  cursor: pointer;
 }
 
 .cx-inspector-link-row:hover,

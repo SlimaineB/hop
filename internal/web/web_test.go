@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -195,7 +196,7 @@ func TestTemplatesRender(t *testing.T) {
 		t.Fatalf("search status = %d, body=%s", searchPage.Code, searchPage.Body.String())
 	}
 	searchBody := searchPage.Body.String()
-	for _, needle := range []string{"Search everything", "Kubernetes", "Git", "data-palette-open", "sidebar-toggle"} {
+	for _, needle := range []string{"Search everything", "Kubernetes", "Git", "data-palette-open", "sidebar-toggle", `data-page-config="shortcuts"`} {
 		if !strings.Contains(searchBody, needle) {
 			t.Fatalf("search body missing %q", needle)
 		}
@@ -400,7 +401,7 @@ func TestDiagnosticsEndpoints(t *testing.T) {
 	if page.Code != http.StatusOK {
 		t.Fatalf("page status = %d, body=%s", page.Code, page.Body.String())
 	}
-	for _, needle := range []string{"App", "diag-apps", "diagnostics.js", `data-page-config="apps"`, `data-page-config-add="apps"`, "page-config.js"} {
+	for _, needle := range []string{"App", "diag-apps", "diag-search", "diag-filters", "diag-pagination", "diagnostics.js", `data-page-config="apps"`, `data-page-config-add="apps"`, "page-config.js"} {
 		if !strings.Contains(page.Body.String(), needle) {
 			t.Fatalf("diagnostics page missing %q", needle)
 		}
@@ -661,4 +662,159 @@ func TestDiagnosticsAppDependencyEndpoint(t *testing.T) {
 	if payload.Name != "cache" || payload.Type != "redis" || payload.DSN != "redis://cache:6379" {
 		t.Fatalf("payload = %+v", payload)
 	}
+}
+
+func TestAppPortalEndpoints(t *testing.T) {
+	t.Setenv("CHECKOUT_ADMIN_PASSWORD", "s3cret")
+	backend := &fakeBackend{result: &app.SearchResult{Hits: []app.HitView{{
+		Pod: kube.Pod{
+			Context: "prod-eu", Namespace: "payments", Name: "checkout-1",
+			Phase: "Running", Ready: true, Restarts: 2, StartTime: time.Now().Add(-2 * time.Hour),
+			Labels: map[string]string{"app": "checkout"},
+		},
+	}}}}
+	cfg := config.Config{Apps: []config.AppConfig{{
+		Name: "checkout",
+		Env:  "prod",
+		Links: []config.AppLinkConfig{{
+			Name: "Admin",
+			Kind: "ui",
+			URL:  "https://checkout.example.com",
+			Credentials: []config.AppCredentialConfig{{
+				Name: "admin",
+				Kind: "password",
+				Env:  "CHECKOUT_ADMIN_PASSWORD",
+			}},
+		}},
+		Kubernetes: []config.AppKubeTargetConfig{{Context: "prod-eu", Namespace: "payments"}},
+	}}}
+	cfg.Normalize()
+	server, err := New(backend, Options{Apps: cfg.Apps, Diagnostics: cfg.Diagnostics})
+	if err != nil {
+		t.Fatalf("new server: %v", err)
+	}
+
+	page := httptest.NewRecorder()
+	server.Handler().ServeHTTP(page, httptest.NewRequest(http.MethodGet, "/app?name=checkout", nil))
+	if page.Code != http.StatusOK {
+		t.Fatalf("page status = %d, body=%s", page.Code, page.Body.String())
+	}
+	for _, needle := range []string{`data-app="checkout"`, "app.js", "app-portal"} {
+		if !strings.Contains(page.Body.String(), needle) {
+			t.Fatalf("app page missing %q", needle)
+		}
+	}
+
+	response := httptest.NewRecorder()
+	server.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/app?name=checkout", nil))
+	if response.Code != http.StatusOK {
+		t.Fatalf("api status = %d, body=%s", response.Code, response.Body.String())
+	}
+	var payload appPortal
+	if err := json.NewDecoder(response.Body).Decode(&payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload.App.Name != "checkout" || len(payload.App.Links) != 1 || len(payload.App.Links[0].Credentials) != 1 {
+		t.Fatalf("app payload = %+v", payload.App)
+	}
+	if payload.App.Links[0].Credentials[0].Name != "admin" || payload.App.Links[0].Credentials[0].Kind != "password" {
+		t.Fatalf("credential metadata = %+v", payload.App.Links[0].Credentials[0])
+	}
+	if len(payload.Pods) != 1 || payload.Pods[0].Name != "checkout-1" || !payload.Pods[0].Ready {
+		t.Fatalf("pods = %+v", payload.Pods)
+	}
+	if payload.Stats.Pods != 1 || payload.Stats.Ready != 1 || payload.Stats.Contexts != 1 || payload.Stats.Namespaces != 1 {
+		t.Fatalf("stats = %+v", payload.Stats)
+	}
+
+	credential := httptest.NewRecorder()
+	server.Handler().ServeHTTP(credential, httptest.NewRequest(http.MethodGet, "/api/app/credential?app=checkout&link=0&credential=0", nil))
+	if credential.Code != http.StatusOK {
+		t.Fatalf("credential status = %d, body=%s", credential.Code, credential.Body.String())
+	}
+	if value := credential.Header().Get("Cache-Control"); value != "no-store" {
+		t.Fatalf("cache-control = %q", value)
+	}
+	var secret struct {
+		Value string `json:"value"`
+	}
+	if err := json.NewDecoder(credential.Body).Decode(&secret); err != nil {
+		t.Fatal(err)
+	}
+	if secret.Value != "s3cret" {
+		t.Fatalf("credential value = %q", secret.Value)
+	}
+
+	missing := httptest.NewRecorder()
+	server.Handler().ServeHTTP(missing, httptest.NewRequest(http.MethodGet, "/api/app?name=missing", nil))
+	if missing.Code != http.StatusNotFound {
+		t.Fatalf("missing status = %d", missing.Code)
+	}
+}
+
+func TestConfigConnectionEndpoint(t *testing.T) {
+	server, err := New(&fakeBackend{}, Options{Config: &config.Config{}})
+	if err != nil {
+		t.Fatalf("new server: %v", err)
+	}
+	health := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer health.Close()
+
+	root := t.TempDir()
+	cases := []struct {
+		name    string
+		section string
+		item    map[string]any
+		ok      bool
+		want    string
+	}{
+		{"directory", "git_roots", map[string]any{"name": root}, true, "readable"},
+		{"not a repo", "git_repos", map[string]any{"name": root}, false, "Not a Git repository"},
+		{"shortcut", "shortcuts", map[string]any{"name": "health", "url": health.URL}, true, "Reachable"},
+		{"app", "apps", map[string]any{"name": "health", "health_url": health.URL}, true, "Reachable"},
+		{"missing app target", "apps", map[string]any{"name": "missing"}, false, "health_url"},
+		{"unsupported", "plugins", map[string]any{"name": "x"}, false, "not available"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			result := postConfigTest(t, server, tc.section, tc.item)
+			if result.OK != tc.ok {
+				t.Fatalf("ok = %v, want %v (result %+v)", result.OK, tc.ok, result)
+			}
+			if !strings.Contains(result.Message, tc.want) {
+				t.Fatalf("message = %q, want %q", result.Message, tc.want)
+			}
+			if result.Section != tc.section {
+				t.Fatalf("section = %q, want %q", result.Section, tc.section)
+			}
+		})
+	}
+
+	recorder := httptest.NewRecorder()
+	server.Handler().ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/config/test", nil))
+	if recorder.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("GET status = %d", recorder.Code)
+	}
+}
+
+func postConfigTest(t *testing.T, server *Server, section string, item map[string]any) configTestResult {
+	t.Helper()
+	payload, err := json.Marshal(configTestRequest{Section: section, Item: item})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodPost, "/api/config/test", bytes.NewReader(payload))
+	request.Header.Set("Content-Type", "application/json")
+	recorder := httptest.NewRecorder()
+	server.Handler().ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, body=%s", recorder.Code, recorder.Body.String())
+	}
+	var result configTestResult
+	if err := json.NewDecoder(recorder.Body).Decode(&result); err != nil {
+		t.Fatal(err)
+	}
+	return result
 }

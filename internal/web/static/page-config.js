@@ -15,6 +15,7 @@
   const formHost = document.getElementById("page-config-form");
   const listNode = document.getElementById("page-config-list");
   const pagerNode = document.getElementById("page-config-pager");
+  const toolsNode = root.querySelector(".page-config-tools");
   const PAGE_SIZE = 10;
 
   const ADD_LABELS = {
@@ -35,6 +36,100 @@
     plugins: "plugin"
   };
 
+  const TESTABLE_SECTIONS = {
+    servers: true,
+    apps: true,
+    shortcuts: true,
+    providers: true,
+    git_roots: true,
+    git_repos: true,
+    kubeconfigs: true,
+    registries: true,
+    s3_sources: true,
+    cloud_vms: true,
+    file_sources: true
+  };
+
+  const APP_LIST_EDITORS = [
+    {
+      key: "links",
+      label: "Links",
+      addLabel: "Add link",
+      rowLabel: "link",
+      fields: [
+        { key: "name", label: "Name", placeholder: "Dashboard" },
+        { key: "kind", label: "Kind", placeholder: "link, server or kubernetes" },
+        { key: "icon", label: "Icon", placeholder: "🔗 or https://example.com/icon.svg" },
+        { key: "url", label: "URL", placeholder: "https://app.example.com or /pod" },
+        { key: "server", label: "Server", placeholder: "prod-api-01" },
+        { key: "context", label: "Kubernetes context", placeholder: "prod-eu" },
+        { key: "namespace", label: "Namespace", placeholder: "payments" }
+      ],
+      children: [
+        {
+          key: "credentials",
+          label: "Credentials",
+          addLabel: "Add credential",
+          rowLabel: "credential",
+          fields: [
+            { key: "name", label: "Name", placeholder: "admin" },
+            { key: "kind", label: "Kind", placeholder: "password, username, token…" },
+            { key: "value", label: "Value", placeholder: "literal value or $(cmd)" },
+            { key: "env", label: "Env", placeholder: "APP_ADMIN_PASSWORD" },
+            { key: "default_env", label: "Default env", placeholder: "ADMIN_PASSWORD" },
+            { key: "command", label: "Command", placeholder: "op read op://vault/app/password" },
+            { key: "secret", label: "Secret", type: "bool" }
+          ]
+        }
+      ]
+    },
+    {
+      key: "kubernetes",
+      label: "Kubernetes targets",
+      addLabel: "Add target",
+      rowLabel: "target",
+      fields: [
+        { key: "context", label: "Context", placeholder: "prod-eu" },
+        { key: "namespace", label: "Namespace", placeholder: "payments" },
+        { key: "query", label: "Query", placeholder: "app=checkout" }
+      ]
+    },
+    {
+      key: "dependencies",
+      label: "Dependencies",
+      addLabel: "Add dependency",
+      rowLabel: "dependency",
+      fields: [
+        { key: "name", label: "Name", placeholder: "redis" },
+        { key: "type", label: "Type", placeholder: "redis, postgres, http…" },
+        { key: "dsn", label: "DSN", placeholder: "redis://cache:6379" },
+        { key: "dsn_env", label: "DSN env", placeholder: "CHECKOUT_CACHE_DSN" },
+        { key: "dsn_command", label: "DSN command", placeholder: "op read op://vault/app/dsn" }
+      ]
+    },
+    {
+      key: "probes",
+      label: "Probes",
+      addLabel: "Add probe",
+      rowLabel: "probe",
+      fields: [
+        { key: "id", label: "ID", placeholder: "http-health" },
+        { key: "title", label: "Title", placeholder: "HTTP health" },
+        { key: "type", label: "Type", placeholder: "http, tcp, command…" },
+        { key: "severity", label: "Severity", placeholder: "warning or critical" },
+        { key: "url", label: "URL", placeholder: "http://127.0.0.1:8080/healthz" },
+        { key: "host", label: "Host", placeholder: "127.0.0.1" },
+        { key: "port", label: "Port", placeholder: "8080", type: "number" },
+        { key: "path", label: "Path", placeholder: "/healthz" },
+        { key: "pattern", label: "Pattern", placeholder: "ok" },
+        { key: "since", label: "Since", placeholder: "15m" },
+        { key: "command", label: "Command", placeholder: "curl -fsS localhost/healthz" },
+        { key: "timeout", label: "Timeout", placeholder: "3s" },
+        { key: "remedy", label: "Remedy", placeholder: "Restart the service" }
+      ]
+    }
+  ];
+
   const state = {
     ids: [],
     view: null,
@@ -49,6 +144,7 @@
     confirm: null,
     saving: false,
     autoAdd: "",
+    scoped: null,
     title: "",
     returnFocus: null,
     kubeView: null,
@@ -119,6 +215,31 @@
 
   function currentSection() {
     return sectionById(state.selected);
+  }
+
+  function openScopedForm() {
+    if (!state.scoped) return false;
+    const section = sectionById(state.scoped.section);
+    let item = null;
+    (section && section.items ? section.items : []).forEach(function (candidate) {
+      if (!item && String(candidate.name || "") === state.scoped.name) item = candidate;
+    });
+    if (!item) {
+      const missing = state.scoped.name;
+      const label = section ? addLabel(section) : "entry";
+      state.scoped = null;
+      state.form = null;
+      setMessage("Could not find " + label + " " + missing + " in the editable config.", "err");
+      return false;
+    }
+    state.selected = section.id;
+    state.form = {
+      sectionId: section.id,
+      name: item.name || state.scoped.name,
+      values: item,
+      isNew: false
+    };
+    return true;
   }
 
   function queryTerms() {
@@ -235,11 +356,21 @@
 
   function render() {
     const section = currentSection();
-    titleNode.textContent = state.title ? "Configure " + state.title : "Configure";
+    const scoped = Boolean(state.scoped);
+    root.classList.toggle("page-config-scoped", scoped);
+    tabsNode.hidden = scoped;
+    if (toolsNode) toolsNode.hidden = scoped;
+    listNode.hidden = scoped;
+    pagerNode.hidden = scoped;
+    titleNode.textContent = scoped
+      ? "Edit " + (state.scoped.name || "application")
+      : state.title ? "Configure " + state.title : "Configure";
     if (state.loading) {
       descriptionNode.textContent = "Loading current config…";
     } else if (state.error) {
       descriptionNode.textContent = state.error;
+    } else if (scoped) {
+      descriptionNode.textContent = "Changes apply only to this entry.";
     } else if (section) {
       descriptionNode.textContent = section.description || "Edit the entries used by this page.";
     } else {
@@ -286,7 +417,7 @@
     if (state.form && state.form.sectionId === section.id) {
       renderForm(section);
     }
-    renderList(section);
+    if (!scoped) renderList(section);
   }
 
   function renderEmpty(text) {
@@ -577,6 +708,142 @@
     return value == null ? "" : String(value);
   }
 
+  function nestedArray(value) {
+    return Array.isArray(value) ? value : [];
+  }
+
+  function nestedObject(value) {
+    return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  }
+
+  function renderAppNestedLists(form, section) {
+    if (section.id !== "apps") return;
+    if (!state.form.values || typeof state.form.values !== "object") state.form.values = {};
+    const values = state.form.values;
+    const root = document.createElement("div");
+    root.className = "page-config-nested-lists";
+    function paint() {
+      root.textContent = "";
+      renderNestedLists(root, values, APP_LIST_EDITORS, paint);
+    }
+    paint();
+    form.appendChild(root);
+  }
+
+  function renderNestedLists(container, owner, editors, repaint) {
+    editors.forEach(function (editor) {
+      const rows = nestedArray(owner[editor.key]);
+      owner[editor.key] = rows;
+      const block = document.createElement("section");
+      block.className = "page-config-nested";
+      const head = document.createElement("div");
+      head.className = "page-config-nested-head";
+      const title = document.createElement("strong");
+      title.textContent = editor.label;
+      const count = document.createElement("span");
+      count.textContent = rows.length + (rows.length === 1 ? " entry" : " entries");
+      const add = document.createElement("button");
+      add.type = "button";
+      add.className = "ghost page-config-nested-add";
+      add.textContent = editor.addLabel;
+      add.addEventListener("click", function () {
+        rows.push({});
+        repaint();
+      });
+      head.appendChild(title);
+      head.appendChild(count);
+      head.appendChild(add);
+      block.appendChild(head);
+      if (!rows.length) {
+        const empty = document.createElement("p");
+        empty.className = "page-config-nested-empty";
+        empty.textContent = "No " + editor.label.toLowerCase() + " yet.";
+        block.appendChild(empty);
+      } else {
+        const list = document.createElement("div");
+        list.className = "page-config-nested-list";
+        rows.forEach(function (row, index) {
+          if (!row || typeof row !== "object" || Array.isArray(row)) {
+            row = {};
+            rows[index] = row;
+          }
+          list.appendChild(renderNestedRow(editor, row, index, rows, repaint));
+        });
+        block.appendChild(list);
+      }
+      container.appendChild(block);
+    });
+  }
+
+  function renderNestedRow(editor, row, index, rows, repaint) {
+    const wrapper = document.createElement("div");
+    wrapper.className = "page-config-nested-row";
+    const head = document.createElement("div");
+    head.className = "page-config-nested-row-head";
+    const label = document.createElement("strong");
+    label.textContent = row.name || (editor.rowLabel + " " + (index + 1));
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "ghost page-config-nested-remove";
+    remove.textContent = "Remove";
+    remove.addEventListener("click", function () {
+      rows.splice(index, 1);
+      repaint();
+    });
+    head.appendChild(label);
+    head.appendChild(remove);
+    wrapper.appendChild(head);
+
+    const fields = document.createElement("div");
+    fields.className = "page-config-nested-fields";
+    editor.fields.forEach(function (field) {
+      fields.appendChild(renderNestedField(row, field, function () {
+        if (field.key === "name") label.textContent = row.name || (editor.rowLabel + " " + (index + 1));
+      }));
+    });
+    wrapper.appendChild(fields);
+
+    if ((editor.children || []).length) {
+      const children = document.createElement("div");
+      children.className = "page-config-nested-children";
+      renderNestedLists(children, row, editor.children, repaint);
+      wrapper.appendChild(children);
+    }
+    return wrapper;
+  }
+
+  function renderNestedField(row, field, onChange) {
+    const label = document.createElement("label");
+    label.className = "page-config-field";
+    const caption = document.createElement("span");
+    caption.textContent = field.label;
+    label.appendChild(caption);
+    const input = document.createElement("input");
+    input.dataset.nestedKey = field.key;
+    input.type = field.type === "number" ? "number" : field.type === "bool" ? "checkbox" : "text";
+    if (field.placeholder) input.placeholder = field.placeholder;
+    if (field.type === "bool") {
+      input.checked = row[field.key] === true;
+    } else {
+      input.value = row[field.key] == null ? "" : String(row[field.key]);
+    }
+    const apply = function () {
+      if (field.type === "bool") {
+        row[field.key] = input.checked;
+      } else if (field.type === "number") {
+        if (input.value === "") delete row[field.key];
+        else row[field.key] = Number(input.value);
+      } else {
+        row[field.key] = input.value.trim();
+      }
+      onChange();
+    };
+    input.addEventListener("input", apply);
+    input.addEventListener("change", apply);
+    label.appendChild(input);
+    return label;
+  }
+
   function renderForm(section) {
     const form = document.createElement("form");
     form.className = "page-config-form";
@@ -645,14 +912,30 @@
       fields.appendChild(label);
     });
     form.appendChild(fields);
+    renderAppNestedLists(form, section);
 
     const actions = document.createElement("div");
     actions.className = "page-config-form-actions";
+    if (TESTABLE_SECTIONS[section.id]) {
+      const test = document.createElement("button");
+      test.type = "button";
+      test.className = "ghost page-config-test";
+      test.textContent = "Test connection";
+      test.disabled = state.saving;
+      test.addEventListener("click", function () {
+        testForm(section, form, test);
+      });
+      actions.appendChild(test);
+    }
     const cancel = document.createElement("button");
     cancel.type = "button";
     cancel.className = "ghost";
     cancel.textContent = "Cancel";
     cancel.addEventListener("click", function () {
+      if (state.scoped) {
+        close();
+        return;
+      }
       state.form = null;
       render();
     });
@@ -671,6 +954,33 @@
     });
 
     formHost.appendChild(form);
+  }
+
+  function testForm(section, form, button) {
+    if (state.saving) return;
+    const item = collect(form, section);
+    const label = item.name || section.title || "entry";
+    const original = button.textContent;
+    button.disabled = true;
+    button.textContent = "Testing…";
+    setMessage("Testing " + label + "…", "");
+    requestJSON("/api/config/test", {
+      method: "POST",
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify({ section: section.id, item: item })
+    })
+      .then(function (result) {
+        button.disabled = state.saving;
+        button.textContent = original;
+        const detail = result.detail ? " · " + result.detail : "";
+        const latency = result.latency_ms ? " · " + result.latency_ms + "ms" : "";
+        setMessage(result.message + detail + latency, result.ok ? "ok" : "err");
+      })
+      .catch(function (error) {
+        button.disabled = state.saving;
+        button.textContent = original;
+        setMessage(error.message, "err");
+      });
   }
 
   function collect(form, section) {
@@ -693,6 +1003,12 @@
       }
       item[field.key] = raw;
     });
+    if (section.id === "apps" && state.form && state.form.values) {
+      APP_LIST_EDITORS.forEach(function (editor) {
+        const value = state.form.values[editor.key];
+        if (Array.isArray(value) && value.length) item[editor.key] = value;
+      });
+    }
     return item;
   }
 
@@ -726,6 +1042,7 @@
           state.confirm = null;
           state.saving = false;
           state.selected = section.id;
+          if (!state.scoped || !openScopedForm()) state.form = null;
           render();
           setMessage("Saved " + item.name + ".", "ok");
           notifyConfigChange(section.id, item.name);
@@ -789,6 +1106,7 @@
       .then(function (results) {
         state.loading = false;
         applyView(results[0], results[1]);
+        if (state.scoped) openScopedForm();
         render();
         if (state.autoAdd) {
           const section = sectionById(state.autoAdd);
@@ -815,6 +1133,8 @@
     state.ids = ids;
     state.title = trigger.getAttribute("data-page-config-title") || "";
     state.autoAdd = trigger.getAttribute("data-page-config-add") || "";
+    const scopedName = String(trigger.getAttribute("data-page-config-name") || "").trim();
+    state.scoped = scopedName ? { section: ids[0], name: scopedName } : null;
     state.selected = ids[0];
     state.view = null;
     state.sections = [];
@@ -833,7 +1153,16 @@
     root.hidden = false;
     document.body.classList.add("page-config-open");
     load();
-    window.setTimeout(function () { searchNode.focus(); }, 80);
+    window.setTimeout(function () {
+      if (state.scoped) {
+        const input = formHost.querySelector("input:not([readonly])");
+        if (input) {
+          input.focus();
+          return;
+        }
+      }
+      searchNode.focus();
+    }, 80);
   }
 
   function close() {
@@ -844,6 +1173,7 @@
     state.saving = false;
     state.form = null;
     state.confirm = null;
+    state.scoped = null;
     setMessage("", "");
     if (state.returnFocus && document.contains(state.returnFocus)) state.returnFocus.focus();
   }

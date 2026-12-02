@@ -157,6 +157,10 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 		Placeholder:  "Search anything…",
 		EmptyHint:    "No source matches this query. Try fewer constraints or a partial name.",
 		ShowStats:    true,
+		ConfigActions: []ConfigAction{
+			{Label: "Configure", Sections: "shortcuts"},
+			{Label: "Add shortcut", Sections: "shortcuts", Add: "shortcuts", Primary: true},
+		},
 	})
 }
 

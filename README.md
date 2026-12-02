@@ -216,9 +216,10 @@ context selection from `/kubernetes` → **Configure** rebuilds that demo contex
 on the next request.
 
 The demo includes 12 pods across prod/staging, dashboard metrics, pod details,
-logs, stats, 7 VMs (including a reachable `localhost` entry), 3 sample
-applications with links and versions, 5 containers, 5 repositories, 5 packages,
-5 tickets and 5 shortcuts. It never connects to Kubernetes, Jira, GitLab, Docker,
+logs, stats, 7 VMs (including a reachable `localhost` entry), 13 sample
+applications with links, icons, VMs, Kubernetes targets, credentials and
+dependencies, 5 containers, 5 repositories, 5 packages, 5 tickets and 5
+shortcuts. It never connects to Kubernetes, Jira, GitLab, Docker,
 Podman or SSH; loopback machine checks only run local shell commands.
 
 `--tui` opens the unified cockpit TUI instead of the web UI, and `--tui=vm`
@@ -359,7 +360,7 @@ path. hop derives the common probes, then adds your explicit ones. All apps and
 all probes run in parallel goroutines; the summary is sorted by severity.
 
 `icon` is optional and free-form: an emoji, short text, or an image URL. It is
-shown by `hop app`, the app TUI and the web diagnostics page.
+shown by `hop app`, the app TUI, the web diagnostics page and the cockpit orbit.
 
 ```yaml
 apps:
@@ -375,9 +376,22 @@ apps:
     log_since: 15m
     version_url: "http://127.0.0.1:8080/version"  # JSON {version} or plain text
     version_command: "checkout-api --version"
+    servers: [prod-api-01, prod-api-02]  # VMs shown in the app portal
+    kubernetes:                          # pods shown in the app portal
+      - context: prod-eu
+        namespace: payments
+        query: checkout-api              # optional, defaults to the app name
     links:
       - name: ui
         url: "http://{host}:{port}"
+        credentials:                     # resolved on click, never preloaded
+          - name: admin
+            kind: password
+            env: CHECKOUT_ADMIN_PASSWORD
+          - name: api token
+            kind: token
+            command: "vault kv get -field=token secret/checkout"
+            secret: true
       - name: swagger
         kind: swagger
         url: "http://{host}:{port}/swagger"
@@ -400,6 +414,12 @@ Probe types: `http`, `tcp`, `log`, `command`. Derived probes use the ids
 `health`, `metrics`, `port` and `logs`; an explicit probe with the same id
 overrides the derived one. App probes run locally, so a remote port is checked
 through the local network path. Command probes run through `sh -c`.
+
+The web app portal at `/app?name=<app>` aggregates live state, probes,
+findings, pods, VMs, logs, dependencies, links and credentials. Credentials are
+resolved on click through the same literal/env/command chain as other secrets;
+values are never embedded in the page. `servers` and `kubernetes` can be set
+explicitly or inferred from `kind: server` and `kind: kubernetes` links.
 
 `hop app [NAME]` is the compact status view: it runs the probes, prints the
 verdict, then the configured links and the version exposed by `version_url` or
@@ -1093,11 +1113,13 @@ config, caches and services; the choice is remembered for the next launch.
 The UI is split by domain instead of forcing every object type into one search:
 
 - `/` (and `/cockpit`) is the main integrated cockpit: the orbit bubbles are
-  the workspace menus, split into **develop** on the left (repositories,
-  packages, tickets, config) and **operate** on the right (monitoring, servers,
-  files, Kubernetes, containers, diagnostics). The sidebars mirror that split and the
-  embedded views open in the center. The live pill keeps the orbit current;
-  `r` refreshes the current view;
+  the configured applications plus the workspace menus, split into **develop**
+  on the left (repositories, packages, tickets, config) and **operate** on the
+  right (monitoring, servers, files, Kubernetes, containers, diagnostics).
+  Unconfigured workloads stay out of the orbit and remain available in the
+  Kubernetes views. The sidebars mirror that split and the embedded views open
+  in the center. The live pill keeps the orbit current; `r` refreshes the
+  current view;
 - `/dashboard` is the Kubernetes dashboard: pod readiness, restarts, CPU and
   memory from metrics-server, grouping by
   environment/application/cluster/namespace, per-group health, node capacity,

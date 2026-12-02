@@ -1,6 +1,9 @@
 package registry
 
 import (
+	"context"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -76,5 +79,24 @@ func TestScoreImage(t *testing.T) {
 	}
 	if _, _, ok := scoreImage(image, lowerTerms([]string{"v1"})); !ok {
 		t.Fatal("tag should match")
+	}
+}
+
+func TestCheck(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v2/" {
+			http.NotFound(w, r)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+	host := strings.TrimPrefix(server.URL, "http://")
+	result, err := Check(context.Background(), config.RegistryConfig{Name: "local", Host: host})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Host != host || result.StatusCode != http.StatusOK {
+		t.Fatalf("result = %+v", result)
 	}
 }

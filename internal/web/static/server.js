@@ -2,11 +2,20 @@
   "use strict";
 
   const page = document.getElementById("server-page");
-  if (!page || page.dataset.checking !== "1") return;
+  if (!page) return;
 
   const params = new URLSearchParams(window.location.search);
   const name = params.get("name");
   if (!name) return;
+
+  document.addEventListener("hop:config-changed", function (event) {
+    const detail = event.detail || {};
+    if ((detail.section === "servers" || detail.section === "cloud_vms") && (!detail.name || detail.name === name)) {
+      window.location.reload();
+    }
+  });
+
+  if (page.dataset.checking !== "1") return;
   if (params.get("check") === "1") return;
 
   const url = new URL(window.location.href);

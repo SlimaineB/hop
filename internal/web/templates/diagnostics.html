@@ -1,6 +1,6 @@
 {{define "diagnostics.html"}}
 {{template "head" .}}
-<section class="dash-topline">
+<section class="dash-topline diag-topline">
   <div class="dash-heading">
     <p class="eyebrow">application diagnostics</p>
     <h1>App <span>pulse</span></h1>
@@ -21,10 +21,17 @@
   </div>
 </section>
 
-<section class="dash-toolbar">
-  <div>
-    <span class="dash-toolbar-label">Severity order</span>
-    <span class="section-kicker">critical → warning → healthy</span>
+<section class="diag-controls">
+  <label class="diag-search">
+    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.2-3.2"></path></svg>
+    <input id="diag-search" type="search" placeholder="Search app, env, link, dependency…" autocomplete="off" spellcheck="false" aria-label="Search applications">
+    <button id="diag-search-clear" class="diag-search-clear" type="button" aria-label="Clear search" hidden>×</button>
+  </label>
+  <div class="diag-filters" id="diag-filters" role="group" aria-label="Filter by verdict">
+    <button type="button" class="diag-filter active" data-filter="all">All <b id="diag-count-all">0</b></button>
+    <button type="button" class="diag-filter" data-filter="critical">Critical <b id="diag-count-critical">0</b></button>
+    <button type="button" class="diag-filter" data-filter="warning">Warning <b id="diag-count-warning">0</b></button>
+    <button type="button" class="diag-filter" data-filter="healthy">Healthy <b id="diag-count-healthy">0</b></button>
   </div>
   <span class="dash-updated" id="diag-updated">waiting for probes…</span>
 </section>
@@ -35,8 +42,23 @@
   <p class="muted">Add an <code>apps:</code> section to your hop config with a name, port, health URL or log path. Explicit probes can be added too.</p>
 </section>
 {{else}}
-<div class="diag-app-grid" id="diag-apps">
-  <div class="dash-loading">Running application probes in parallel…</div>
+<section class="diag-list-panel">
+  <div class="diag-list-head" aria-hidden="true">
+    <span>Application</span>
+    <span>Signal</span>
+    <span>Probes</span>
+    <span>Findings</span>
+    <span>Time</span>
+    <span>Verdict</span>
+    <span></span>
+  </div>
+  <div class="diag-apps" id="diag-apps">
+    <div class="diag-list-loading">Running application probes in parallel…</div>
+  </div>
+</section>
+<div class="diag-pagination" id="diag-pagination" hidden>
+  <span class="diag-page-info" id="diag-page-info"></span>
+  <div class="diag-page-buttons" id="diag-page-buttons"></div>
 </div>
 {{end}}
 <section class="dash-errors" id="diag-errors" hidden></section>

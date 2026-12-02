@@ -992,6 +992,11 @@ apps: []
 #    log_since: 15m
 #    version_url: "http://127.0.0.1:8080/version"  # JSON {version} or plain text
 #    version_command: "checkout-api --version"
+#    servers: [prod-api-01, prod-api-02]  # VMs shown in the app portal
+#    kubernetes:                # pods shown in the app portal
+#      - context: prod-eu
+#        namespace: payments
+#        query: checkout-api    # optional, defaults to the app name
 #    dependencies:              # connection info via literal, env or command
 #      - name: orders-db
 #        type: postgres
@@ -999,10 +1004,18 @@ apps: []
 #      - name: cache
 #        type: redis
 #        dsn_command: "aws secretsmanager get-secret-value --secret-id cache --query SecretString --output text"
-#    links:                    # shown by 'hop app'
+#    links:                    # shown by 'hop app' and the app portal
 #      - name: ui
 #        icon: "🛒"               # emoji or image URL
 #        url: "http://{host}:{port}"
+#        credentials:          # resolved on click, never written to the page
+#          - name: admin
+#            kind: password
+#            env: CHECKOUT_ADMIN_PASSWORD
+#          - name: api token
+#            kind: token
+#            command: "vault kv get -field=token secret/checkout"
+#            secret: true
 #      - name: swagger
 #        kind: swagger
 #        icon: "https://cdn.example.com/swagger.svg"

@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/SlimaineB/hop/internal/config"
 )
 
 type HTTPCheck struct {
@@ -110,6 +112,19 @@ func (s *Service) Check(ctx context.Context, name string) (Check, error) {
 		return Check{}, err
 	}
 	return s.CheckServer(ctx, *server), nil
+}
+
+// CheckConfig tests a server entry that may not have been saved yet.
+func (s *Service) CheckConfig(ctx context.Context, entry config.ServerConfig) (Check, error) {
+	ssh := loadSSHConfig(s.sshPath)
+	if path := strings.TrimSpace(entry.SSHConfig); path != "" && path != s.sshPath {
+		ssh = loadSSHConfig(path)
+	}
+	server, err := s.serverFromConfig(entry, ssh)
+	if err != nil {
+		return Check{}, err
+	}
+	return s.CheckServer(ctx, server), nil
 }
 
 func (s *Service) CheckServer(ctx context.Context, server Server) Check {

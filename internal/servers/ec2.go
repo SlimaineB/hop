@@ -29,6 +29,19 @@ func (s *Service) cloudServers() ([]Server, error) {
 	return out, nil
 }
 
+// CheckCloudProvider verifies that the provider credentials can list EC2
+// instances. It returns the number of instances visible to the profile.
+func CheckCloudProvider(provider config.CloudProviderConfig, timeout time.Duration) (int, error) {
+	if provider.Type != "" && provider.Type != "ec2" {
+		return 0, fmt.Errorf("unsupported cloud provider type %q", provider.Type)
+	}
+	servers, err := ec2Servers(provider, timeout)
+	if err != nil {
+		return 0, err
+	}
+	return len(servers), nil
+}
+
 func ec2Servers(provider config.CloudProviderConfig, timeout time.Duration) ([]Server, error) {
 	if timeout <= 0 {
 		timeout = 15 * time.Second

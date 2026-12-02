@@ -96,6 +96,33 @@ func TestVisualConfigAPI(t *testing.T) {
 		t.Fatalf("apps = %+v", cfg.Apps)
 	}
 
+	// Nested app lists must round-trip through the visual editor.
+	body = `{"section":"apps","item":{"name":"api","links":[{"name":"dashboard","kind":"link","url":"https://app.example.com","credentials":[{"name":"admin","kind":"password","env":"APP_PASSWORD","secret":true}]}],"kubernetes":[{"context":"prod-eu","namespace":"payments"}],"dependencies":[{"name":"cache","type":"redis","dsn_env":"CACHE_DSN"}],"probes":[{"id":"health","type":"http","url":"https://app.example.com/healthz"}]}}`
+	request = httptest.NewRequest(http.MethodPost, "/api/config/visual", strings.NewReader(body))
+	request.Header.Set("Content-Type", "application/json")
+	response = httptest.NewRecorder()
+	server.Handler().ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("POST nested app status = %d, body=%s", response.Code, response.Body.String())
+	}
+	cfg, _, err = config.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := cfg.Apps[0]
+	if len(app.Links) != 1 || app.Links[0].Name != "dashboard" || len(app.Links[0].Credentials) != 1 || !app.Links[0].Credentials[0].Secret {
+		t.Fatalf("links = %+v", app.Links)
+	}
+	if len(app.Kubernetes) != 1 || app.Kubernetes[0].Context != "prod-eu" || app.Kubernetes[0].Namespace != "payments" {
+		t.Fatalf("kubernetes = %+v", app.Kubernetes)
+	}
+	if len(app.Dependencies) != 1 || app.Dependencies[0].Name != "cache" || app.Dependencies[0].DSNEnv != "CACHE_DSN" {
+		t.Fatalf("dependencies = %+v", app.Dependencies)
+	}
+	if len(app.Probes) != 1 || app.Probes[0].ID != "health" {
+		t.Fatalf("probes = %+v", app.Probes)
+	}
+
 	// Delete the server.
 	request = httptest.NewRequest(http.MethodDelete, "/api/config/visual?section=servers&name=web01", nil)
 	response = httptest.NewRecorder()

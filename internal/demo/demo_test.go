@@ -117,3 +117,26 @@ func TestDemoIncludesReachableLocalhost(t *testing.T) {
 		}
 	}
 }
+
+func TestDemoAppsExercisePortalDetails(t *testing.T) {
+	cfg := Config()
+	if len(cfg.Apps) < 13 {
+		t.Fatalf("apps = %d, want at least 13", len(cfg.Apps))
+	}
+	var checkout bool
+	for _, app := range cfg.Apps {
+		if app.Name != "checkout-api" {
+			continue
+		}
+		checkout = true
+		if len(app.Links) != 3 || len(app.Servers) != 2 || len(app.Kubernetes) != 2 || len(app.Dependencies) != 2 {
+			t.Fatalf("checkout details = links %d servers %d kube %d deps %d", len(app.Links), len(app.Servers), len(app.Kubernetes), len(app.Dependencies))
+		}
+		if len(app.Links[0].Credentials) != 2 {
+			t.Fatalf("checkout credentials = %+v", app.Links[0].Credentials)
+		}
+	}
+	if !checkout {
+		t.Fatal("checkout-api missing from demo")
+	}
+}

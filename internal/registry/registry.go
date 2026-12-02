@@ -45,6 +45,12 @@ type Hit struct {
 	Reasons []string `json:"reasons,omitempty"`
 }
 
+type CheckResult struct {
+	Host       string `json:"host"`
+	StatusCode int    `json:"status_code,omitempty"`
+	LatencyMS  int64  `json:"latency_ms"`
+}
+
 type Service struct {
 	client   *http.Client
 	ttl      time.Duration
@@ -106,6 +112,67 @@ func New(cfg *config.Config) *Service {
 		service.tagLimit = cfg.Packages.TagLimit
 	}
 	return service
+}
+
+// Check tests a registry endpoint and its configured credentials without
+// waiting for an image tag lookup.
+func Check(ctx context.Context, cfg config.RegistryConfig) (CheckResult, error) {
+	host := normalizeHost(cfg.Host)
+	if host == "" {
+		return CheckResult{}, errors.New("host is required")
+	}
+	scheme := "https"
+	if strings.HasPrefix(host, "localhost") || strings.HasPrefix(host, "127.0.0.1") {
+		scheme = "http"
+	}
+	service := &Service{client: &http.Client{Timeout: 8 * time.Second}, timeout: 8 * time.Second}
+	username, token, err := credentials(ctx, cfg)
+	if err != nil {
+		return CheckResult{}, err
+	}
+	target := scheme + "://" + host + "/v2/"
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	if err != nil {
+		return CheckResult{}, err
+	}
+	request.Header.Set("Accept", "application/json")
+	if token != "" {
+		request.SetBasicAuth(username, token)
+	}
+	start := time.Now()
+	response, err := service.client.Do(request)
+	latency := time.Since(start).Milliseconds()
+	if err != nil {
+		return CheckResult{Host: host, LatencyMS: latency}, err
+	}
+	defer response.Body.Close()
+	if response.StatusCode == http.StatusUnauthorized {
+		challenge := response.Header.Get("WWW-Authenticate")
+		_ = response.Body.Close()
+		bearer, tokenErr := service.fetchToken(ctx, challenge, host, "", username, token)
+		if tokenErr != nil {
+			return CheckResult{Host: host, StatusCode: response.StatusCode, LatencyMS: latency}, tokenErr
+		}
+		request, err = http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+		if err != nil {
+			return CheckResult{Host: host, StatusCode: response.StatusCode, LatencyMS: latency}, err
+		}
+		request.Header.Set("Accept", "application/json")
+		request.Header.Set("Authorization", "Bearer "+bearer)
+		start = time.Now()
+		response, err = service.client.Do(request)
+		latency = time.Since(start).Milliseconds()
+		if err != nil {
+			return CheckResult{Host: host, LatencyMS: latency}, err
+		}
+		defer response.Body.Close()
+	}
+	result := CheckResult{Host: host, StatusCode: response.StatusCode, LatencyMS: latency}
+	if response.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(io.LimitReader(response.Body, 512))
+		return result, fmt.Errorf("%s: HTTP %d %s", host, response.StatusCode, strings.TrimSpace(string(body)))
+	}
+	return result, nil
 }
 
 func defaultRegistries() []config.RegistryConfig {
@@ -414,10 +481,12 @@ func (s *Service) fetchToken(ctx context.Context, challenge, host, repository, u
 		values.Set("service", service)
 	}
 	scope := params["scope"]
-	if scope == "" {
+	if scope == "" && repository != "" {
 		scope = "repository:" + repository + ":pull"
 	}
-	values.Set("scope", scope)
+	if scope != "" {
+		values.Set("scope", scope)
+	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, realm+"?"+values.Encode(), nil)
 	if err != nil {
 		return "", err

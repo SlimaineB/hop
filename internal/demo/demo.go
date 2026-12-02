@@ -172,15 +172,30 @@ func Config() *config.Config {
 	cfg.Apps = []config.AppConfig{
 		{
 			Name:           "checkout-api",
+			Title:          "Checkout API",
 			Description:    "Customer checkout API",
+			Icon:           "🛒",
 			Env:            "prod",
 			Host:           "127.0.0.1",
 			Port:           8080,
+			Tags:           []string{"payments", "api", "critical"},
 			VersionCommand: "echo 1.4.2",
+			Servers:        []string{"prod-api-01", "prod-worker-01"},
+			Kubernetes: []config.AppKubeTargetConfig{
+				{Context: "demo-prod", Namespace: "checkout", Query: "checkout-api"},
+				{Context: "demo-staging", Namespace: "checkout", Query: "checkout-api"},
+			},
+			Dependencies: []config.AppDependencyConfig{
+				{Name: "orders-db", Type: "postgres", DSN: "postgres://checkout:demo@orders-db:5432/orders"},
+				{Name: "checkout-cache", Type: "redis", DSN: "redis://checkout-cache:6379/0"},
+			},
 			Links: []config.AppLinkConfig{
-				{Name: "ui", Kind: "ui", URL: "http://{host}:{port}"},
-				{Name: "swagger", Kind: "swagger", URL: "http://{host}:{port}/swagger"},
-				{Name: "repo", Kind: "repo", URL: "https://gitlab.example.com/acme/checkout-api"},
+				{Name: "ui", Kind: "ui", Icon: "🌐", URL: "http://{host}:{port}", Credentials: []config.AppCredentialConfig{
+					{Name: "demo user", Kind: "username", Value: "demo@acme.test"},
+					{Name: "password", Kind: "password", Value: "checkout-demo", Secret: true},
+				}},
+				{Name: "swagger", Kind: "swagger", Icon: "📘", URL: "http://{host}:{port}/swagger"},
+				{Name: "repo", Kind: "repo", Icon: "🦊", URL: "https://gitlab.example.com/acme/checkout-api"},
 			},
 			Probes: []config.AppProbeConfig{
 				{ID: "process", Title: "Process probe", Type: "command", Command: "echo checkout-api ready", Severity: "critical"},
@@ -189,13 +204,26 @@ func Config() *config.Config {
 		},
 		{
 			Name:           "ledger-worker",
+			Title:          "Ledger worker",
 			Description:    "Async ledger worker",
+			Icon:           "⚙️",
 			Env:            "prod",
 			Host:           "127.0.0.1",
 			Port:           9090,
+			Tags:           []string{"ledger", "worker"},
 			VersionCommand: "echo 2.1.0",
+			Servers:        []string{"prod-worker-01"},
+			Kubernetes: []config.AppKubeTargetConfig{
+				{Context: "demo-prod", Namespace: "checkout", Query: "checkout-worker"},
+			},
+			Dependencies: []config.AppDependencyConfig{
+				{Name: "ledger-db", Type: "postgres", DSN: "postgres://ledger:demo@ledger-db:5432/ledger"},
+				{Name: "retry-queue", Type: "redis", DSN: "redis://retry-queue:6379/2"},
+			},
 			Links: []config.AppLinkConfig{
-				{Name: "repo", Kind: "repo", URL: "https://gitlab.example.com/acme/ledger-worker"},
+				{Name: "repo", Kind: "repo", Icon: "🦊", URL: "https://gitlab.example.com/acme/ledger-worker", Credentials: []config.AppCredentialConfig{
+					{Name: "deploy token", Kind: "token", Command: "echo ledger-demo-token", Secret: true},
+				}},
 			},
 			Probes: []config.AppProbeConfig{
 				{ID: "queue", Title: "Queue probe", Type: "command", Command: "echo ledger queue healthy", Severity: "critical"},
@@ -204,20 +232,33 @@ func Config() *config.Config {
 		},
 		{
 			Name:           "notifications",
+			Title:          "Notifications",
 			Description:    "Notification dispatcher",
+			Icon:           "✉️",
 			Env:            "staging",
 			Host:           "127.0.0.1",
 			Port:           8081,
+			Tags:           []string{"messaging", "staging"},
 			VersionCommand: "echo 0.9.3",
+			Servers:        []string{"staging-api-01"},
+			Kubernetes: []config.AppKubeTargetConfig{
+				{Context: "demo-staging", Namespace: "checkout", Query: "notifications"},
+			},
+			Dependencies: []config.AppDependencyConfig{
+				{Name: "smtp-relay", Type: "smtp", DSN: "smtp://mailhog:1025"},
+			},
 			Links: []config.AppLinkConfig{
-				{Name: "ui", Kind: "ui", URL: "http://{host}:{port}"},
-				{Name: "repo", Kind: "repo", URL: "https://gitlab.example.com/acme/notifications"},
+				{Name: "ui", Kind: "ui", Icon: "🌐", URL: "http://{host}:{port}", Credentials: []config.AppCredentialConfig{
+					{Name: "webhook token", Kind: "token", Value: "notify-demo-token", Secret: true},
+				}},
+				{Name: "repo", Kind: "repo", Icon: "🦊", URL: "https://gitlab.example.com/acme/notifications"},
 			},
 			Probes: []config.AppProbeConfig{
 				{ID: "smtp", Title: "SMTP probe", Type: "command", Command: "echo smtp queue connected", Severity: "critical"},
 			},
 		},
 	}
+	cfg.Apps = append(cfg.Apps, demoPlatformApps()...)
 	cfg.Shortcuts = []config.ShortcutConfig{
 		{Name: "grafana", URL: "https://grafana.example.com", Keywords: []string{"metrics", "dashboards", "observability"}, Description: "Metrics and dashboards"},
 		{Name: "gitlab", URL: "https://gitlab.example.com/acme", Keywords: []string{"git", "repos", "merge requests"}, Description: "Source code and merge requests"},
@@ -228,6 +269,63 @@ func Config() *config.Config {
 	cfg.Sources = config.Sources{}
 	cfg.Normalize()
 	return cfg
+}
+
+func demoPlatformApps() []config.AppConfig {
+	apps := []struct {
+		Name        string
+		Title       string
+		Description string
+		Icon        string
+		Env         string
+		Context     string
+		Server      string
+		Port        int
+		Version     string
+	}{
+		{"auth-api", "Auth API", "Sessions, SSO and access tokens", "🔐", "prod", "demo-prod", "prod-api-01", 8101, "3.2.1"},
+		{"inventory-api", "Inventory API", "Stock levels and reservations", "📦", "prod", "demo-prod", "prod-api-01", 8102, "1.9.7"},
+		{"pricing-api", "Pricing API", "Price books and promotions", "🏷️", "prod", "demo-prod", "prod-api-01", 8103, "2.4.0"},
+		{"search-api", "Search API", "Catalog and document search", "🔎", "prod", "demo-prod", "prod-worker-01", 8104, "5.1.2"},
+		{"billing-worker", "Billing worker", "Invoice and payment reconciliation", "💳", "prod", "demo-prod", "prod-worker-01", 8105, "2.0.8"},
+		{"email-worker", "Email worker", "Transactional email delivery", "📨", "prod", "demo-prod", "prod-worker-01", 8106, "1.3.4"},
+		{"analytics-worker", "Analytics worker", "Event rollups and daily metrics", "📈", "prod", "demo-prod", "prod-worker-01", 8107, "0.8.6"},
+		{"gateway", "API gateway", "Public edge routing and rate limits", "🚪", "prod", "demo-prod", "prod-api-01", 8108, "4.6.0"},
+		{"recommendations", "Recommendations", "Personalized product suggestions", "✨", "staging", "demo-staging", "staging-api-01", 8109, "0.5.2"},
+		{"audit-log", "Audit log", "Immutable security audit trail", "📝", "staging", "demo-staging", "staging-api-01", 8110, "1.1.0"},
+	}
+	out := make([]config.AppConfig, 0, len(apps))
+	for _, item := range apps {
+		out = append(out, config.AppConfig{
+			Name:           item.Name,
+			Title:          item.Title,
+			Description:    item.Description,
+			Icon:           item.Icon,
+			Env:            item.Env,
+			Host:           "127.0.0.1",
+			Port:           item.Port,
+			Tags:           []string{item.Env, "platform"},
+			VersionCommand: "echo " + item.Version,
+			Servers:        []string{item.Server},
+			Kubernetes: []config.AppKubeTargetConfig{
+				{Context: item.Context, Namespace: "checkout", Query: item.Name},
+			},
+			Links: []config.AppLinkConfig{
+				{Name: "repo", Kind: "repo", Icon: "🦊", URL: "https://gitlab.example.com/acme/" + item.Name},
+				{Name: "dashboard", Kind: "grafana", Icon: "📊", URL: "https://grafana.example.com/d/platform/" + item.Name},
+			},
+			Probes: []config.AppProbeConfig{
+				{ID: "process", Title: "Process", Type: "command", Command: "echo " + item.Name + " ready", Severity: "critical"},
+			},
+		})
+	}
+	out[3].Probes = append(out[3].Probes, config.AppProbeConfig{
+		ID: "index-lag", Title: "Index lag", Type: "command", Command: "exit 2", Severity: "warning",
+	})
+	out[9].Probes = append(out[9].Probes, config.AppProbeConfig{
+		ID: "audit-sink", Title: "Audit sink", Type: "command", Command: "exit 1", Severity: "critical",
+	})
+	return out
 }
 
 // ConfigFor returns the demo config for a named hop context.

@@ -1,0 +1,8 @@
+{{define "app.html"}}
+{{template "head" .}}
+<section class="app-portal" id="app-portal" data-app="{{.Name}}">
+  <div class="ap-loading dash-loading">Loading {{.Name}}…</div>
+</section>
+<section class="dash-errors" id="app-portal-errors" hidden></section>
+{{template "foot" .}}
+{{end}}

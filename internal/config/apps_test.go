@@ -180,3 +180,66 @@ apps:
 		t.Fatalf("dependency defaults = %+v", app.Dependencies[1])
 	}
 }
+
+func TestNormalizeAppTargetsAndCredentials(t *testing.T) {
+	t.Setenv("ADMIN_PASSWORD", "s3cret")
+	raw := `
+apps:
+  - name: checkout
+    servers: [prod-api-01, PROD-API-01, ""]
+    kubernetes:
+      - context: prod-eu
+        namespace: payments
+      - context: prod-eu
+        namespace: payments
+    links:
+      - name: UI
+        url: https://checkout.example.com
+        credentials:
+          - name: admin
+            kind: Password
+            env: ADMIN_PASSWORD
+          - name: admin
+            value: duplicate
+      - name: primary-vm
+        kind: server
+        server: prod-api-02
+      - name: canary
+        kind: kubernetes
+        context: prod-us
+        namespace: checkout
+`
+	var cfg Config
+	if err := yaml.Unmarshal([]byte(raw), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	cfg.Normalize()
+	app := cfg.Apps[0]
+	if len(app.Servers) != 2 || app.Servers[0] != "prod-api-01" || app.Servers[1] != "prod-api-02" {
+		t.Fatalf("servers = %+v", app.Servers)
+	}
+	if len(app.Kubernetes) != 2 {
+		t.Fatalf("kubernetes = %+v", app.Kubernetes)
+	}
+	if app.Kubernetes[1].Context != "prod-us" || app.Kubernetes[1].Namespace != "checkout" {
+		t.Fatalf("inferred kubernetes = %+v", app.Kubernetes[1])
+	}
+	creds := app.Links[0].Credentials
+	if len(creds) != 2 {
+		t.Fatalf("credentials = %+v", creds)
+	}
+	if creds[0].Name != "admin" || creds[0].Kind != "password" || creds[1].Name != "admin-2" {
+		t.Fatalf("normalized credentials = %+v", creds)
+	}
+	value, err := creds[0].Resolve(t.Context())
+	if err != nil || value != "s3cret" {
+		t.Fatalf("resolve = %q, %v", value, err)
+	}
+	rendered := app.RenderedLinks()
+	if len(rendered[0].Credentials) != 2 || rendered[0].Credentials[0].Name != "admin" {
+		t.Fatalf("rendered credentials = %+v", rendered[0].Credentials)
+	}
+	if strings.Contains(strings.Join([]string{rendered[0].Credentials[0].Name, rendered[0].Credentials[0].Kind}, " "), "s3cret") {
+		t.Fatal("rendered credentials leaked the secret value")
+	}
+}

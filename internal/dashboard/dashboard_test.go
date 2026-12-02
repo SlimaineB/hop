@@ -56,7 +56,9 @@ func TestOverviewGroupsAndIssues(t *testing.T) {
 			},
 		},
 	}
-	service := New(pods, nil, nil)
+	cfg := &config.Config{Apps: []config.AppConfig{{Name: "api"}}}
+	cfg.Normalize()
+	service := New(pods, nil, cfg)
 	overview, err := service.Overview(context.Background(), false)
 	if err != nil {
 		t.Fatal(err)
@@ -234,6 +236,40 @@ func findServer(cards []ServerCard, name string) *ServerCard {
 		}
 	}
 	return nil
+}
+
+func TestOverviewOrbitOnlyConfiguredApps(t *testing.T) {
+	pods := &fakePods{snapshot: &app.Snapshot{Pods: []kube.Pod{
+		{Context: "prod", Namespace: "apps", Name: "checkout-1", Phase: "Running", Ready: true, Labels: map[string]string{"app": "checkout"}},
+		{Context: "prod", Namespace: "apps", Name: "billing-1", Phase: "Running", Ready: true, Labels: map[string]string{"app": "billing"}},
+	}}}
+	cfg := &config.Config{Apps: []config.AppConfig{
+		{Name: "checkout", Icon: "🛒", Env: "prod"},
+		{Name: "reports", Icon: "📊", Title: "Reports", Env: "dev"},
+	}}
+	cfg.Normalize()
+	service := New(pods, nil, cfg)
+	overview, err := service.Overview(context.Background(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(overview.Groups["app"]) != 2 {
+		t.Fatalf("app groups = %+v", overview.Groups["app"])
+	}
+	if overview.Totals.Apps != 2 {
+		t.Fatalf("apps total = %d, want 2", overview.Totals.Apps)
+	}
+	if findBucket(overview.Groups["app"], "billing") != nil {
+		t.Fatalf("unconfigured app leaked into orbit: %+v", overview.Groups["app"])
+	}
+	checkout := findBucket(overview.Groups["app"], "checkout")
+	if checkout == nil || checkout.Pods != 1 || checkout.Icon != "🛒" {
+		t.Fatalf("checkout bucket = %+v", checkout)
+	}
+	reports := findBucket(overview.Groups["app"], "reports")
+	if reports == nil || reports.Pods != 0 || reports.Icon != "📊" || reports.Title != "Reports" {
+		t.Fatalf("configured app without pods = %+v", reports)
+	}
 }
 
 func TestOverviewAppIconAndLinks(t *testing.T) {

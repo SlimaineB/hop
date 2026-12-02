@@ -85,6 +85,7 @@ func OptionSections() []OptionSection {
 				{Key: "log_paths", Label: "Additional log paths", Type: "list", Placeholder: "/var/log/checkout/worker.log, /var/log/checkout/access.log"},
 				{Key: "log_keywords", Label: "Log keywords", Type: "list", Placeholder: "timeout, connection refused, OOM"},
 				{Key: "description", Label: "Description", Type: "text", Placeholder: "Payments service"},
+				{Key: "servers", Label: "Associated VMs", Type: "list", Placeholder: "prod-api-01, prod-api-02"},
 				{Key: "tags", Label: "Tags", Type: "list", Placeholder: "backend, critical"},
 			},
 		},
@@ -644,6 +645,12 @@ func fromOptionMap(item map[string]any, out any) error {
 		return err
 	}
 	return yaml.Unmarshal(data, out)
+}
+
+// DecodeOptionValues converts one visual-editor item into a config struct.
+// It lets callers test draft values without writing them to disk first.
+func DecodeOptionValues(item map[string]any, out any) error {
+	return fromOptionMap(item, out)
 }
 
 func sanitizeOption(value any) any {

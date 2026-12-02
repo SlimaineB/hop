@@ -1240,7 +1240,11 @@
     setTimeout(focusInput, 80);
   }
 
-  document.addEventListener("hop:config-changed", function () {
+  document.addEventListener("hop:config-changed", function (event) {
+    if (event.detail && event.detail.section === "shortcuts") {
+      window.location.reload();
+      return;
+    }
     runSearch({ refresh: true, quiet: true, silent: true });
   });
 

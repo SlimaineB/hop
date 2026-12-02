@@ -157,8 +157,9 @@
     let dev = 0;
     let ops = 0;
     Object.keys(envs).forEach(function (env) {
-      if (DEV_ENV.test(env)) dev += Number(envs[env] || 0);
-      if (OPS_ENV.test(env)) ops += Number(envs[env] || 0);
+      const weight = Math.max(1, Number(envs[env] || 0));
+      if (DEV_ENV.test(env)) dev += weight;
+      if (OPS_ENV.test(env)) ops += weight;
     });
     if (dev && ops) return "bridge";
     if (dev) return "dev";
@@ -528,6 +529,33 @@
     const linksBox = el("inspect-links");
     linksBox.textContent = "";
     if (!app.menu) {
+      const portal = document.createElement("a");
+      portal.className = "cx-inspector-link-row is-portal";
+      portal.href = "/app?name=" + encodeURIComponent(app.key);
+      portal.target = "_blank";
+      portal.rel = "noopener";
+      const portalGlyph = document.createElement("span");
+      portalGlyph.className = "cx-link-icon";
+      portalGlyph.textContent = "◎";
+      portal.appendChild(portalGlyph);
+      const portalLabel = document.createElement("span");
+      portalLabel.textContent = "app portal";
+      portal.appendChild(portalLabel);
+      linksBox.appendChild(portal);
+      const configure = document.createElement("button");
+      configure.type = "button";
+      configure.className = "cx-inspector-link-row";
+      configure.dataset.pageConfig = "apps";
+      configure.dataset.pageConfigName = app.key;
+      configure.dataset.pageConfigTitle = "Applications";
+      const configureGlyph = document.createElement("span");
+      configureGlyph.className = "cx-link-icon";
+      configureGlyph.textContent = "⚙";
+      const configureLabel = document.createElement("span");
+      configureLabel.textContent = "configure app";
+      configure.appendChild(configureGlyph);
+      configure.appendChild(configureLabel);
+      linksBox.appendChild(configure);
       (app.links || []).forEach(function (item) {
         if (!item || !item.url) return;
         const href = document.createElement("a");
@@ -1083,6 +1111,10 @@
   }
 
   function bindKeys() {
+    document.addEventListener("hop:config-changed", function (event) {
+      const section = event.detail && event.detail.section;
+      if (section === "apps" || section === "servers" || section === "cloud_vms") loadOverview(true);
+    });
     document.addEventListener("keydown", function (event) {
       const target = event.target;
       const typing = target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);

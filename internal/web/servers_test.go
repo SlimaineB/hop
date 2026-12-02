@@ -105,7 +105,7 @@ func TestAPIServersAndPage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, needle := range []string{"data-checking=\"1\"", "server.js", "SSH access", "Inventory"} {
+	for _, needle := range []string{"data-checking=\"1\"", "server.js", "SSH access", "Inventory", `data-page-config-name="app01"`} {
 		if !strings.Contains(string(body), needle) {
 			t.Fatalf("server page missing %q", needle)
 		}
