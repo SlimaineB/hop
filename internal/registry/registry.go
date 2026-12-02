@@ -149,16 +149,23 @@ func Check(ctx context.Context, cfg config.RegistryConfig) (CheckResult, error) 
 	if response.StatusCode == http.StatusUnauthorized {
 		challenge := response.Header.Get("WWW-Authenticate")
 		_ = response.Body.Close()
-		bearer, tokenErr := service.fetchToken(ctx, challenge, host, "", username, token)
-		if tokenErr != nil {
-			return CheckResult{Host: host, StatusCode: response.StatusCode, LatencyMS: latency}, tokenErr
-		}
 		request, err = http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 		if err != nil {
 			return CheckResult{Host: host, StatusCode: response.StatusCode, LatencyMS: latency}, err
 		}
 		request.Header.Set("Accept", "application/json")
-		request.Header.Set("Authorization", "Bearer "+bearer)
+		if isBasicChallenge(challenge) {
+			if token == "" {
+				return CheckResult{Host: host, StatusCode: response.StatusCode, LatencyMS: latency}, fmt.Errorf("%s: basic auth required", host)
+			}
+			request.SetBasicAuth(username, token)
+		} else {
+			bearer, tokenErr := service.fetchToken(ctx, challenge, host, "", username, token)
+			if tokenErr != nil {
+				return CheckResult{Host: host, StatusCode: response.StatusCode, LatencyMS: latency}, tokenErr
+			}
+			request.Header.Set("Authorization", "Bearer "+bearer)
+		}
 		start = time.Now()
 		response, err = service.client.Do(request)
 		latency = time.Since(start).Milliseconds()
@@ -437,16 +444,23 @@ func (s *Service) fetchTags(ctx context.Context, host, repository string) ([]str
 	if response.StatusCode == http.StatusUnauthorized {
 		challenge := response.Header.Get("WWW-Authenticate")
 		_ = response.Body.Close()
-		bearer, tokenErr := s.fetchToken(ctx, challenge, host, repository, username, token)
-		if tokenErr != nil {
-			return nil, tokenErr
-		}
 		request, err = http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 		if err != nil {
 			return nil, err
 		}
 		request.Header.Set("Accept", "application/json")
-		request.Header.Set("Authorization", "Bearer "+bearer)
+		if isBasicChallenge(challenge) {
+			if token == "" {
+				return nil, fmt.Errorf("%s: basic auth required", host)
+			}
+			request.SetBasicAuth(username, token)
+		} else {
+			bearer, tokenErr := s.fetchToken(ctx, challenge, host, repository, username, token)
+			if tokenErr != nil {
+				return nil, tokenErr
+			}
+			request.Header.Set("Authorization", "Bearer "+bearer)
+		}
 		response, err = s.client.Do(request)
 		if err != nil {
 			return nil, err
@@ -538,8 +552,21 @@ func credentials(ctx context.Context, cfg config.RegistryConfig) (string, string
 	}
 	if username == "" && token != "" {
 		username = "oauth2"
+		if isECRHost(cfg.Host) {
+			username = "AWS"
+		}
 	}
 	return username, token, nil
+}
+
+func isBasicChallenge(header string) bool {
+	header = strings.TrimSpace(strings.ToLower(header))
+	return header == "basic" || strings.HasPrefix(header, "basic ")
+}
+
+func isECRHost(host string) bool {
+	host = strings.ToLower(host)
+	return host == "public.ecr.aws" || strings.Contains(host, ".dkr.ecr.")
 }
 
 func parseChallenge(header string) (string, map[string]string) {
@@ -719,6 +746,8 @@ func ProviderFor(host string) string {
 		return "ghcr"
 	case strings.Contains(lower, "gitlab"):
 		return "gitlab"
+	case isECRHost(lower):
+		return "ecr"
 	case strings.Contains(lower, "docker"):
 		return "docker"
 	default:

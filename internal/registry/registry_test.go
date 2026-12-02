@@ -100,3 +100,55 @@ func TestCheck(t *testing.T) {
 		t.Fatalf("result = %+v", result)
 	}
 }
+
+func TestFetchTagsBasicChallenge(t *testing.T) {
+	var username, password string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v2/team/app/tags/list" {
+			http.NotFound(w, r)
+			return
+		}
+		auth := r.Header.Get("Authorization")
+		if !strings.HasPrefix(auth, "Basic ") {
+			w.Header().Set("WWW-Authenticate", `Basic realm="Amazon ECR"`)
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		username, password, _ = r.BasicAuth()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"name":"team/app","tags":["v1","v2"]}`))
+	}))
+	defer server.Close()
+	host := strings.TrimPrefix(server.URL, "http://")
+	service := &Service{
+		client:   server.Client(),
+		tagLimit: 50,
+		registries: map[string]config.RegistryConfig{
+			host: {Name: "ecr", Host: host, Type: "ecr", Username: "AWS", Token: "secret"},
+		},
+	}
+	tags, err := service.fetchTags(context.Background(), host, "team/app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(tags, ",") != "v2,v1" {
+		t.Fatalf("tags = %v", tags)
+	}
+	if username != "AWS" || password != "secret" {
+		t.Fatalf("basic auth = %q/%q", username, password)
+	}
+}
+
+func TestECRCredentialsDefaultUsername(t *testing.T) {
+	username, token, err := credentials(context.Background(), config.RegistryConfig{
+		Name:  "ecr",
+		Host:  "123456789012.dkr.ecr.us-east-1.amazonaws.com",
+		Token: "secret",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if username != "AWS" || token != "secret" {
+		t.Fatalf("credentials = %q/%q", username, token)
+	}
+}
