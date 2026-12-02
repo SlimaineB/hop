@@ -196,9 +196,9 @@ func OptionSections() []OptionSection {
 			},
 		},
 		{
-			ID:          "registries",
+			ID:          "container_registries",
 			Title:       "Container registries",
-			Description: "Registries used by hop packages for image tags. Types include ghcr, gitlab, docker and any Docker Registry v2 provider.",
+			Description: "Container registries used by hop packages for image tags. Types include ghcr, gitlab, docker and any Docker Registry v2 provider.",
 			Presets: []OptionPreset{
 				{
 					Label:       "GitHub Container Registry",
@@ -402,8 +402,8 @@ func LoadOptionSections(configPath string) ([]OptionSectionView, error) {
 			for _, item := range cfg.Kube.Kubeconfigs {
 				view.Items = append(view.Items, OptionItem{Name: item, Values: map[string]any{"name": item}})
 			}
-		case "registries":
-			for _, item := range cfg.Packages.Registries {
+		case "container_registries":
+			for _, item := range cfg.ContainerRegistries {
 				view.Items = append(view.Items, OptionItem{Name: item.Name, Values: optionMap(item)})
 			}
 		case "packages_images":
@@ -486,7 +486,7 @@ func SaveOptionItem(configPath, section string, item map[string]any) (string, er
 		_, err = AddGitPath(configPath, name, false)
 	case "kubeconfigs":
 		_, err = AddKubeconfig(configPath, name)
-	case "registries":
+	case "container_registries":
 		var entry RegistryConfig
 		if err = fromOptionMap(item, &entry); err == nil {
 			_, err = UpsertRegistry(configPath, entry)
@@ -550,7 +550,7 @@ func DeleteOptionItem(configPath, section, name string) (string, error) {
 		_, err = RemoveGitPath(configPath, name, false)
 	case "kubeconfigs":
 		_, err = RemoveKubeconfig(configPath, name)
-	case "registries":
+	case "container_registries":
 		_, err = RemoveRegistry(configPath, name)
 	case "packages_images":
 		_, err = RemovePackageImage(configPath, name)

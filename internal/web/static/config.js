@@ -40,7 +40,7 @@
     ["kubeconfigs", "Kubeconfigs"],
     ["workspaces", "Workspaces"],
     ["git_roots", "Git roots"],
-    ["registries", "Registries"],
+    ["container_registries", "Container registries"],
     ["s3_sources", "S3 sources"],
     ["file_sources", "File sources"],
     ["plugins", "Plugins"]

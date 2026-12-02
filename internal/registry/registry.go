@@ -84,7 +84,7 @@ func New(cfg *config.Config) *Service {
 	if cfg == nil {
 		return service
 	}
-	registries := cfg.Packages.Registries
+	registries := cfg.ContainerRegistries
 	if len(registries) == 0 {
 		registries = defaultRegistries()
 	}

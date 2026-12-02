@@ -221,9 +221,9 @@ var domainPages = map[string]struct {
 		Placeholder: "Filter images, registries or tags…",
 		EmptyHint:   "No package matches this filter.",
 		ConfigActions: []ConfigAction{
-			{Label: "Configure", Sections: "registries,packages_images"},
+			{Label: "Configure", Sections: "container_registries,packages_images"},
 			{Label: "Add image", Sections: "packages_images", Add: "packages_images", Primary: true},
-			{Label: "Add registry", Sections: "registries", Add: "registries", Primary: true},
+			{Label: "Add registry", Sections: "container_registries", Add: "container_registries", Primary: true},
 		},
 	},
 	"/tickets": {
@@ -284,12 +284,12 @@ func (s *Server) domainProviders(source string) []string {
 		sort.Strings(providers)
 		return providers
 	case "packages":
-		if len(cfg.Packages.Registries) == 0 {
+		if len(cfg.ContainerRegistries) == 0 {
 			return []string{"ghcr", "gitlab"}
 		}
-		seen := make(map[string]bool, len(cfg.Packages.Registries))
-		providers := make([]string, 0, len(cfg.Packages.Registries))
-		for _, entry := range cfg.Packages.Registries {
+		seen := make(map[string]bool, len(cfg.ContainerRegistries))
+		providers := make([]string, 0, len(cfg.ContainerRegistries))
+		for _, entry := range cfg.ContainerRegistries {
 			if strings.TrimSpace(entry.Host) == "" {
 				continue
 			}

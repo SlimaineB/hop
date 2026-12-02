@@ -386,11 +386,10 @@ apps:
         url: "http://{host}:{port}"
         credentials:                     # resolved on click, never preloaded
           - name: admin
-            kind: password
-            env: CHECKOUT_ADMIN_PASSWORD
+            value: env:CHECKOUT_ADMIN_PASSWORD
+            secret: true
           - name: api token
-            kind: token
-            command: "vault kv get -field=token secret/checkout"
+            value: "$(vault kv get -field=token secret/checkout)"
             secret: true
       - name: swagger
         kind: swagger
@@ -417,8 +416,8 @@ through the local network path. Command probes run through `sh -c`.
 
 The web app portal at `/app?name=<app>` aggregates live state, probes,
 findings, pods, VMs, logs, dependencies, links and credentials. Credentials are
-resolved on click through the same literal/env/command chain as other secrets;
-values are never embedded in the page. `servers` and `kubernetes` can be set
+resolved on click; `value` can be a literal, `env:NAME`, or a `$(command)`.
+Values are never embedded in the page. `servers` and `kubernetes` can be set
 explicitly or inferred from `kind: server` and `kind: kubernetes` links.
 
 `hop app [NAME]` is the compact status view: it runs the probes, prints the
@@ -763,15 +762,16 @@ packages:
   cache_ttl: 5m
   timeout: 8s
   tag_limit: 50
-  registries:
-    - name: ghcr
-      host: ghcr.io
-      type: ghcr
-    - name: gitlab
-      host: registry.gitlab.com
-      type: gitlab
-      username_env: GITLAB_USER
-      token_env: GITLAB_TOKEN
+
+container_registries:
+  - name: ghcr
+    host: ghcr.io
+    type: ghcr
+  - name: gitlab
+    host: registry.gitlab.com
+    type: gitlab
+    username_env: GITLAB_USER
+    token_env: GITLAB_TOKEN
 ```
 
 `username_env` / `token_env` enable bearer-token auth for private registries.
@@ -1513,9 +1513,10 @@ git:
 packages:
   cache_ttl: 5m
   tag_limit: 50
-  registries:
-    - {name: ghcr, host: ghcr.io, type: ghcr}
-    - {name: gitlab, host: registry.gitlab.com, type: gitlab}
+
+container_registries:
+  - {name: ghcr, host: ghcr.io, type: ghcr}
+  - {name: gitlab, host: registry.gitlab.com, type: gitlab}
 
 containers:
   timeout: 10s

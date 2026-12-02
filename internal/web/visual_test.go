@@ -97,7 +97,7 @@ func TestVisualConfigAPI(t *testing.T) {
 	}
 
 	// Nested app lists must round-trip through the visual editor.
-	body = `{"section":"apps","item":{"name":"api","links":[{"name":"dashboard","kind":"link","url":"https://app.example.com","credentials":[{"name":"admin","kind":"password","env":"APP_PASSWORD","secret":true}]}],"kubernetes":[{"context":"prod-eu","namespace":"payments"}],"dependencies":[{"name":"cache","type":"redis","dsn_env":"CACHE_DSN"}],"probes":[{"id":"health","type":"http","url":"https://app.example.com/healthz"}]}}`
+	body = `{"section":"apps","item":{"name":"api","links":[{"name":"dashboard","kind":"link","url":"https://app.example.com","credentials":[{"name":"admin","kind":"password","value":"env:APP_PASSWORD","secret":true}]}],"kubernetes":[{"context":"prod-eu","namespace":"payments"}],"dependencies":[{"name":"cache","type":"redis","dsn_env":"CACHE_DSN"}],"probes":[{"id":"health","type":"http","url":"https://app.example.com/healthz"}]}}`
 	request = httptest.NewRequest(http.MethodPost, "/api/config/visual", strings.NewReader(body))
 	request.Header.Set("Content-Type", "application/json")
 	response = httptest.NewRecorder()
@@ -157,10 +157,9 @@ func TestVisualConfigProvidersAndSources(t *testing.T) {
     projects: [OPS]
 git:
   roots: [%q]
-packages:
-  registries:
-    - name: ghcr
-      host: ghcr.io
+container_registries:
+  - name: ghcr
+    host: ghcr.io
 s3:
   sources:
     - name: lab
@@ -228,7 +227,7 @@ workspaces:
 	}{
 		{"providers", "jira"},
 		{"git_roots", gitRoot},
-		{"registries", "ghcr"},
+		{"container_registries", "ghcr"},
 		{"s3_sources", "lab"},
 		{"file_sources", "local"},
 		{"workspaces", "prod"},
@@ -249,7 +248,7 @@ workspaces:
 
 	post(`{"section":"providers","item":{"name":"gitlab","type":"gitlab","base_url":"https://gitlab.example.com","token_env":"GITLAB_TOKEN","projects":["lab/hop"]}}`)
 	post(`{"section":"git_roots","item":{"name":` + fmt.Sprintf("%q", gitRoot2) + `}}`)
-	post(`{"section":"registries","item":{"name":"gitlab","host":"registry.gitlab.com","type":"gitlab"}}`)
+	post(`{"section":"container_registries","item":{"name":"gitlab","host":"registry.gitlab.com","type":"gitlab"}}`)
 	post(`{"section":"s3_sources","item":{"name":"backup","bucket":"backups","region":"us-east-1"}}`)
 	post(`{"section":"file_sources","item":{"name":"logs","type":"local","root":"/tmp"}}`)
 	post(`{"section":"workspaces","item":{"name":"staging","context":"*-staging-*","env":"staging"}}`)
@@ -266,8 +265,8 @@ workspaces:
 	if len(cfg.Git.Roots) != 2 {
 		t.Fatalf("git roots = %+v", cfg.Git.Roots)
 	}
-	if len(cfg.Packages.Registries) != 2 || cfg.Packages.Registries[1].Host != "registry.gitlab.com" {
-		t.Fatalf("registries = %+v", cfg.Packages.Registries)
+	if len(cfg.ContainerRegistries) != 2 || cfg.ContainerRegistries[1].Host != "registry.gitlab.com" {
+		t.Fatalf("registries = %+v", cfg.ContainerRegistries)
 	}
 	if len(cfg.S3.Sources) != 2 || cfg.S3.Sources[1].Bucket != "backups" {
 		t.Fatalf("s3 sources = %+v", cfg.S3.Sources)
@@ -287,7 +286,7 @@ workspaces:
 
 	deleteItem("providers", "jira")
 	deleteItem("git_roots", gitRoot2)
-	deleteItem("registries", "ghcr")
+	deleteItem("container_registries", "ghcr")
 	deleteItem("s3_sources", "backup")
 	deleteItem("file_sources", "logs")
 	deleteItem("workspaces", "staging")
@@ -304,8 +303,8 @@ workspaces:
 	if len(cfg.Git.Roots) != 1 || cfg.Git.Roots[0] != gitRoot {
 		t.Fatalf("git roots after delete = %+v", cfg.Git.Roots)
 	}
-	if len(cfg.Packages.Registries) != 1 || cfg.Packages.Registries[0].Name != "gitlab" {
-		t.Fatalf("registries after delete = %+v", cfg.Packages.Registries)
+	if len(cfg.ContainerRegistries) != 1 || cfg.ContainerRegistries[0].Name != "gitlab" {
+		t.Fatalf("registries after delete = %+v", cfg.ContainerRegistries)
 	}
 	if len(cfg.S3.Sources) != 1 || cfg.S3.Sources[0].Name != "lab" {
 		t.Fatalf("s3 sources after delete = %+v", cfg.S3.Sources)

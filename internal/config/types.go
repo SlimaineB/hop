@@ -31,29 +31,30 @@ func (d Duration) MarshalYAML() (any, error) {
 }
 
 type Config struct {
-	Kube         Kube                      `yaml:"kube"`
-	UI           UI                        `yaml:"ui"`
-	Search       Search                    `yaml:"search"`
-	Links        Links                     `yaml:"links"`
-	Workspaces   []Workspace               `yaml:"workspaces"`
-	SSHConfig    string                    `yaml:"ssh_config,omitempty"`
-	IdentityFile string                    `yaml:"identity_file,omitempty"`
-	Imports      Imports                   `yaml:"imports,omitempty"`
-	Servers      []ServerConfig            `yaml:"servers,omitempty"`
-	Apps         []AppConfig               `yaml:"apps,omitempty"`
-	Containers   Containers                `yaml:"containers,omitempty"`
-	Shortcuts    []ShortcutConfig          `yaml:"shortcuts,omitempty"`
-	Issues       IssuesConfig              `yaml:"issues,omitempty"`
-	Providers    map[string]ProviderConfig `yaml:"providers,omitempty"`
-	Git          Git                       `yaml:"git,omitempty"`
-	Packages     Packages                  `yaml:"packages,omitempty"`
-	Plugins      []PluginConfig            `yaml:"plugins,omitempty"`
-	Files        Files                     `yaml:"files,omitempty"`
-	S3           S3Files                   `yaml:"s3,omitempty"`
-	Cloud        Cloud                     `yaml:"cloud,omitempty"`
-	Login        Login                     `yaml:"login,omitempty"`
-	Sources      Sources                   `yaml:"sources,omitempty"`
-	Diagnostics  Diagnostics               `yaml:"diagnostics,omitempty"`
+	Kube                Kube                      `yaml:"kube"`
+	UI                  UI                        `yaml:"ui"`
+	Search              Search                    `yaml:"search"`
+	Links               Links                     `yaml:"links"`
+	Workspaces          []Workspace               `yaml:"workspaces"`
+	SSHConfig           string                    `yaml:"ssh_config,omitempty"`
+	IdentityFile        string                    `yaml:"identity_file,omitempty"`
+	Imports             Imports                   `yaml:"imports,omitempty"`
+	Servers             []ServerConfig            `yaml:"servers,omitempty"`
+	Apps                []AppConfig               `yaml:"apps,omitempty"`
+	Containers          Containers                `yaml:"containers,omitempty"`
+	Shortcuts           []ShortcutConfig          `yaml:"shortcuts,omitempty"`
+	Issues              IssuesConfig              `yaml:"issues,omitempty"`
+	Providers           map[string]ProviderConfig `yaml:"providers,omitempty"`
+	Git                 Git                       `yaml:"git,omitempty"`
+	Packages            Packages                  `yaml:"packages,omitempty"`
+	ContainerRegistries []RegistryConfig          `yaml:"container_registries,omitempty"`
+	Plugins             []PluginConfig            `yaml:"plugins,omitempty"`
+	Files               Files                     `yaml:"files,omitempty"`
+	S3                  S3Files                   `yaml:"s3,omitempty"`
+	Cloud               Cloud                     `yaml:"cloud,omitempty"`
+	Login               Login                     `yaml:"login,omitempty"`
+	Sources             Sources                   `yaml:"sources,omitempty"`
+	Diagnostics         Diagnostics               `yaml:"diagnostics,omitempty"`
 }
 
 type Sources struct {
@@ -61,11 +62,10 @@ type Sources struct {
 }
 
 type Packages struct {
-	Registries []RegistryConfig `yaml:"registries,omitempty"`
-	Images     []string         `yaml:"images,omitempty"`
-	CacheTTL   Duration         `yaml:"cache_ttl,omitempty"`
-	Timeout    Duration         `yaml:"timeout,omitempty"`
-	TagLimit   int              `yaml:"tag_limit,omitempty"`
+	Images   []string `yaml:"images,omitempty"`
+	CacheTTL Duration `yaml:"cache_ttl,omitempty"`
+	Timeout  Duration `yaml:"timeout,omitempty"`
+	TagLimit int      `yaml:"tag_limit,omitempty"`
 }
 
 type RegistryConfig struct {

@@ -74,12 +74,10 @@ func TestDomainPagesExposeProviders(t *testing.T) {
 			"jira-lab":   {Type: "jira"},
 			"gitlab-lab": {Type: "gitlab"},
 		},
-		Packages: config.Packages{
-			Registries: []config.RegistryConfig{
-				{Host: "ghcr.io", Type: "ghcr"},
-				{Host: "registry.example.com", Type: "artifactory"},
-				{Host: "registry.gitlab.com", Type: "gitlab"},
-			},
+		ContainerRegistries: []config.RegistryConfig{
+			{Host: "ghcr.io", Type: "ghcr"},
+			{Host: "registry.example.com", Type: "artifactory"},
+			{Host: "registry.gitlab.com", Type: "gitlab"},
 		},
 		Git: config.Git{Providers: map[string]string{
 			"github.com":         "github",
@@ -681,9 +679,9 @@ func TestAppPortalEndpoints(t *testing.T) {
 			Kind: "ui",
 			URL:  "https://checkout.example.com",
 			Credentials: []config.AppCredentialConfig{{
-				Name: "admin",
-				Kind: "password",
-				Env:  "CHECKOUT_ADMIN_PASSWORD",
+				Name:  "admin",
+				Kind:  "password",
+				Value: "env:CHECKOUT_ADMIN_PASSWORD",
 			}},
 		}},
 		Kubernetes: []config.AppKubeTargetConfig{{Context: "prod-eu", Namespace: "payments"}},

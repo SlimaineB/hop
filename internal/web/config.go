@@ -26,18 +26,18 @@ type configPageData struct {
 }
 
 type configSummary struct {
-	Apps        int `json:"apps"`
-	Servers     int `json:"servers"`
-	Shortcuts   int `json:"shortcuts"`
-	Providers   int `json:"providers"`
-	Login       int `json:"login"`
-	Workspaces  int `json:"workspaces"`
-	Kubeconfigs int `json:"kubeconfigs"`
-	GitRoots    int `json:"git_roots"`
-	Registries  int `json:"registries"`
-	S3Sources   int `json:"s3_sources"`
-	FileSources int `json:"file_sources"`
-	Plugins     int `json:"plugins"`
+	Apps                int `json:"apps"`
+	Servers             int `json:"servers"`
+	Shortcuts           int `json:"shortcuts"`
+	Providers           int `json:"providers"`
+	Login               int `json:"login"`
+	Workspaces          int `json:"workspaces"`
+	Kubeconfigs         int `json:"kubeconfigs"`
+	GitRoots            int `json:"git_roots"`
+	ContainerRegistries int `json:"container_registries"`
+	S3Sources           int `json:"s3_sources"`
+	FileSources         int `json:"file_sources"`
+	Plugins             int `json:"plugins"`
 }
 
 type configView struct {
@@ -235,18 +235,18 @@ func summarizeConfig(data []byte) (configSummary, error) {
 	}
 	cfg.Normalize()
 	summary = configSummary{
-		Apps:        len(cfg.Apps),
-		Servers:     len(cfg.Servers),
-		Shortcuts:   len(cfg.Shortcuts),
-		Providers:   len(cfg.Providers),
-		Login:       len(cfg.Login.Services),
-		Workspaces:  len(cfg.Workspaces),
-		Kubeconfigs: len(cfg.Kube.Kubeconfigs),
-		GitRoots:    len(cfg.Git.Roots),
-		Registries:  len(cfg.Packages.Registries),
-		S3Sources:   len(cfg.S3.Sources),
-		FileSources: len(cfg.Files.Sources),
-		Plugins:     len(cfg.Plugins),
+		Apps:                len(cfg.Apps),
+		Servers:             len(cfg.Servers),
+		Shortcuts:           len(cfg.Shortcuts),
+		Providers:           len(cfg.Providers),
+		Login:               len(cfg.Login.Services),
+		Workspaces:          len(cfg.Workspaces),
+		Kubeconfigs:         len(cfg.Kube.Kubeconfigs),
+		GitRoots:            len(cfg.Git.Roots),
+		ContainerRegistries: len(cfg.ContainerRegistries),
+		S3Sources:           len(cfg.S3.Sources),
+		FileSources:         len(cfg.Files.Sources),
+		Plugins:             len(cfg.Plugins),
 	}
 	return summary, nil
 }

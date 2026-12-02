@@ -92,7 +92,7 @@ func (s *Server) testConfigItem(ctx context.Context, section string, item map[st
 		return testGitPath(ctx, stringOption(item, "name"), false)
 	case "kubeconfigs":
 		return testKubeconfig(ctx, stringOption(item, "name"))
-	case "registries":
+	case "container_registries":
 		return testRegistryConfig(ctx, item)
 	case "providers":
 		return testProviderConfig(ctx, item)

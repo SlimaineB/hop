@@ -314,8 +314,8 @@ func (c *Config) Normalize() {
 	c.Apps = normalizeApps(c.Apps)
 	normalizeDiagnostics(&c.Diagnostics)
 	c.Packages.Images = cleanList(c.Packages.Images)
-	for i := range c.Packages.Registries {
-		registry := &c.Packages.Registries[i]
+	for i := range c.ContainerRegistries {
+		registry := &c.ContainerRegistries[i]
 		registry.Name = strings.TrimSpace(registry.Name)
 		registry.Host = strings.ToLower(strings.TrimSpace(registry.Host))
 		registry.Host = strings.TrimPrefix(registry.Host, "https://")
@@ -1010,11 +1010,10 @@ apps: []
 #        url: "http://{host}:{port}"
 #        credentials:          # resolved on click, never written to the page
 #          - name: admin
-#            kind: password
-#            env: CHECKOUT_ADMIN_PASSWORD
+#            value: env:CHECKOUT_ADMIN_PASSWORD
+#            secret: true
 #          - name: api token
-#            kind: token
-#            command: "vault kv get -field=token secret/checkout"
+#            value: "$(vault kv get -field=token secret/checkout)"
 #            secret: true
 #      - name: swagger
 #        kind: swagger

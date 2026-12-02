@@ -222,7 +222,7 @@ func Config() *config.Config {
 			},
 			Links: []config.AppLinkConfig{
 				{Name: "repo", Kind: "repo", Icon: "🦊", URL: "https://gitlab.example.com/acme/ledger-worker", Credentials: []config.AppCredentialConfig{
-					{Name: "deploy token", Kind: "token", Command: "echo ledger-demo-token", Secret: true},
+					{Name: "deploy token", Kind: "token", Value: "$(echo ledger-demo-token)", Secret: true},
 				}},
 			},
 			Probes: []config.AppProbeConfig{

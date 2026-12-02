@@ -119,7 +119,7 @@ func isConfigFragmentFile(name string) bool {
 	case "config.yaml", "kubernetes.yaml", "workspaces.yaml", "vm.yaml",
 		"apps.yaml", "shortcuts.yaml", "providers.yaml", "containers.yaml",
 		"files.yaml", "s3.yaml", "cloud.yaml", "login.yaml", "git.yaml",
-		"packages.yaml", "plugins.yaml", "links.yaml", "sources.yaml",
+		"packages.yaml", "container_registries.yaml", "plugins.yaml", "links.yaml", "sources.yaml",
 		"diagnostics.yaml", "imports.yaml":
 		return true
 	default:
@@ -157,6 +157,8 @@ func configFragmentName(key string) string {
 		return "git.yaml"
 	case "packages":
 		return "packages.yaml"
+	case "container_registries":
+		return "container_registries.yaml"
 	case "plugins":
 		return "plugins.yaml"
 	case "links":

@@ -104,12 +104,12 @@ func RemoveProvider(configPath, name string) (string, error) {
 
 // UpsertRegistry adds or replaces a container registry.
 func UpsertRegistry(configPath string, registry RegistryConfig) (string, error) {
-	return upsertNamedList(configPath, []string{"packages", "registries"}, "name", registry.Name, registry)
+	return upsertNamedList(configPath, []string{"container_registries"}, "name", registry.Name, registry)
 }
 
 // RemoveRegistry deletes a container registry.
 func RemoveRegistry(configPath, name string) (string, error) {
-	return removeNamedList(configPath, []string{"packages", "registries"}, "name", name)
+	return removeNamedList(configPath, []string{"container_registries"}, "name", name)
 }
 
 // UpsertS3Source adds or replaces an S3 source.

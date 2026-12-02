@@ -997,7 +997,7 @@ func (m PackagesModel) registryFormView() string {
 		lines = append(lines, label)
 		lines = append(lines, field.input.View())
 	}
-	lines = append(lines, "", styleDim.Render("saved to packages.registries in your hop config"))
+	lines = append(lines, "", styleDim.Render("saved to container_registries in your hop config"))
 	if m.registryForm.err != "" {
 		lines = append(lines, "", styleErr.Render(m.registryForm.err))
 	}

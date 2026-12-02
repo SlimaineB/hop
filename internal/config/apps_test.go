@@ -198,7 +198,7 @@ apps:
         credentials:
           - name: admin
             kind: Password
-            env: ADMIN_PASSWORD
+            value: env:ADMIN_PASSWORD
           - name: admin
             value: duplicate
       - name: primary-vm
@@ -241,5 +241,25 @@ apps:
 	}
 	if strings.Contains(strings.Join([]string{rendered[0].Credentials[0].Name, rendered[0].Credentials[0].Kind}, " "), "s3cret") {
 		t.Fatal("rendered credentials leaked the secret value")
+	}
+}
+
+func TestAppCredentialResolveValue(t *testing.T) {
+	t.Setenv("APP_CREDENTIAL_TOKEN", "from-env")
+	cases := []struct {
+		name  string
+		value string
+		want  string
+	}{
+		{name: "literal", value: "plain-secret", want: "plain-secret"},
+		{name: "env", value: "env:APP_CREDENTIAL_TOKEN", want: "from-env"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := (AppCredentialConfig{Value: tc.value}).Resolve(t.Context())
+			if err != nil || got != tc.want {
+				t.Fatalf("resolve = %q, %v; want %q", got, err, tc.want)
+			}
+		})
 	}
 }

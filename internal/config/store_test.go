@@ -107,18 +107,21 @@ func TestWriteConfigDataDistributesAndRemovesStaleFragments(t *testing.T) {
 	if err := os.WriteFile(custom, []byte("owner: platform\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	data := []byte("kube:\n  concurrency: 7\nservers:\n  - name: db01\n")
+	data := []byte("kube:\n  concurrency: 7\nservers:\n  - name: db01\ncontainer_registries:\n  - name: ghcr\n    host: ghcr.io\n")
 	if err := WriteConfigData(dir, data); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "vm.yaml")); err != nil {
 		t.Fatalf("vm.yaml: %v", err)
 	}
+	if _, err := os.Stat(filepath.Join(dir, "container_registries.yaml")); err != nil {
+		t.Fatalf("container_registries.yaml: %v", err)
+	}
 	merged, exists, err := ReadConfigData(dir)
 	if err != nil || !exists {
 		t.Fatalf("read = %v exists=%v", err, exists)
 	}
-	if !strings.Contains(string(merged), "db01") || !strings.Contains(string(merged), "concurrency: 7") {
+	if !strings.Contains(string(merged), "db01") || !strings.Contains(string(merged), "concurrency: 7") || !strings.Contains(string(merged), "ghcr.io") {
 		t.Fatalf("merged:\n%s", merged)
 	}
 	if err := WriteConfigData(dir, []byte("kube:\n  concurrency: 8\n")); err != nil {
@@ -126,6 +129,9 @@ func TestWriteConfigDataDistributesAndRemovesStaleFragments(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "vm.yaml")); !os.IsNotExist(err) {
 		t.Fatalf("stale vm.yaml still exists: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "container_registries.yaml")); !os.IsNotExist(err) {
+		t.Fatalf("stale container_registries.yaml still exists: %v", err)
 	}
 	if data, err := os.ReadFile(custom); err != nil || !strings.Contains(string(data), "platform") {
 		t.Fatalf("custom yaml should be preserved: %v %s", err, data)

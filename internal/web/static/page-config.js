@@ -27,7 +27,7 @@
     git_roots: "root",
     git_repos: "repository",
     kubeconfigs: "kubeconfig",
-    registries: "registry",
+    container_registries: "registry",
     packages_images: "image",
     s3_sources: "S3 source",
     cloud_vms: "cloud provider",
@@ -44,7 +44,7 @@
     git_roots: true,
     git_repos: true,
     kubeconfigs: true,
-    registries: true,
+    container_registries: true,
     s3_sources: true,
     cloud_vms: true,
     file_sources: true
@@ -71,14 +71,11 @@
           label: "Credentials",
           addLabel: "Add credential",
           rowLabel: "credential",
+          newRow: function () { return { secret: true }; },
           fields: [
             { key: "name", label: "Name", placeholder: "admin" },
-            { key: "kind", label: "Kind", placeholder: "password, username, token…" },
-            { key: "value", label: "Value", placeholder: "literal value or $(cmd)" },
-            { key: "env", label: "Env", placeholder: "APP_ADMIN_PASSWORD" },
-            { key: "default_env", label: "Default env", placeholder: "ADMIN_PASSWORD" },
-            { key: "command", label: "Command", placeholder: "op read op://vault/app/password" },
-            { key: "secret", label: "Secret", type: "bool" }
+            { key: "value", label: "Value", placeholder: "literal, env:NAME or $(command)" },
+            { key: "secret", label: "Mask value", type: "bool" }
           ]
         }
       ]
@@ -288,7 +285,7 @@
       case "kubeconfigs":
       case "packages_images":
         break;
-      case "registries":
+      case "container_registries":
         parts.push(text("host"));
         parts.push(text("type"));
         break;
@@ -747,7 +744,7 @@
       add.className = "ghost page-config-nested-add";
       add.textContent = editor.addLabel;
       add.addEventListener("click", function () {
-        rows.push({});
+        rows.push(editor.newRow ? editor.newRow() : {});
         repaint();
       });
       head.appendChild(title);

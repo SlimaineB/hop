@@ -93,7 +93,7 @@ func TestAddGitPathRejectsNonRepository(t *testing.T) {
 }
 
 func TestAddPackageImageAndRemove(t *testing.T) {
-	path := writeTestConfig(t, "packages:\n  registries:\n    - name: ghcr\n      host: ghcr.io\n")
+	path := writeTestConfig(t, "container_registries:\n  - name: ghcr\n    host: ghcr.io\n")
 	if _, err := AddPackageImage(path, "ghcr.io/acme/app:latest"); err != nil {
 		t.Fatal(err)
 	}
@@ -104,8 +104,8 @@ func TestAddPackageImageAndRemove(t *testing.T) {
 	if len(cfg.Packages.Images) != 1 || cfg.Packages.Images[0] != "ghcr.io/acme/app:latest" {
 		t.Fatalf("images = %+v", cfg.Packages.Images)
 	}
-	if len(cfg.Packages.Registries) != 1 {
-		t.Fatalf("registries lost: %+v", cfg.Packages.Registries)
+	if len(cfg.ContainerRegistries) != 1 {
+		t.Fatalf("registries lost: %+v", cfg.ContainerRegistries)
 	}
 	if _, err := RemovePackageImage(path, "ghcr.io/acme/app:latest"); err != nil {
 		t.Fatal(err)
@@ -117,7 +117,7 @@ func TestAddPackageImageAndRemove(t *testing.T) {
 	if strings.Contains(string(data), "images:") {
 		t.Fatalf("empty images list was not removed:\n%s", data)
 	}
-	if !strings.Contains(string(data), "registries:") {
+	if !strings.Contains(string(data), "container_registries:") {
 		t.Fatalf("registries were removed:\n%s", data)
 	}
 }

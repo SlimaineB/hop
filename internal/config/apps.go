@@ -81,22 +81,23 @@ type AppLinkConfig struct {
 }
 
 type AppCredentialConfig struct {
-	Name       string `yaml:"name,omitempty"`
-	Kind       string `yaml:"kind,omitempty"`
-	Value      string `yaml:"value,omitempty"`
-	Env        string `yaml:"env,omitempty"`
-	DefaultEnv string `yaml:"default_env,omitempty"`
-	Command    string `yaml:"command,omitempty"`
-	Secret     bool   `yaml:"secret,omitempty"`
+	Name   string `yaml:"name,omitempty"`
+	Kind   string `yaml:"kind,omitempty"`
+	Value  string `yaml:"value,omitempty"`
+	Secret bool   `yaml:"secret,omitempty"`
 }
 
 func (c AppCredentialConfig) Resolve(ctx context.Context) (string, error) {
+	value := strings.TrimSpace(c.Value)
+	if env, ok := strings.CutPrefix(value, "env:"); ok {
+		return secret.Resolve(ctx, secret.Spec{
+			Env:     strings.TrimSpace(env),
+			Timeout: 10 * time.Second,
+		})
+	}
 	return secret.Resolve(ctx, secret.Spec{
-		Literal:    c.Value,
-		Env:        c.Env,
-		DefaultEnv: c.DefaultEnv,
-		Command:    c.Command,
-		Timeout:    10 * time.Second,
+		Literal: value,
+		Timeout: 10 * time.Second,
 	})
 }
 
@@ -275,9 +276,6 @@ func normalizeAppCredentials(creds []AppCredentialConfig) []AppCredentialConfig 
 		cred.Name = strings.TrimSpace(cred.Name)
 		cred.Kind = strings.ToLower(strings.TrimSpace(cred.Kind))
 		cred.Value = strings.TrimSpace(cred.Value)
-		cred.Env = strings.TrimSpace(cred.Env)
-		cred.DefaultEnv = strings.TrimSpace(cred.DefaultEnv)
-		cred.Command = strings.TrimSpace(cred.Command)
 		if cred.Name == "" {
 			cred.Name = cred.Kind
 		}

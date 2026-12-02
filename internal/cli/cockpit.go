@@ -629,11 +629,11 @@ func (a *App) runPackagesTUI(initial string) error {
 			return err
 		},
 		SaveRegistry: func(item map[string]any) error {
-			_, err := config.SaveOptionItem(a.resolvedConfigPath(), "registries", item)
+			_, err := config.SaveOptionItem(a.resolvedConfigPath(), "container_registries", item)
 			return err
 		},
 		DeleteRegistry: func(name string) error {
-			_, err := config.DeleteOptionItem(a.resolvedConfigPath(), "registries", name)
+			_, err := config.DeleteOptionItem(a.resolvedConfigPath(), "container_registries", name)
 			return err
 		},
 		Reload: load,
@@ -653,8 +653,8 @@ func packageRegistries(cfg *config.Config) []tui.RegistryItem {
 	if cfg == nil {
 		return nil
 	}
-	items := make([]tui.RegistryItem, 0, len(cfg.Packages.Registries))
-	for _, registry := range cfg.Packages.Registries {
+	items := make([]tui.RegistryItem, 0, len(cfg.ContainerRegistries))
+	for _, registry := range cfg.ContainerRegistries {
 		items = append(items, tui.RegistryItem{
 			Name:        registry.Name,
 			Host:        registry.Host,
