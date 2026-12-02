@@ -301,3 +301,23 @@ func TestServerDeleteConfirmation(t *testing.T) {
 		t.Fatalf("deleted=%q confirm=%q", deleted, next.confirmDelete)
 	}
 }
+
+func TestServerFormNavigatesWithArrows(t *testing.T) {
+	model := NewServers(ServerOptions{})
+	updated, _ := model.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	updated, _ = updated.Update(keyRunes("a"))
+	server := updated.(ServerModel)
+	if server.form == nil || server.form.focus != 0 {
+		t.Fatalf("form focus = %+v", server.form)
+	}
+	updated, _ = server.Update(tea.KeyMsg{Type: tea.KeyDown})
+	server = updated.(ServerModel)
+	if server.form.focus != 1 {
+		t.Fatalf("down focus = %d", server.form.focus)
+	}
+	updated, _ = server.Update(tea.KeyMsg{Type: tea.KeyUp})
+	server = updated.(ServerModel)
+	if server.form.focus != 0 {
+		t.Fatalf("up focus = %d", server.form.focus)
+	}
+}

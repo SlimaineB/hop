@@ -636,17 +636,13 @@ func (m TicketsModel) formView() string {
 	lines := []string{styleTitle.Render("hop · new ticket"), ""}
 	labels := []string{"provider", "title", "description", "project", "type"}
 	for i, label := range labels {
-		style := styleLabel
-		if i == m.form.focus {
-			style = stylePrompt
-		}
-		lines = append(lines, style.Render(label))
+		lines = append(lines, formFieldLabel(label, i == ticketFieldTitle, i == m.form.focus))
 		lines = append(lines, m.form.inputs[i].View())
 	}
 	if m.form.err != "" {
 		lines = append(lines, "", styleErr.Render(m.form.err))
 	}
-	status := "tab next · shift+tab previous · enter create · esc cancel"
+	status := formSubmitHint(len(labels), false, "create")
 	if m.saving {
 		status = "creating…"
 	}

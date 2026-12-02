@@ -589,10 +589,10 @@ func (m ServerModel) handleFormKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.form = nil
 		m.status = ""
 		return m, nil
-	case "tab":
+	case "tab", "down":
 		m.form.focusField(m.form.focus + 1)
 		return m, nil
-	case "shift+tab":
+	case "shift+tab", "up":
 		m.form.focusField(m.form.focus - 1)
 		return m, nil
 	case "enter":
@@ -687,24 +687,13 @@ func (m ServerModel) formView() string {
 		styleMuted.Render(action),
 		"",
 	}
+	hasBool := false
 	for i := range m.form.fields {
 		entry := &m.form.fields[i]
-		label := entry.field.Label
-		if entry.field.Required {
-			label += " *"
-		}
-		if i == m.form.focus {
-			label = styleSelected.Render(" " + label + " ")
-		} else {
-			label = styleLabel.Render(label)
-		}
-		lines = append(lines, label)
+		lines = append(lines, formFieldLabel(entry.field.Label, entry.field.Required, i == m.form.focus))
 		if entry.field.Type == "bool" {
-			box := "[ ]"
-			if entry.checked {
-				box = "[x]"
-			}
-			lines = append(lines, "  "+styleQuery.Render(box)+" "+styleDim.Render(entry.field.Placeholder))
+			hasBool = true
+			lines = append(lines, formBoolLine(entry.checked, entry.field.Placeholder))
 		} else {
 			lines = append(lines, entry.input.View())
 		}
@@ -712,7 +701,7 @@ func (m ServerModel) formView() string {
 	if m.form.err != "" {
 		lines = append(lines, "", styleErr.Render(m.form.err))
 	}
-	lines = append(lines, "", styleDim.Render("tab next · space toggles options · enter save · esc cancel"))
+	lines = append(lines, "", styleDim.Render(formSubmitHint(len(m.form.fields), hasBool, "save")))
 	return styleBoxActive.Width(max(56, width-2)).Render(strings.Join(lines, "\n"))
 }
 

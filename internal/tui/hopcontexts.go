@@ -652,7 +652,7 @@ func (m HopContextsModel) formView() string {
 		title = "rename hop context"
 	}
 	lines := []string{styleTitle.Render("hop · " + title), ""}
-	lines = append(lines, styleLabel.Render("name"))
+	lines = append(lines, formFieldLabel("name", true, true))
 	lines = append(lines, m.form.input.View())
 	if m.form.original != "" {
 		lines = append(lines, "", styleDim.Render("renaming "+m.form.original))
@@ -660,7 +660,7 @@ func (m HopContextsModel) formView() string {
 	if m.form.err != "" {
 		lines = append(lines, "", styleErr.Render(m.form.err))
 	}
-	lines = append(lines, "", styleDim.Render("enter save · esc cancel"))
+	lines = append(lines, "", styleDim.Render(formSubmitHint(1, false, "save")))
 	return styleBoxActive.Width(max(48, width-2)).Render(strings.Join(lines, "\n"))
 }
 

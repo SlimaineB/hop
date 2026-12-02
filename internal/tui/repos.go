@@ -1031,24 +1031,14 @@ func (m ReposModel) formView() string {
 	}
 	lines := []string{styleTitle.Render("hop · " + title), ""}
 	for i := range m.form.inputs {
-		label := m.form.labels[i]
-		if i == m.form.focus {
-			label = styleSelected.Render(" " + label + " ")
-		} else {
-			label = styleLabel.Render(label)
-		}
-		lines = append(lines, label)
+		lines = append(lines, formFieldLabel(m.form.labels[i], i == 0, i == m.form.focus))
 		lines = append(lines, m.form.inputs[i].View())
 	}
 	lines = append(lines, "", styleDim.Render(hint))
 	if m.form.err != "" {
 		lines = append(lines, "", styleErr.Render(m.form.err))
 	}
-	hintKey := "enter save · esc cancel"
-	if m.form.mode == "provider" {
-		hintKey = "tab next field · enter save · esc cancel"
-	}
-	lines = append(lines, "", styleDim.Render(hintKey))
+	lines = append(lines, "", styleDim.Render(formSubmitHint(len(m.form.inputs), false, "save")))
 	return styleBoxActive.Width(max(48, width-2)).Render(strings.Join(lines, "\n"))
 }
 

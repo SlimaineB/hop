@@ -52,3 +52,44 @@ func TestSettingsAddVMFromTUI(t *testing.T) {
 		t.Fatalf("disable_metrics = %v", saved["disable_metrics"])
 	}
 }
+
+func TestSettingsFormNavigatesWithArrows(t *testing.T) {
+	sections := []config.OptionSectionView{{
+		OptionSection: config.OptionSection{
+			ID:    "servers",
+			Title: "Servers / VMs",
+			Fields: []config.OptionField{
+				{Key: "name", Label: "Name", Type: "text", Required: true},
+				{Key: "host", Label: "Host", Type: "text"},
+			},
+		},
+	}}
+	model := NewSettings(SettingsOptions{Sections: sections})
+	updated, _ := model.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	updated, _ = updated.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	updated, _ = updated.Update(keyRunes("a"))
+	settings := updated.(SettingsModel)
+	if settings.form == nil || settings.form.focus != 0 {
+		t.Fatalf("form focus = %+v", settings.form)
+	}
+	updated, _ = settings.Update(tea.KeyMsg{Type: tea.KeyDown})
+	settings = updated.(SettingsModel)
+	if settings.form.focus != 1 {
+		t.Fatalf("down focus = %d", settings.form.focus)
+	}
+	updated, _ = settings.Update(tea.KeyMsg{Type: tea.KeyUp})
+	settings = updated.(SettingsModel)
+	if settings.form.focus != 0 {
+		t.Fatalf("up focus = %d", settings.form.focus)
+	}
+	updated, _ = settings.Update(tea.KeyMsg{Type: tea.KeyTab})
+	settings = updated.(SettingsModel)
+	if settings.form.focus != 1 {
+		t.Fatalf("tab focus = %d", settings.form.focus)
+	}
+	updated, _ = settings.Update(tea.KeyMsg{Type: tea.KeyShiftTab})
+	settings = updated.(SettingsModel)
+	if settings.form.focus != 0 {
+		t.Fatalf("shift+tab focus = %d", settings.form.focus)
+	}
+}

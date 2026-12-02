@@ -988,20 +988,14 @@ func (m PackagesModel) registryFormView() string {
 	lines := []string{styleTitle.Render("hop · " + title), ""}
 	for i := range m.registryForm.fields {
 		field := &m.registryForm.fields[i]
-		label := field.field.Label
-		if i == m.registryForm.focus {
-			label = styleSelected.Render(" " + label + " ")
-		} else {
-			label = styleLabel.Render(label)
-		}
-		lines = append(lines, label)
+		lines = append(lines, formFieldLabel(field.field.Label, field.field.Required, i == m.registryForm.focus))
 		lines = append(lines, field.input.View())
 	}
 	lines = append(lines, "", styleDim.Render("saved to container_registries in your hop config"))
 	if m.registryForm.err != "" {
 		lines = append(lines, "", styleErr.Render(m.registryForm.err))
 	}
-	lines = append(lines, "", styleDim.Render("tab next field · shift+tab previous · enter save · esc cancel"))
+	lines = append(lines, "", styleDim.Render(formSubmitHint(len(m.registryForm.fields), false, "save")))
 	return styleBoxActive.Width(max(48, width-2)).Render(strings.Join(lines, "\n"))
 }
 
@@ -1048,13 +1042,13 @@ func (m PackagesModel) footerView(width int) string {
 func (m PackagesModel) formView() string {
 	width := max(56, m.width)
 	lines := []string{styleTitle.Render("hop · add package"), ""}
-	lines = append(lines, styleLabel.Render("image"))
+	lines = append(lines, formFieldLabel("image", true, true))
 	lines = append(lines, m.form.input.View())
 	lines = append(lines, "", styleDim.Render("added to packages.images in your hop config"))
 	if m.form.err != "" {
 		lines = append(lines, "", styleErr.Render(m.form.err))
 	}
-	lines = append(lines, "", styleDim.Render("enter save · esc cancel"))
+	lines = append(lines, "", styleDim.Render(formSubmitHint(1, false, "save")))
 	return styleBoxActive.Width(max(48, width-2)).Render(strings.Join(lines, "\n"))
 }
 

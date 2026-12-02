@@ -718,19 +718,14 @@ func (m LoginModel) formView() string {
 	}
 	lines := []string{styleTitle.Render("hop · " + title), ""}
 	for i, label := range loginFieldLabels {
-		marker := "  "
-		labelStyle := styleMuted
-		if i == m.form.focus {
-			marker = "› "
-			labelStyle = styleQuery
-		}
-		lines = append(lines, labelStyle.Render(marker+padRight(label, 12))+" "+m.form.inputs[i].View())
+		lines = append(lines, formFieldLabel(label, i == 0 || i == 2, i == m.form.focus))
+		lines = append(lines, m.form.inputs[i].View())
 	}
 	if m.form.err != "" {
 		lines = append(lines, "", styleErr.Render(m.form.err))
 	}
-	lines = append(lines, "", styleDim.Render("tab next · shift+tab previous · enter save · esc cancel"))
-	return styleBox.Width(max(60, min(140, width-4))).Render(strings.Join(lines, "\n"))
+	lines = append(lines, "", styleDim.Render(formSubmitHint(len(loginFieldLabels), false, "save")))
+	return styleBoxActive.Width(max(60, min(140, width-4))).Render(strings.Join(lines, "\n"))
 }
 
 func (m LoginModel) helpView() string {
