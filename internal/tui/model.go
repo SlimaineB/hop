@@ -34,6 +34,7 @@ type Options struct {
 	KubeContexts     []ContextChoice
 	Environments     []string
 	SaveKubeContexts func(excluded []string, env map[string]string) error
+	CreateHopContext func(name string) error
 }
 
 type Model struct {
@@ -61,6 +62,8 @@ type Model struct {
 	contextCursor   int
 	contextExcluded map[string]bool
 	contextEnv      map[string]string
+	contextNew      bool
+	contextNewInput textinput.Model
 	outcome         *Outcome
 
 	detail        *app.Detail
@@ -173,16 +176,23 @@ func New(opts Options) Model {
 	input.CharLimit = 256
 	input.Width = 72
 
+	newContext := textinput.New()
+	newContext.Placeholder = "new context name"
+	newContext.Prompt = "name › "
+	newContext.CharLimit = 80
+	newContext.Width = 48
+
 	model := Model{
-		svc:         opts.Service,
-		opts:        opts,
-		query:       strings.TrimSpace(opts.Initial),
-		input:       input,
-		spinner:     newSpinner(),
-		width:       120,
-		height:      32,
-		diagnostics: ensureDiagEngine(opts.Diagnostics),
-		diagLive:    true,
+		svc:             opts.Service,
+		opts:            opts,
+		query:           strings.TrimSpace(opts.Initial),
+		input:           input,
+		contextNewInput: newContext,
+		spinner:         newSpinner(),
+		width:           120,
+		height:          32,
+		diagnostics:     ensureDiagEngine(opts.Diagnostics),
+		diagLive:        true,
 	}
 	model.input.SetValue(model.query)
 	model.input.CursorEnd()

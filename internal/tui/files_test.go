@@ -103,7 +103,7 @@ func TestFileNavigateIntoDirectory(t *testing.T) {
 	msg = resolveListMsg(t, cmd)
 	next, _ = up.Update(msg)
 	model = next.(FileModel)
-	if model.target != "" {
+	if model.target != "local:" {
 		t.Fatalf("target after up = %q", model.target)
 	}
 	if len(model.hits) != 2 {
@@ -304,5 +304,24 @@ func TestFileRootShowsSourcesWhenMultiple(t *testing.T) {
 	model = next.(FileModel)
 	if len(model.hits) != 1 || !strings.HasSuffix(model.hits[0].Name, ".txt") {
 		t.Fatalf("source hits = %+v", model.hits)
+	}
+}
+
+func TestFileGoUpPastLocalRoot(t *testing.T) {
+	model, root := testFileModel(t)
+	model = loadListing(t, model, "")
+	up, cmd := model.goUp()
+	msg := resolveListMsg(t, cmd)
+	if msg.err != nil {
+		t.Fatal(msg.err)
+	}
+	next, _ := up.Update(msg)
+	model = next.(FileModel)
+	want := filepath.Dir(root)
+	if model.target != "local:"+filepath.ToSlash(want) {
+		t.Fatalf("target after up = %q, want local:%s", model.target, filepath.ToSlash(want))
+	}
+	if len(model.hits) == 0 {
+		t.Fatal("expected parent directory entries")
 	}
 }

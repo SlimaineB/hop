@@ -32,6 +32,9 @@ func (m *Model) openContextMode() {
 	m.contextMode = true
 	m.contextSection = 0
 	m.contextCursor = 0
+	m.contextNew = false
+	m.contextNewInput.SetValue("")
+	m.contextNewInput.Blur()
 	m.contextExcluded = map[string]bool{}
 	m.contextEnv = map[string]string{}
 	for _, choice := range m.opts.KubeContexts {
@@ -57,9 +60,62 @@ func (m Model) contextLength(section int) int {
 	return len(m.opts.KubeContexts)
 }
 
-func (m Model) handleContextKey(key string) (tea.Model, tea.Cmd) {
+func (m Model) handleContextKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	key := msg.String()
+	if key == "ctrl+c" {
+		return m, tea.Quit
+	}
+	if m.contextNew {
+		switch key {
+		case "esc":
+			m.contextNew = false
+			m.contextNewInput.SetValue("")
+			m.contextNewInput.Blur()
+			return m, nil
+		case "enter":
+			name := strings.TrimSpace(m.contextNewInput.Value())
+			if name == "" {
+				m.status = "context name is required"
+				return m, nil
+			}
+			if m.opts.CreateHopContext == nil {
+				m.status = "context creation is disabled"
+				return m, nil
+			}
+			if err := m.opts.CreateHopContext(name); err != nil {
+				m.status = "create context: " + err.Error()
+				return m, nil
+			}
+			found := false
+			for _, existing := range m.opts.HopContexts {
+				if existing == name {
+					found = true
+					break
+				}
+			}
+			if !found {
+				m.opts.HopContexts = append(m.opts.HopContexts, name)
+				sort.Strings(m.opts.HopContexts)
+			}
+			for i, existing := range m.opts.HopContexts {
+				if existing == name {
+					m.contextSection = 0
+					m.contextCursor = i
+					break
+				}
+			}
+			m.contextNew = false
+			m.contextNewInput.SetValue("")
+			m.contextNewInput.Blur()
+			m.status = "created hop context " + name
+			return m, nil
+		}
+		var cmd tea.Cmd
+		m.contextNewInput, cmd = m.contextNewInput.Update(msg)
+		return m, cmd
+	}
 	switch key {
-	case "ctrl+c", "q":
+	case "q":
 		return m, tea.Quit
 	case "esc", "c":
 		m.contextMode = false
@@ -88,6 +144,16 @@ func (m Model) handleContextKey(key string) (tea.Model, tea.Cmd) {
 	}
 
 	if m.contextSection == 0 {
+		if key == "a" {
+			if m.opts.CreateHopContext == nil {
+				m.status = "context creation is disabled"
+				return m, nil
+			}
+			m.contextNew = true
+			m.contextNewInput.SetValue("")
+			m.contextNewInput.Focus()
+			return m, nil
+		}
 		if (key == "enter" || key == " ") && len(m.opts.HopContexts) > 0 {
 			name := m.opts.HopContexts[m.contextCursor]
 			if name != "" && name != m.opts.HopContext {
@@ -227,7 +293,7 @@ func (m Model) contextHeaderView(width int) string {
 	if m.opts.HopContext != "" {
 		line += " " + styleChipOK.Render("active "+m.opts.HopContext)
 	}
-	hint := styleMuted.Render("tab switches section · ↑↓ moves · enter applies")
+	hint := styleMuted.Render("tab switches section · ↑↓ moves · enter applies · a creates")
 	return clip(line, width) + "\n" + clip(hint, width)
 }
 
@@ -329,7 +395,7 @@ func (m Model) contextDetailView(width, height int) string {
 			styleMuted.Render("name     ") + dashTUI(name),
 			styleMuted.Render("state    ") + dashTUI(state),
 			"",
-			styleDim.Render("enter switches hop context · esc closes"),
+			styleDim.Render("enter switches hop context · a creates · esc closes"),
 		}
 	} else {
 		if m.contextCursor < 0 || m.contextCursor >= len(m.opts.KubeContexts) {
@@ -373,9 +439,13 @@ func (m Model) contextDetailView(width, height int) string {
 }
 
 func (m Model) contextFooterView(width int) string {
+	if m.contextNew {
+		line := stylePrompt.Render("new hop context") + "  " + m.contextNewInput.View()
+		return clip(line, width) + "\n" + clip(styleDim.Render("enter creates · esc cancels"), width)
+	}
 	keys := [][2]string{
 		{"tab", "section"}, {"↑↓", "move"}, {"space", "toggle"},
-		{"e", "env"}, {"enter", "switch"}, {"s", "save"}, {"esc", "close"},
+		{"a", "new"}, {"e", "env"}, {"enter", "switch"}, {"s", "save"}, {"esc", "close"},
 	}
 	parts := make([]string, 0, len(keys))
 	for _, key := range keys {

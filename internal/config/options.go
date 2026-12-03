@@ -72,7 +72,7 @@ func OptionSections() []OptionSection {
 		{
 			ID:          "apps",
 			Title:       "Applications",
-			Description: "Health, metrics and logs for the apps shown by hop app.",
+			Description: "Health, metrics and logs for the apps shown by hop app. Components are edited in the YAML tab.",
 			Fields: []OptionField{
 				{Key: "name", Label: "Name", Type: "text", Placeholder: "checkout-api", Required: true},
 				{Key: "title", Label: "Title", Type: "text", Placeholder: "Checkout API"},
@@ -81,9 +81,11 @@ func OptionSections() []OptionSection {
 				{Key: "host", Label: "Host", Type: "text", Placeholder: "127.0.0.1"},
 				{Key: "port", Label: "Port", Type: "number", Placeholder: "8080"},
 				{Key: "health_url", Label: "Health URL", Type: "text", Placeholder: "http://127.0.0.1:8080/healthz"},
+				{Key: "health_type", Label: "Health check type", Type: "text", Placeholder: "http or tcp"},
+				{Key: "health_status", Label: "Accepted HTTP codes", Type: "list", Placeholder: "200, 204, 401"},
 				{Key: "metrics_url", Label: "Metrics URL", Type: "text", Placeholder: "http://127.0.0.1:8080/metrics"},
-				{Key: "log_path", Label: "Log path", Type: "text", Placeholder: "/var/log/checkout/app.log"},
-				{Key: "log_paths", Label: "Additional log paths", Type: "list", Placeholder: "/var/log/checkout/worker.log, /var/log/checkout/access.log"},
+				{Key: "log_path", Label: "Log path or glob", Type: "text", Placeholder: "/var/log/checkout/*.log"},
+				{Key: "log_paths", Label: "Additional log paths or globs", Type: "list", Placeholder: "/var/log/checkout/worker.log, /var/log/checkout/*.log"},
 				{Key: "log_keywords", Label: "Log keywords", Type: "list", Placeholder: "timeout, connection refused, OOM"},
 				{Key: "description", Label: "Description", Type: "text", Placeholder: "Payments service"},
 				{Key: "servers", Label: "Associated VMs", Type: "list", Placeholder: "prod-api-01, prod-api-02"},
@@ -258,8 +260,8 @@ func OptionSections() []OptionSection {
 		},
 		{
 			ID:          "packages_images",
-			Title:       "Package images",
-			Description: "Image references pinned in packages.images and shown by hop packages.",
+			Title:       "Container images",
+			Description: "Image references pinned in packages.images and shown by hop pkg.",
 			Immutable:   true,
 			Fields: []OptionField{
 				{Key: "name", Label: "Image", Type: "text", Placeholder: "ghcr.io/acme/api", Required: true},

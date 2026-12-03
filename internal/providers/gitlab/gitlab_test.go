@@ -223,18 +223,21 @@ func TestSearchProjects(t *testing.T) {
 func TestSearchProjectsScopesToGroups(t *testing.T) {
 	var server *httptest.Server
 	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/v4/groups/platform/projects" {
+		if r.URL.Path != "/api/v4/groups/platform/tools/projects" {
 			t.Fatalf("unexpected path: %s", r.URL.Path)
 		}
+		if escaped := r.URL.EscapedPath(); escaped != "/api/v4/groups/platform%2Ftools/projects" {
+			t.Fatalf("unexpected escaped path: %s", escaped)
+		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`[{"id":7,"name":"api","path":"api","path_with_namespace":"platform/api","web_url":"` + server.URL + `/platform/api","last_activity_at":"2026-11-25T10:00:00Z"}]`))
+		_, _ = w.Write([]byte(`[{"id":7,"name":"api","path":"api","path_with_namespace":"platform/tools/api","web_url":"` + server.URL + `/platform/tools/api","last_activity_at":"2026-11-25T10:00:00Z"}]`))
 	}))
 	defer server.Close()
 
 	provider, err := NewClient("gitlab", config.ProviderConfig{
 		BaseURL: server.URL,
 		Token:   "secret",
-		Groups:  []string{"platform"},
+		Groups:  []string{"platform/tools"},
 	})
 	if err != nil {
 		t.Fatalf("new client: %v", err)
@@ -243,7 +246,7 @@ func TestSearchProjectsScopesToGroups(t *testing.T) {
 	if err != nil {
 		t.Fatalf("search projects: %v", err)
 	}
-	if len(projects) != 1 || projects[0].PathWithNamespace != "platform/api" {
+	if len(projects) != 1 || projects[0].PathWithNamespace != "platform/tools/api" {
 		t.Fatalf("projects = %+v", projects)
 	}
 }
@@ -280,6 +283,9 @@ func TestGroupProjects(t *testing.T) {
 	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/v4/groups/platform/tools/projects" {
 			t.Fatalf("unexpected path: %s", r.URL.Path)
+		}
+		if escaped := r.URL.EscapedPath(); escaped != "/api/v4/groups/platform%2Ftools/projects" {
+			t.Fatalf("unexpected escaped path: %s", escaped)
 		}
 		if r.URL.Query().Get("include_subgroups") != "true" {
 			t.Fatalf("include_subgroups = %q", r.URL.Query().Get("include_subgroups"))

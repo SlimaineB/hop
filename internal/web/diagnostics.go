@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -129,16 +130,41 @@ func (s *Server) handleAPIDiagnosticsAppLog(w http.ResponseWriter, r *http.Reque
 		writeError(w, http.StatusNotFound, errText("app not found"))
 		return
 	}
+	files := app.LogFiles()
+	componentName := ""
+	if raw := strings.TrimSpace(r.URL.Query().Get("component")); raw != "" {
+		componentIndex, err := strconv.Atoi(raw)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, errText("invalid component index"))
+			return
+		}
+		if componentIndex < 0 || componentIndex >= len(app.Components) {
+			writeError(w, http.StatusNotFound, errText("component not found"))
+			return
+		}
+		component := app.Components[componentIndex]
+		files = component.LogFiles()
+		componentName = component.Name
+	}
 	index, err := strconv.Atoi(strings.TrimSpace(r.URL.Query().Get("path")))
 	if err != nil {
 		index = 0
 	}
-	files := app.LogFiles()
 	if index < 0 || index >= len(files) {
 		writeError(w, http.StatusNotFound, errText("log path not found"))
 		return
 	}
-	file, err := os.Open(files[index])
+	matches, err := config.ExpandLogFiles([]string{files[index]})
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if len(matches) == 0 {
+		writeError(w, http.StatusNotFound, errText("no log file matches "+files[index]))
+		return
+	}
+	logPath := matches[0]
+	file, err := os.Open(logPath)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, err)
 		return
@@ -158,8 +184,11 @@ func (s *Server) handleAPIDiagnosticsAppLog(w http.ResponseWriter, r *http.Reque
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("X-Hop-Log-Path", files[index])
-	w.Header().Set("Content-Disposition", fmt.Sprintf("inline; filename=%q", "app.log"))
+	w.Header().Set("X-Hop-Log-Path", logPath)
+	if componentName != "" {
+		w.Header().Set("X-Hop-Log-Component", componentName)
+	}
+	w.Header().Set("Content-Disposition", fmt.Sprintf("inline; filename=%q", filepath.Base(logPath)))
 	_, _ = io.Copy(w, file)
 }
 

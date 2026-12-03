@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"strconv"
@@ -166,6 +167,40 @@ func testAppConfig(ctx context.Context, item map[string]any) configTestResult {
 	if err := config.DecodeOptionValues(item, &app); err != nil {
 		return configTestResult{OK: false, Target: stringOption(item, "name"), Message: "Invalid app fields: " + err.Error()}
 	}
+	if strings.EqualFold(strings.TrimSpace(app.HealthType), "tcp") {
+		host := strings.TrimSpace(app.Host)
+		port := app.Port
+		if parsed, err := url.Parse(strings.TrimSpace(app.HealthURL)); err == nil && parsed.Host != "" {
+			if value := parsed.Hostname(); value != "" {
+				host = value
+			}
+			if value, err := strconv.Atoi(parsed.Port()); err == nil {
+				port = value
+			} else if port <= 0 {
+				switch strings.ToLower(parsed.Scheme) {
+				case "https":
+					port = 443
+				case "http":
+					port = 80
+				}
+			}
+		}
+		if host == "" {
+			host = "127.0.0.1"
+		}
+		if port <= 0 {
+			return configTestResult{OK: false, Target: app.Name, Message: "Add a port to test the TCP health check."}
+		}
+		address := net.JoinHostPort(host, strconv.Itoa(port))
+		start := time.Now()
+		conn, err := (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "tcp", address)
+		latency := time.Since(start).Milliseconds()
+		if err != nil {
+			return configTestResult{OK: false, Target: app.Name, Message: err.Error(), Detail: address, LatencyMS: latency}
+		}
+		_ = conn.Close()
+		return configTestResult{OK: true, Target: app.Name, Message: "TCP port open", Detail: address, LatencyMS: latency}
+	}
 	target := strings.TrimSpace(app.HealthURL)
 	if target == "" && strings.TrimSpace(app.Host) != "" {
 		port := app.Port
@@ -181,12 +216,24 @@ func testAppConfig(ctx context.Context, item map[string]any) configTestResult {
 	if err != nil {
 		return configTestResult{OK: false, Target: app.Name, Message: err.Error()}
 	}
-	ok := status >= 200 && status < 400
+	ok := appStatusAllowed(status, app.HealthStatus)
 	message := fmt.Sprintf("HTTP %d", status)
 	if ok {
 		message = "Reachable · HTTP " + strconv.Itoa(status)
 	}
 	return configTestResult{OK: ok, Target: app.Name, Message: message, Detail: target, LatencyMS: latency}
+}
+
+func appStatusAllowed(status int, expected config.StatusCodes) bool {
+	if len(expected) == 0 {
+		return status >= 200 && status < 400
+	}
+	for _, code := range expected {
+		if code == status {
+			return true
+		}
+	}
+	return false
 }
 
 func testShortcutConfig(ctx context.Context, item map[string]any) configTestResult {

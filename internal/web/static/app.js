@@ -318,12 +318,45 @@
       return '<div class="ap-pod-row status-' + h(toneClass) + '">' +
         '<a class="ap-pod-name" href="' + h(pod.url) + '">' + h(pod.name) + '</a>' +
         '<span class="ap-pod-app">' + h(pod.app || "—") + '</span>' +
+        (pod.component ? badge(pod.component, "muted") : "") +
         badge(pod.phase || "unknown", pod.phase === "Running" && pod.ready ? "ok" : toneClass) +
         '<span class="ap-pod-sub">' + (pod.ready ? "ready" : "not ready") + ' · ' + count(pod.restarts) + ' restarts</span>' +
         '<span class="ap-pod-sub">' + h(pod.node || "—") + '</span>' +
         '<time class="ap-pod-sub">' + h(pod.age || "—") + '</time>' +
         '</div>';
     }).join("");
+  }
+
+  function componentCard(component) {
+    const host = component.host ? component.host + (component.port ? ":" + component.port : "") : "";
+    const logs = (component.log_paths || []).map(function (path, index) {
+      return '<a class="diag-link" href="/api/diagnostics/app/logs?app=' + encodeURIComponent(appName) + '&component=' + component.index + '&path=' + index + '" target="_blank" rel="noopener">logs ' + (index + 1) + '</a>';
+    }).join("");
+    const vms = (component.servers || []).map(function (name) {
+      return '<a class="diag-link" href="/server?name=' + encodeURIComponent(name) + '">' + h(name) + '</a>';
+    }).join("");
+    const kube = (component.kubernetes || []).map(function (target) {
+      return '<span class="pill muted">' + h((target.context || "ctx") + " / " + (target.namespace || "all")) + '</span>';
+    }).join("");
+    const actions = [];
+    if (component.health_url) actions.push('<a class="diag-link" href="' + h(safeHref(component.health_url)) + '" target="_blank" rel="noopener">health</a>');
+    if (component.metrics_url) actions.push('<a class="diag-link" href="' + h(safeHref(component.metrics_url)) + '" target="_blank" rel="noopener">metrics</a>');
+    return '<article class="ap-link-card">' +
+      '<div class="ap-link-head"><div><h3>' + h(component.title || component.name) + '</h3>' +
+        '<span class="muted small">' + h(component.name + (host ? " · " + host : "")) + '</span></div>' +
+        (component.version ? '<span class="pill ok">v' + h(component.version) + '</span>' : "") +
+      '</div>' +
+      (actions.length ? '<div class="ap-inline-links">' + actions.join("") + '</div>' : "") +
+      (logs ? '<div class="ap-subblock"><h4>Logs</h4><div class="ap-inline-links">' + logs + '</div></div>' : "") +
+      (vms ? '<div class="ap-subblock"><h4>VMs</h4><div class="ap-inline-links">' + vms + '</div></div>' : "") +
+      (kube ? '<div class="ap-subblock"><h4>Kubernetes</h4><div class="ap-inline-links">' + kube + '</div></div>' : "") +
+      '</article>';
+  }
+
+  function components(data) {
+    const items = (data.app && data.app.components) || [];
+    if (!items.length) return "";
+    return section("Components", "runtime", '<div class="ap-links">' + items.map(componentCard).join("") + '</div>');
   }
 
   function pods(data) {
@@ -450,7 +483,7 @@
   function render(data) {
     state.data = data;
     portal.innerHTML = header(data) + stats(data) + '<div class="ap-grid">' +
-      '<div class="ap-col-main">' + commands(data) + pods(data) + servers(data) + '</div>' +
+      '<div class="ap-col-main">' + commands(data) + components(data) + pods(data) + servers(data) + '</div>' +
       '<div class="ap-col-side">' + links(data) + monitoring(data) + '</div>' +
       '</div>';
     bind();

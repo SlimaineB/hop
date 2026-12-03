@@ -58,6 +58,7 @@
       backend: "",
       target: "",
       path: "",
+      parent: "",
       entries: [],
       errors: [],
       selected: null,
@@ -208,6 +209,7 @@
     st.source = "";
     st.target = "";
     st.path = "";
+    st.parent = "";
     st.entries = [];
     st.errors = [];
     st.selected = null;
@@ -250,6 +252,7 @@
     st.source = source.name;
     st.target = source.name + ":";
     st.path = "";
+    st.parent = "";
     st.entries = [];
     st.errors = [];
     st.selected = null;
@@ -333,14 +336,7 @@
   }
 
   function parentTarget(zone) {
-    const st = state.zones[zone];
-    const base = st.source + ":";
-    const path = (st.path || "").replace(/\/+$/, "");
-    if (!path || path === "." || path === "/") return base;
-    const parts = path.split("/");
-    parts.pop();
-    const parent = parts.join("/");
-    return parent ? base + parent : base;
+    return state.zones[zone].parent || "";
   }
 
   function canDropInto(zone) {
@@ -479,6 +475,7 @@
       st.source = data.source || st.source;
       st.path = data.path || "";
       st.target = data.target || st.target;
+      st.parent = data.parent || "";
       if (st.selected) {
         const match = st.entries.find(function (entry) {
           return entryTarget(entry) === st.selected.target;
@@ -554,7 +551,7 @@
     el("drop-" + zone).classList.toggle("is-busy", !st.source || st.loading || state.busy);
 
     const up = document.querySelector('.files-up[data-zone="' + zone + '"]');
-    if (up) up.disabled = !st.source || st.loading || isRoot(zone);
+    if (up) up.disabled = !st.source || st.loading || !parentTarget(zone);
     const refresh = document.querySelector('.files-refresh-zone[data-zone="' + zone + '"]');
     if (refresh) refresh.disabled = !st.source || st.loading;
 
@@ -1130,8 +1127,9 @@
     });
 
     document.querySelector('.files-up[data-zone="' + zone + '"]').addEventListener("click", function () {
-      if (isRoot(zone)) return;
-      navigate(zone, parentTarget(zone));
+      const parent = parentTarget(zone);
+      if (!parent) return;
+      navigate(zone, parent);
     });
 
     document.querySelector('.files-refresh-zone[data-zone="' + zone + '"]').addEventListener("click", function () {
@@ -1429,9 +1427,10 @@
         return;
       }
       if (event.key === "Backspace") {
-        if (isRoot(zone)) return;
+        const parent = parentTarget(zone);
+        if (!parent) return;
         event.preventDefault();
-        navigate(zone, parentTarget(zone));
+        navigate(zone, parent);
         return;
       }
       if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;

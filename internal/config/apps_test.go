@@ -307,3 +307,59 @@ func TestAppCredentialResolveValue(t *testing.T) {
 		})
 	}
 }
+
+func TestNormalizeAppComponents(t *testing.T) {
+	raw := `
+apps:
+  - name: checkout
+    host: 10.0.0.10
+    log_pattern: 'boom'
+    log_keywords: [timeout]
+    log_since: 5m
+    timeout: 2s
+    components:
+      - name: worker
+        port: 9090
+        log_path: /tmp/worker-*.log
+        log_paths: [/tmp/worker.log]
+        servers: [prod-worker-01]
+        kubernetes:
+          - context: prod-eu
+            namespace: payments
+        probes:
+          - id: ready
+            type: command
+            command: echo ready
+`
+	var cfg Config
+	if err := yaml.Unmarshal([]byte(raw), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	cfg.Normalize()
+	app := cfg.Apps[0]
+	if len(app.Components) != 1 {
+		t.Fatalf("components = %+v", app.Components)
+	}
+	component := app.Components[0]
+	if component.Title != "worker" || component.Host != "10.0.0.10" || component.Port != 9090 {
+		t.Fatalf("component = %+v", component)
+	}
+	if got := component.LogFiles(); len(got) != 2 || got[0] != "/tmp/worker-*.log" || got[1] != "/tmp/worker.log" {
+		t.Fatalf("log files = %+v", got)
+	}
+	if component.LogPattern != "boom" || len(component.LogKeywords) != 1 || component.LogKeywords[0] != "timeout" {
+		t.Fatalf("log defaults = %+v", component)
+	}
+	if component.LogSince.Get() != 5*time.Minute || component.Timeout.Get() != 2*time.Second {
+		t.Fatalf("timeouts = %+v", component)
+	}
+	if len(component.Servers) != 1 || component.Servers[0] != "prod-worker-01" {
+		t.Fatalf("servers = %+v", component.Servers)
+	}
+	if len(component.Kubernetes) != 1 || component.Kubernetes[0].Namespace != "payments" {
+		t.Fatalf("kubernetes = %+v", component.Kubernetes)
+	}
+	if len(component.Probes) != 1 || component.Probes[0].ID != "ready" {
+		t.Fatalf("probes = %+v", component.Probes)
+	}
+}

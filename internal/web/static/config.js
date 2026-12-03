@@ -383,6 +383,7 @@
     if (item.url) parts.push(item.url);
     if (item.command) parts.push(item.command);
     if (item.title && item.title !== item.name) parts.push(item.title);
+    if (Array.isArray(item.components) && item.components.length) parts.push(item.components.length + " components");
     return parts.join(" · ");
   }
 

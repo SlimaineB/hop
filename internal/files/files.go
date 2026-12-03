@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -259,6 +260,34 @@ func (s *Service) ListAllType(ctx context.Context, sourceType string) ([]Entry, 
 	}
 	sortEntries(entries)
 	return entries, errs
+}
+
+// Parent returns the target one directory above target. Local sources can walk
+// above their configured root using absolute paths; other sources stay inside
+// their own namespace.
+func (s *Service) Parent(target string) (string, bool) {
+	source, rel, err := s.Resolve(target)
+	if err != nil || source == nil {
+		return "", false
+	}
+	if parent, ok := source.(interface {
+		Parent(string) (string, bool)
+	}); ok {
+		path, ok := parent.Parent(rel)
+		if !ok {
+			return "", false
+		}
+		return source.Name() + ":" + path, true
+	}
+	clean := path.Clean(strings.TrimSuffix(strings.TrimSpace(rel), "/"))
+	if clean == "" || clean == "." || clean == "/" {
+		return "", false
+	}
+	parent := path.Dir(clean)
+	if parent == "." || parent == "/" {
+		parent = ""
+	}
+	return source.Name() + ":" + parent, true
 }
 
 func (s *Service) List(ctx context.Context, target string) ([]Entry, error) {

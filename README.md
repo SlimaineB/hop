@@ -370,10 +370,24 @@ apps:
     host: 127.0.0.1
     port: 8080
     health_url: "http://127.0.0.1:8080/healthz"
+    health_type: http                    # http (default) or tcp
+    health_status: [200, 204]            # accepted HTTP codes, defaults to 200-399
     metrics_url: "http://127.0.0.1:8080/metrics"
-    log_path: /var/log/checkout/app.log
+    log_path: /var/log/checkout/app.log    # file or glob such as /tmp/checkout-*.log
     log_pattern: '(?i)\b(error|exception|fatal|panic)\b'
     log_since: 15m
+    components:                          # optional runtime parts, each with its own port/logs
+      - name: worker
+        title: Checkout worker
+        host: 127.0.0.1
+        port: 9090
+        health_type: tcp                 # only check that the port accepts TCP
+        log_path: /var/log/checkout/worker-*.log
+        servers: [prod-worker-01]
+        kubernetes:
+          - context: prod-eu
+            namespace: payments
+            query: checkout-worker
     version_url: "http://127.0.0.1:8080/version"  # JSON {version} or plain text
     version_command: "checkout-api --version"
     servers: [prod-api-01, prod-api-02]  # VMs shown in the app portal
@@ -417,8 +431,22 @@ apps:
 
 Probe types: `http`, `tcp`, `log`, `command`. Derived probes use the ids
 `health`, `metrics`, `port` and `logs`; an explicit probe with the same id
-overrides the derived one. App probes run locally, so a remote port is checked
-through the local network path. Command probes run through `sh -c`.
+overrides the derived one. Component probes are prefixed with the component
+name, for example `worker-port` or `worker-logs`. App probes run locally, so a
+remote port is checked through the local network path. Command probes run
+through `sh -c`.
+
+HTTP health checks accept `200-399` by default. Set `health_status` to a code
+or list of codes (`health_status: 401` or `health_status: [200, 204, 401]`) to
+accept non-standard responses. Set `health_type: tcp` to check only that the
+health port is open. Explicit HTTP probes can use `expect.status_codes` for the
+same behavior.
+
+Log paths accept glob patterns such as `/tmp/checkout-*.log`. Matching files
+are sorted by modification time, newest first, capped at 20 per pattern. The
+web log link opens the newest match, while diagnostics scan all matches.
+Components let one application expose several binaries, ports, log files, VMs
+and Kubernetes targets. Each component can use its own cluster and namespace.
 
 The web app portal at `/app?name=<app>` aggregates live state, probes,
 findings, pods, VMs, logs, dependencies, links, credentials and custom commands.
@@ -503,7 +531,8 @@ Useful facts include:
   `vm.memory_percent`, `vm.disk_percent`, `vm.health`, `vm.metrics`,
   `vm.network.open_ports`;
 - app: `app.env`, `app.port`, `app.log_path`, `app.probes`,
-  `app.failed_probes`, `app.failed_probe_count`, `app.critical_probe_count`.
+  `app.components`, `app.component_count`, `app.failed_probes`,
+  `app.failed_probe_count`, `app.critical_probe_count`.
 
 Check ids are prefixed with `custom-` in reports. Add either the raw check id
 (`restart-budget`) or the finding id (`custom-restart-budget`) to
@@ -740,19 +769,18 @@ detected. Press `c` on a remote project to clone it: hop asks for the
 destination (pre-filled with the first `git.roots` entry) and registers the
 checkout in `git.repos`.
 
-## Package search
+## Image search
 
 `hop pkg [terms...]` searches container image references. Images referenced by
 pods are discovered automatically; add more under `packages.images`.
 GHCR and GitLab container registries are configured by default.
 
-In a terminal the command opens the package manager with a two-column layout:
-the image list on the left and registry, type, tags and pull command on the
-right. Press `a` to add an image to `packages.images`, `d` to remove a configured
-image, `y` to copy the pull command, `enter` to open the registry page, `/` to
-filter, `r` to search registries and `q` to quit. Registry endpoints are managed
-separately with `hop registries`. `--table` and `--json` keep the scriptable
-output.
+In a terminal the command opens the image manager with a two-column layout: the
+image list on the left and registry, type, tags and pull command on the right.
+Press `a` to add an image to `packages.images`, `d` to remove a configured image,
+`y` to copy the pull command, `enter` to open the image page, `/` to filter,
+`r` to search registries and `q` to quit. `--table` and `--json` keep the
+scriptable output.
 
 ```bash
 hop pkg                       # package manager TUI
@@ -773,19 +801,10 @@ packages:
 
 ### Container registries
 
-`hop registries` is the TUI and CLI for registry endpoints in
-`container_registries`. The web has a dedicated **Registries** page; **Packages**
-is limited to images and tags.
-
-```bash
-hop registries                # registry manager TUI
-hop registries --table        # name, host, type, credentials and images
-hop registries --json
-```
-
-Press `a` to add a registry, `e` to edit it, `d` to remove it, `/` to filter,
-and `q` to quit. The `type` field accepts `ghcr`, `gitlab`, `docker` or any
-Docker Registry v2 provider.
+Registry endpoints in `container_registries` are managed from the Config UI or
+directly in the YAML config. The **Images** page only searches images and tags.
+The `type` field accepts `ghcr`, `gitlab`, `docker` or any Docker Registry v2
+provider.
 
 ```yaml
 container_registries:
@@ -1150,7 +1169,7 @@ The UI is split by domain instead of forcing every object type into one search:
 
 - `/` (and `/cockpit`) is the main integrated cockpit: the orbit bubbles are
   the configured applications plus the workspace menus, split into **develop**
-  on the left (repositories, registries, packages, tickets, config) and **operate** on the
+  on the left (repositories, images, tickets, config) and **operate** on the
   right (monitoring, servers, files, Kubernetes, containers, diagnostics).
   Unconfigured workloads stay out of the orbit and remain available in the
   Kubernetes views. The sidebars mirror that split and the embedded views open
@@ -1164,7 +1183,7 @@ The UI is split by domain instead of forcing every object type into one search:
   directory (one file per domain), see a section inventory, validate before
   writing, reject stale saves, and create a missing config safely. Its Visual
   tab only keeps settings that do not belong to one inventory (shortcuts, login
-  providers, plugins); servers, apps, Git, registries, packages, tickets,
+  providers, plugins); servers, apps, Git, images, tickets,
   Kubernetes, files, S3 and cloud providers are edited from their own page.
   **Import config** opens a checklist for SSH hosts and AWS profiles so each hop
   context only exposes the entries you choose;
@@ -1178,12 +1197,12 @@ The UI is split by domain instead of forcing every object type into one search:
   target panes for drag-and-drop or **Copy here** transfers;
 - `/diagnostics` runs configured application probes in parallel and shows a
   severity-ordered summary with HTTP, TCP, log and command probes;
-- `/registries` manages the container registry endpoints from
-  `container_registries`; `/packages` only lists images and tags. Git, packages
-  and tickets show provider tabs (for example GitHub/GitLab/Bitbucket,
-  GHCR/GitLab/Artifactory, Jira/GitLab) that filter the current results; the
-  tabs combine configured providers with providers discovered in the response.
-  Registries, repositories, packages and tickets render as a paginated list by
+- `/packages` lists container images and tags; registry endpoints in
+  `container_registries` are edited from Config. Git, images and tickets show
+  provider tabs (for example GitHub/GitLab/Bitbucket, GHCR/GitLab/Artifactory,
+  Jira/GitLab) that filter the current results; the tabs combine configured
+  providers with providers discovered in the response. Repositories, images and
+  tickets render as a paginated list by
   default (25 per page); the List/Cards toggle in the results header switches to
   the card grid and remembers the choice in `localStorage`;
 - `/search` remains the cross-domain result page, but the primary global entry
@@ -1238,8 +1257,7 @@ PVC, Node); click any node for facts and a copyable `kubectl` command.
 | `hop settings` | Edit every config option in a TUI; aliases `options`, `config-tui` |
 | `hop all [terms...]` | Unified cockpit TUI, aliases `cockpit`, `everything` |
 | `hop git [terms...]` | Git manager TUI with local + remote entries (GitLab/GitHub/Bitbucket); `--table`, `--json`; aliases `repos`, `repo`, `repository`, `repositories` |
-| `hop pkg [terms...]` | Package manager TUI for images and tags; `--table`, `--json`; aliases `packages`, `package` |
-| `hop registries` | Container registry manager TUI; `--table`, `--json`; aliases `registry`, `container-registries` |
+| `hop pkg [terms...]` | Image manager TUI for container images and tags; `--table`, `--json`; aliases `packages`, `package` |
 | `hop containers [terms...]` | Container manager TUI; `--table`, `--json`; aliases `container`, `ctr`, `docker`, `podman` |
 | `hop files [SOURCE[:PATH]]` | Browse local, SSH and S3 sources (TUI in a terminal); aliases `file`, `fs`; `--json` |
 | `hop files ls [TARGET]` | List local, SSH and S3 sources or directories |

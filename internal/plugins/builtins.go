@@ -68,7 +68,7 @@ func Builtins(deps Deps) []plugin.Source {
 	if deps.Containers != nil && deps.Containers.Enabled() {
 		sources = append(sources, &containerSource{containers: deps.Containers})
 	}
-	if deps.Repos != nil && deps.Repos.Enabled() {
+	if deps.Repos != nil && (deps.Repos.Enabled() || deps.Repos.RemoteEnabled()) {
 		sources = append(sources, &repoSource{repos: deps.Repos})
 	}
 	if deps.Registry != nil {
@@ -353,42 +353,133 @@ func (s *repoSource) SearchLocal(query plugin.Query) (plugin.Result, error) {
 
 func (s *repoSource) search(ctx context.Context, query plugin.Query, local bool) (plugin.Result, error) {
 	raw := plugin.StripSelectors(query.Raw, s.Selectors()...)
-	var hits []repos.Hit
-	var err error
-	if local {
-		hits, err = s.repos.SearchLocal(raw, query.Limit)
-	} else {
-		hits, err = s.repos.Search(ctx, raw, query.Limit)
+	items := make([]plugin.Item, 0, query.Limit)
+	warnings := make([]string, 0)
+	if s.repos.Enabled() {
+		var hits []repos.Hit
+		var err error
+		if local {
+			hits, err = s.repos.SearchLocal(raw, query.Limit)
+		} else {
+			hits, err = s.repos.Search(ctx, raw, query.Limit)
+		}
+		if err != nil {
+			return plugin.Result{}, err
+		}
+		for _, hit := range hits {
+			items = append(items, repoHitItem(hit))
+		}
 	}
-	if err != nil {
-		return plugin.Result{}, err
+	if !local && s.repos.RemoteEnabled() {
+		projects, err := s.repos.SearchRemote(ctx, raw, query.Limit)
+		if err != nil {
+			warnings = append(warnings, "remote projects: "+err.Error())
+		}
+		for _, project := range projects {
+			if project.LocalPath != "" {
+				continue
+			}
+			items = append(items, remoteProjectItem(project))
+		}
+		groups, err := s.repos.SearchRemoteGroups(ctx, raw, query.Limit)
+		if err != nil {
+			warnings = append(warnings, "remote groups: "+err.Error())
+		}
+		for _, group := range groups {
+			items = append(items, remoteGroupItem(group))
+		}
 	}
-	items := make([]plugin.Item, 0, len(hits))
-	for _, hit := range hits {
-		repo := hit.Repo
-		items = append(items, plugin.Item{
-			ID:          repo.Path,
-			Title:       repo.Name,
-			Subtitle:    repoSubtitle(repo),
-			Description: repo.Subject,
-			Badge:       repo.Provider,
-			URL:         repo.WebURL,
-			Copy:        repo.Path,
-			Score:       hit.Score,
-			Percent:     hit.Percent,
-			Meta: map[string]string{
-				"branch":  repo.Branch,
-				"path":    repo.Path,
-				"remote":  repo.Remote,
-				"dirty":   boolString(repo.Dirty),
-				"changed": itoa(repo.Changed),
-				"ahead":   itoa(repo.Ahead),
-				"behind":  itoa(repo.Behind),
-			},
-			Payload: hit,
-		})
+	return plugin.Result{ID: s.ID(), Title: s.Title(), Kind: s.Kind(), Items: items, Total: len(items), Errors: warnings}, nil
+}
+
+func repoHitItem(hit repos.Hit) plugin.Item {
+	repo := hit.Repo
+	return plugin.Item{
+		ID:          repo.Path,
+		Title:       repo.Name,
+		Subtitle:    repoSubtitle(repo),
+		Description: repo.Subject,
+		Badge:       repo.Provider,
+		URL:         repo.WebURL,
+		Copy:        repo.Path,
+		Score:       hit.Score,
+		Percent:     hit.Percent,
+		Meta: map[string]string{
+			"branch":  repo.Branch,
+			"path":    repo.Path,
+			"remote":  repo.Remote,
+			"dirty":   boolString(repo.Dirty),
+			"changed": itoa(repo.Changed),
+			"ahead":   itoa(repo.Ahead),
+			"behind":  itoa(repo.Behind),
+		},
+		Payload: hit,
 	}
-	return plugin.Result{ID: s.ID(), Title: s.Title(), Kind: s.Kind(), Items: items, Total: len(items)}, nil
+}
+
+func remoteProjectItem(project repos.RemoteProject) plugin.Item {
+	clone := project.SSHURLToRepo
+	if clone == "" {
+		clone = project.HTTPURLToRepo
+	}
+	path := project.LocalPath
+	if path == "" {
+		path = project.PathWithNamespace
+	}
+	repo := repos.Repo{
+		Name:     project.Name,
+		Path:     path,
+		Branch:   project.DefaultBranch,
+		Provider: project.Provider,
+		Remote:   clone,
+		WebURL:   project.WebURL,
+		Subject:  project.Description,
+		Links:    repos.Links{Repo: project.WebURL},
+	}
+	return plugin.Item{
+		ID:          "remote:" + project.Provider + ":" + project.PathWithNamespace,
+		Title:       project.Name,
+		Subtitle:    project.PathWithNamespace,
+		Description: project.Description,
+		Badge:       project.Provider,
+		URL:         project.WebURL,
+		Copy:        clone,
+		Meta: map[string]string{
+			"branch":     project.DefaultBranch,
+			"path":       project.PathWithNamespace,
+			"local_path": project.LocalPath,
+			"remote":     clone,
+			"visibility": project.Visibility,
+			"cloned":     boolString(project.LocalPath != ""),
+		},
+		Payload: repos.Hit{Repo: repo},
+	}
+}
+
+func remoteGroupItem(group repos.RemoteGroup) plugin.Item {
+	repo := repos.Repo{
+		Name:     group.Name,
+		Path:     group.FullPath,
+		Provider: group.Provider,
+		WebURL:   group.WebURL,
+		Subject:  group.Description,
+		Links:    repos.Links{Repo: group.WebURL},
+	}
+	return plugin.Item{
+		ID:          "group:" + group.Provider + ":" + group.FullPath,
+		Title:       group.Name,
+		Subtitle:    group.FullPath,
+		Description: group.Description,
+		Badge:       group.Provider,
+		URL:         group.WebURL,
+		Copy:        group.FullPath,
+		Meta: map[string]string{
+			"path":       group.FullPath,
+			"visibility": group.Visibility,
+			"group":      "true",
+		},
+		Payload: repos.Hit{Repo: repo},
+	}
 }
 
 type packageSource struct {
@@ -396,7 +487,7 @@ type packageSource struct {
 }
 
 func (s *packageSource) ID() string    { return "packages" }
-func (s *packageSource) Title() string { return "Packages" }
+func (s *packageSource) Title() string { return "Images" }
 func (s *packageSource) Kind() string  { return "packages" }
 func (s *packageSource) Selectors() []string {
 	return []string{"pkg", "pkgs", "package", "packages", "registry"}

@@ -528,10 +528,10 @@ func (a *App) newPkgCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "pkg [terms...]",
 		Aliases: []string{"packages", "package"},
-		Short:   "Search container images and packages",
+		Short:   "Search container images",
 		Long: `Search container images in GHCR, GitLab, Docker Hub and custom registries,
-plus images detected in your pods. Tags are fetched on demand. Container
-registry endpoints are managed separately with hop registries.`,
+plus images detected in your pods. Tags are fetched on demand. Registry
+endpoints and credentials live in container_registries.`,
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, _, err := config.Load(a.resolvedConfigPath())
@@ -547,6 +547,7 @@ registry endpoints are managed separately with hop registries.`,
 				return a.runPackagesTUI(query)
 			}
 			service := containerregistry.New(cfg)
+			service.SetImages(a.discoverPackageImages(cmd.Context(), cfg)...)
 			hits, warnings, err := service.Search(cmd.Context(), query, 100)
 			if err != nil {
 				return err
@@ -590,6 +591,7 @@ func (a *App) runPackagesTUI(initial string) error {
 		return err
 	}
 	service := containerregistry.New(cfg)
+	service.SetImages(a.discoverPackageImages(context.Background(), cfg)...)
 	explicit := map[string]bool{}
 	for _, image := range cfg.Packages.Images {
 		explicit[strings.TrimSpace(image)] = true
@@ -604,6 +606,7 @@ func (a *App) runPackagesTUI(initial string) error {
 			return nil, err
 		}
 		service := containerregistry.New(cfg)
+		service.SetImages(a.discoverPackageImages(context.Background(), cfg)...)
 		hits, _, err := service.Search(context.Background(), "", 200)
 		if err != nil {
 			return nil, err
@@ -615,11 +618,10 @@ func (a *App) runPackagesTUI(initial string) error {
 		return packageItems(hits, explicit), nil
 	}
 	model := tui.NewPackages(tui.PackageOptions{
-		Items:        packageItems(items, explicit),
-		Initial:      initial,
-		PackagesOnly: true,
-		OpenURL:      actions.OpenBrowser,
-		CopyText:     actions.Copy,
+		Items:    packageItems(items, explicit),
+		Initial:  initial,
+		OpenURL:  actions.OpenBrowser,
+		CopyText: actions.Copy,
 		Add: func(image string) error {
 			_, err := config.AddPackageImage(a.resolvedConfigPath(), image)
 			return err
@@ -634,102 +636,38 @@ func (a *App) runPackagesTUI(initial string) error {
 	return err
 }
 
-func (a *App) newRegistriesCommand() *cobra.Command {
-	var asJSON bool
-	var asTable bool
-	var asTUI bool
-	cmd := &cobra.Command{
-		Use:     "registries",
-		Aliases: []string{"registry", "container-registries"},
-		Short:   "Manage container registry endpoints",
-		Long: `List, add, edit and remove container registry endpoints from
-container_registries. In a terminal this opens a dedicated registry manager;
-package search stays in hop pkg.`,
-		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, _, err := config.Load(a.resolvedConfigPath())
-			if err != nil {
-				return err
-			}
-			if err := requireFeature(cfg, "packages", "packages"); err != nil {
-				return err
-			}
-			interactive := term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd()))
-			if (asTUI || interactive) && !asJSON && !asTable {
-				return a.runRegistriesTUI()
-			}
-			items := packageRegistries(cfg)
-			if asJSON {
-				return json.NewEncoder(cmd.OutOrStdout()).Encode(map[string]any{"registries": items})
-			}
-			if len(items) == 0 {
-				fmt.Fprintln(cmd.OutOrStdout(), "no container registries configured")
-				return nil
-			}
-			writer := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
-			fmt.Fprintln(writer, "NAME\tHOST\tTYPE\tUSERNAME\tTOKEN_ENV\tIMAGES")
-			for _, item := range items {
-				fmt.Fprintf(writer, "%s\t%s\t%s\t%s\t%s\t%s\n",
-					dash(item.Name), dash(item.Host), dash(item.Type), dash(item.Username),
-					dash(item.TokenEnv), dash(strings.Join(item.Images, ",")))
-			}
-			return writer.Flush()
-		},
-	}
-	cmd.Flags().BoolVar(&asJSON, "json", false, "JSON output")
-	cmd.Flags().BoolVar(&asTable, "table", false, "print a table instead of the TUI")
-	cmd.Flags().BoolVar(&asTUI, "tui", false, "open the interactive registry manager")
-	return cmd
-}
-
-func (a *App) runRegistriesTUI() error {
-	loadConfig := func() (*config.Config, error) {
-		cfg, _, err := config.Load(a.resolvedConfigPath())
-		return cfg, err
-	}
-	cfg, err := loadConfig()
-	if err != nil {
-		return err
-	}
-	model := tui.NewRegistries(tui.PackageOptions{
-		Registries: packageRegistries(cfg),
-		SaveRegistry: func(item map[string]any) error {
-			_, err := config.SaveOptionItem(a.resolvedConfigPath(), "container_registries", item)
-			return err
-		},
-		DeleteRegistry: func(name string) error {
-			_, err := config.DeleteOptionItem(a.resolvedConfigPath(), "container_registries", name)
-			return err
-		},
-		ReloadRegistries: func() ([]tui.RegistryItem, error) {
-			cfg, err := loadConfig()
-			if err != nil {
-				return nil, err
-			}
-			return packageRegistries(cfg), nil
-		},
-	})
-	_, err = tea.NewProgram(model, tea.WithAltScreen()).Run()
-	return err
-}
-
-func packageRegistries(cfg *config.Config) []tui.RegistryItem {
-	if cfg == nil {
+func (a *App) discoverPackageImages(ctx context.Context, cfg *config.Config) []string {
+	if cfg == nil || cfg.SourceDisabled("pods") {
 		return nil
 	}
-	items := make([]tui.RegistryItem, 0, len(cfg.ContainerRegistries))
-	for _, registry := range cfg.ContainerRegistries {
-		items = append(items, tui.RegistryItem{
-			Name:        registry.Name,
-			Host:        registry.Host,
-			Type:        registry.Type,
-			Username:    registry.Username,
-			UsernameEnv: registry.UsernameEnv,
-			TokenEnv:    registry.TokenEnv,
-			Images:      append([]string(nil), registry.Images...),
-		})
+	service, err := app.New(cfg)
+	if err != nil {
+		return nil
 	}
-	return items
+	defer service.Close()
+	snap, err := service.Warm(ctx, app.WarmRequest{})
+	if err != nil || snap == nil {
+		return nil
+	}
+	seen := map[string]bool{}
+	images := make([]string, 0, len(snap.Pods))
+	add := func(ref string) {
+		ref = strings.TrimSpace(ref)
+		if ref == "" || seen[ref] {
+			return
+		}
+		seen[ref] = true
+		images = append(images, ref)
+	}
+	for _, pod := range snap.Pods {
+		for _, ref := range pod.Images {
+			add(ref)
+		}
+		for _, container := range pod.Containers {
+			add(container.Image)
+		}
+	}
+	return images
 }
 
 func packageItems(hits []containerregistry.Hit, explicit map[string]bool) []tui.PackageItem {

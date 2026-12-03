@@ -17,6 +17,7 @@ type filesListData struct {
 	Source  string        `json:"source,omitempty"`
 	Path    string        `json:"path,omitempty"`
 	Target  string        `json:"target,omitempty"`
+	Parent  string        `json:"parent,omitempty"`
 	Entries []files.Entry `json:"entries"`
 	Errors  []string      `json:"errors,omitempty"`
 }
@@ -128,10 +129,12 @@ func (s *Server) handleAPIFilesList(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, err)
 		return
 	}
+	parent, _ := s.options.Files.Parent(target)
 	writeJSON(w, http.StatusOK, filesListData{
 		Source:  source.Name(),
 		Path:    rel,
 		Target:  target,
+		Parent:  parent,
 		Entries: entries,
 	})
 }

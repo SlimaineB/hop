@@ -14,7 +14,7 @@ func (a *App) newSettingsCommand() *cobra.Command {
 		Aliases: []string{"options", "config-tui"},
 		Short:   "Edit hop configuration in a TUI",
 		Long: `Open a TUI for almost every configuration option: servers/VMs, apps,
-shortcuts, Jira/GitLab/GitHub/Bitbucket providers, Git roots, kubeconfigs, registries, S3 and
+shortcuts, Jira/GitLab/GitHub/Bitbucket providers, Git roots, kubeconfigs, image registries, S3 and
 file sources, and plugins.
 
 The same schema drives the web config UI, so both stay consistent. Press a to

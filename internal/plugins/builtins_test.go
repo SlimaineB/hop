@@ -2,10 +2,14 @@ package plugins
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/SlimaineB/hop/internal/app"
 	"github.com/SlimaineB/hop/internal/config"
+	"github.com/SlimaineB/hop/internal/plugin"
+	"github.com/SlimaineB/hop/internal/repos"
 )
 
 type podsOnly struct{}
@@ -33,6 +37,48 @@ func TestBuildSkipsDisabledSources(t *testing.T) {
 	registry = Build(&config.Config{}, Deps{Pods: podsOnly{}})
 	if sources := registry.Sources(); len(sources) != 1 || sources[0].ID() != "pods" {
 		t.Fatalf("sources = %+v", sources)
+	}
+}
+
+func TestRepoSourceSearchesRemoteProjects(t *testing.T) {
+	var server *httptest.Server
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("PRIVATE-TOKEN") != "secret" {
+			t.Fatalf("unexpected token: %q", r.Header.Get("PRIVATE-TOKEN"))
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/v4/projects":
+			if r.URL.Query().Get("search") != "hop" {
+				t.Fatalf("unexpected search: %s", r.URL.Query().Get("search"))
+			}
+			_, _ = w.Write([]byte(`[{"id":1,"name":"hop","path":"hop","path_with_namespace":"lab/hop","web_url":"` + server.URL + `/lab/hop","default_branch":"main","last_activity_at":"2026-11-25T10:00:00Z"}]`))
+		case "/api/v4/groups":
+			_, _ = w.Write([]byte(`[{"id":2,"name":"Tools","path":"tools","full_path":"lab/tools","web_url":"` + server.URL + `/lab/tools"}]`))
+		default:
+			t.Fatalf("unexpected path: %s", r.URL.Path)
+		}
+	}))
+	defer server.Close()
+
+	cfg := &config.Config{Providers: map[string]config.ProviderConfig{
+		"gitlab": {Type: "gitlab", BaseURL: server.URL, Token: "secret"},
+	}}
+	service := repos.New(cfg)
+	registry := Build(cfg, Deps{Repos: service})
+	result := registry.Search(context.Background(), plugin.Query{Raw: "hop", Limit: 10})
+	if len(result.Sections) != 1 || result.Sections[0].ID != "repos" {
+		t.Fatalf("sections = %+v", result.Sections)
+	}
+	items := result.Sections[0].Items
+	if len(items) != 2 {
+		t.Fatalf("items = %+v", items)
+	}
+	if items[0].Badge != "gitlab" || items[0].Title != "hop" {
+		t.Fatalf("project item = %+v", items[0])
+	}
+	if items[1].Meta["group"] != "true" || items[1].Subtitle != "lab/tools" {
+		t.Fatalf("group item = %+v", items[1])
 	}
 }
 

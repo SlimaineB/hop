@@ -8,8 +8,10 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
@@ -115,21 +117,50 @@ func AppFacts(app config.AppConfig, probes []ProbeResult) map[string]any {
 	for _, path := range app.LogFiles() {
 		logPaths = append(logPaths, path)
 	}
+	components := make([]any, 0, len(app.Components))
+	for _, component := range app.Components {
+		componentPaths := make([]any, 0, len(component.LogFiles()))
+		for _, path := range component.LogFiles() {
+			componentPaths = append(componentPaths, path)
+		}
+		componentServers := make([]any, 0, len(component.Servers))
+		for _, server := range component.Servers {
+			componentServers = append(componentServers, server)
+		}
+		components = append(components, map[string]any{
+			"name":          component.Name,
+			"title":         component.Title,
+			"host":          component.Host,
+			"port":          component.Port,
+			"health_url":    component.HealthURL,
+			"health_type":   component.HealthType,
+			"health_status": component.HealthStatus,
+			"metrics_url":   component.MetricsURL,
+			"log_path":      component.LogPath,
+			"log_paths":     componentPaths,
+			"servers":       componentServers,
+			"kubernetes":    component.Kubernetes,
+		})
+	}
 	facts := map[string]any{
-		"app.name":         app.Name,
-		"app.title":        app.Title,
-		"app.description":  app.Description,
-		"app.env":          app.Env,
-		"app.host":         app.Host,
-		"app.port":         app.Port,
-		"app.health_url":   app.HealthURL,
-		"app.metrics_url":  app.MetricsURL,
-		"app.log_path":     app.LogPath,
-		"app.log_paths":    logPaths,
-		"app.log_pattern":  app.LogPattern,
-		"app.log_keywords": app.LogKeywords,
-		"app.tags":         tags,
-		"app.probe_count":  len(probes),
+		"app.name":            app.Name,
+		"app.title":           app.Title,
+		"app.description":     app.Description,
+		"app.env":             app.Env,
+		"app.host":            app.Host,
+		"app.port":            app.Port,
+		"app.health_url":      app.HealthURL,
+		"app.health_type":     app.HealthType,
+		"app.health_status":   app.HealthStatus,
+		"app.metrics_url":     app.MetricsURL,
+		"app.log_path":        app.LogPath,
+		"app.log_paths":       logPaths,
+		"app.log_pattern":     app.LogPattern,
+		"app.log_keywords":    app.LogKeywords,
+		"app.tags":            tags,
+		"app.probe_count":     len(probes),
+		"app.components":      components,
+		"app.component_count": len(app.Components),
 	}
 	probeMap := map[string]any{}
 	failed := []any{}
@@ -180,64 +211,193 @@ func appDiagnosticProbes(app config.AppConfig) []config.AppProbeConfig {
 		existing[strings.ToLower(probe.ID)] = true
 		probes = append(probes, probe)
 	}
-	timeout := app.Timeout
-	if timeout.Get() <= 0 {
-		timeout = config.Duration(3 * time.Second)
+	type probeTarget struct {
+		prefix       string
+		label        string
+		host         string
+		port         int
+		healthURL    string
+		healthType   string
+		healthStatus config.StatusCodes
+		metricsURL   string
+		logFiles     []string
+		pattern      string
+		since        config.Duration
+		timeout      config.Duration
 	}
-	if app.HealthURL != "" {
-		add(config.AppProbeConfig{
-			ID:       "health",
-			Title:    "Health endpoint",
-			Type:     "http",
-			Severity: "critical",
-			URL:      app.HealthURL,
-			Timeout:  timeout,
-			Remedy:   "Check the service process, its dependencies and the health endpoint logs.",
-		})
-	}
-	if app.MetricsURL != "" {
-		add(config.AppProbeConfig{
-			ID:       "metrics",
-			Title:    "Metrics endpoint",
-			Type:     "http",
-			Severity: "warning",
-			URL:      app.MetricsURL,
-			Timeout:  timeout,
-			Remedy:   "Check the metrics exporter or instrumentation endpoint.",
-		})
-	}
-	if app.Port > 0 {
-		add(config.AppProbeConfig{
-			ID:       "port",
-			Title:    fmt.Sprintf("TCP port %d", app.Port),
-			Type:     "tcp",
-			Severity: "critical",
-			Host:     app.Host,
-			Port:     app.Port,
-			Timeout:  timeout,
-			Remedy:   "Check that the application is listening and that no firewall blocks the port.",
-		})
-	}
-	for i, path := range app.LogFiles() {
-		id := "logs"
-		title := "Application logs"
-		if i > 0 {
-			id = fmt.Sprintf("logs-%d", i+1)
-			title = fmt.Sprintf("Application logs %d", i+1)
+	addTarget := func(target probeTarget) {
+		if target.timeout.Get() <= 0 {
+			target.timeout = config.Duration(3 * time.Second)
 		}
-		add(config.AppProbeConfig{
-			ID:       id,
-			Title:    title,
-			Type:     "log",
-			Severity: "warning",
-			Path:     path,
-			Pattern:  app.LogPatternWithKeywords(),
-			Since:    app.LogSince,
-			Timeout:  timeout,
-			Remedy:   "Inspect the matching log lines and fix the underlying errors.",
+		title := func(value string) string {
+			if target.label == "" {
+				return value
+			}
+			return target.label + " " + value
+		}
+		healthHost, healthPort := target.host, target.port
+		if target.healthType == "tcp" {
+			healthHost, healthPort = healthTCPAddress(target.host, target.port, target.healthURL)
+			if healthPort > 0 {
+				add(config.AppProbeConfig{
+					ID:       target.prefix + "health",
+					Title:    title("health port"),
+					Type:     "tcp",
+					Severity: "critical",
+					Host:     healthHost,
+					Port:     healthPort,
+					Timeout:  target.timeout,
+					Remedy:   "Check that the process is listening on the health port and that no firewall blocks it.",
+				})
+			}
+		} else if target.healthURL != "" {
+			add(config.AppProbeConfig{
+				ID:       target.prefix + "health",
+				Title:    title("health endpoint"),
+				Type:     "http",
+				Severity: "critical",
+				URL:      target.healthURL,
+				Timeout:  target.timeout,
+				Expect:   config.DiagnosticExpect{StatusCodes: target.healthStatus},
+				Remedy:   "Check the service process, its dependencies and the health endpoint logs.",
+			})
+		}
+		if target.metricsURL != "" {
+			add(config.AppProbeConfig{
+				ID:       target.prefix + "metrics",
+				Title:    title("metrics endpoint"),
+				Type:     "http",
+				Severity: "warning",
+				URL:      target.metricsURL,
+				Timeout:  target.timeout,
+				Remedy:   "Check the metrics exporter or instrumentation endpoint.",
+			})
+		}
+		healthCoversPort := target.healthType == "tcp" && healthPort == target.port && healthHost == target.host
+		if target.port > 0 && !healthCoversPort {
+			add(config.AppProbeConfig{
+				ID:       target.prefix + "port",
+				Title:    title(fmt.Sprintf("TCP port %d", target.port)),
+				Type:     "tcp",
+				Severity: "critical",
+				Host:     target.host,
+				Port:     target.port,
+				Timeout:  target.timeout,
+				Remedy:   "Check that the application is listening and that no firewall blocks the port.",
+			})
+		}
+		logTitle := "Application logs"
+		if target.label != "" {
+			logTitle = target.label + " logs"
+		}
+		for i, path := range target.logFiles {
+			id := target.prefix + "logs"
+			itemTitle := logTitle
+			if i > 0 {
+				id = fmt.Sprintf("%slogs-%d", target.prefix, i+1)
+				itemTitle = fmt.Sprintf("%s %d", logTitle, i+1)
+			}
+			add(config.AppProbeConfig{
+				ID:       id,
+				Title:    itemTitle,
+				Type:     "log",
+				Severity: "warning",
+				Path:     path,
+				Pattern:  target.pattern,
+				Since:    target.since,
+				Timeout:  target.timeout,
+				Remedy:   "Inspect the matching log lines and fix the underlying errors.",
+			})
+		}
+	}
+	addTarget(probeTarget{
+		host:         app.Host,
+		port:         app.Port,
+		healthURL:    app.HealthURL,
+		healthType:   app.HealthType,
+		healthStatus: app.HealthStatus,
+		metricsURL:   app.MetricsURL,
+		logFiles:     app.LogFiles(),
+		pattern:      app.LogPatternWithKeywords(),
+		since:        app.LogSince,
+		timeout:      app.Timeout,
+	})
+	for _, component := range app.Components {
+		prefix := componentProbePrefix(component.Name)
+		for _, probe := range component.Probes {
+			probe.ID = prefix + probe.ID
+			probe.Title = componentProbeTitle(component, probe.Title)
+			add(probe)
+		}
+		addTarget(probeTarget{
+			prefix:       prefix,
+			label:        component.Title,
+			host:         component.Host,
+			port:         component.Port,
+			healthURL:    component.HealthURL,
+			healthType:   component.HealthType,
+			healthStatus: component.HealthStatus,
+			metricsURL:   component.MetricsURL,
+			logFiles:     component.LogFiles(),
+			pattern:      component.LogPatternWithKeywords(),
+			since:        component.LogSince,
+			timeout:      component.Timeout,
 		})
 	}
 	return probes
+}
+
+func healthTCPAddress(host string, port int, rawURL string) (string, int) {
+	if parsed, err := url.Parse(strings.TrimSpace(rawURL)); err == nil && parsed.Host != "" {
+		if value := parsed.Hostname(); value != "" {
+			host = value
+		}
+		if value, err := strconv.Atoi(parsed.Port()); err == nil {
+			port = value
+		} else if port == 0 {
+			switch strings.ToLower(parsed.Scheme) {
+			case "https":
+				port = 443
+			case "http":
+				port = 80
+			}
+		}
+	}
+	if strings.TrimSpace(host) == "" {
+		host = "127.0.0.1"
+	}
+	return host, port
+}
+
+func componentProbePrefix(name string) string {
+	var builder strings.Builder
+	for _, char := range strings.ToLower(strings.TrimSpace(name)) {
+		switch {
+		case char >= 'a' && char <= 'z', char >= '0' && char <= '9':
+			builder.WriteRune(char)
+		default:
+			builder.WriteByte('-')
+		}
+	}
+	prefix := strings.Trim(builder.String(), "-")
+	if prefix == "" {
+		prefix = "component"
+	}
+	return prefix + "-"
+}
+
+func componentProbeTitle(component config.AppComponentConfig, title string) string {
+	label := strings.TrimSpace(component.Title)
+	if label == "" {
+		label = component.Name
+	}
+	if title == "" {
+		return label
+	}
+	if label == "" {
+		return title
+	}
+	return label + " · " + title
 }
 
 func runAppProbe(ctx context.Context, app config.AppConfig, probe config.AppProbeConfig) ProbeResult {
@@ -290,14 +450,37 @@ func runHTTPProbe(ctx context.Context, probe config.AppProbeConfig, result *Prob
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 	result.Summary = fmt.Sprintf("HTTP %d in %s", resp.StatusCode, latency.Round(time.Millisecond))
-	if resp.StatusCode < 200 || resp.StatusCode >= 400 {
-		result.Error = fmt.Sprintf("unexpected HTTP status %d", resp.StatusCode)
+	if !httpStatusAllowed(resp.StatusCode, probe.Expect.StatusCodes) {
+		result.Error = fmt.Sprintf("unexpected HTTP status %d (want %s)", resp.StatusCode, expectedStatusText(probe.Expect.StatusCodes))
 		if text := strings.TrimSpace(string(body)); text != "" {
 			result.Evidence = append(result.Evidence, "body: "+truncate(text, 400))
 		}
 		return
 	}
 	result.OK = true
+}
+
+func httpStatusAllowed(code int, expected config.StatusCodes) bool {
+	if len(expected) == 0 {
+		return code >= 200 && code < 400
+	}
+	for _, value := range expected {
+		if value == code {
+			return true
+		}
+	}
+	return false
+}
+
+func expectedStatusText(codes config.StatusCodes) string {
+	if len(codes) == 0 {
+		return "200-399"
+	}
+	values := make([]string, 0, len(codes))
+	for _, code := range codes {
+		values = append(values, strconv.Itoa(code))
+	}
+	return strings.Join(values, ",")
 }
 
 func runTCPProbe(ctx context.Context, probe config.AppProbeConfig, result *ProbeResult) {
@@ -332,40 +515,86 @@ func runLogProbe(ctx context.Context, probe config.AppProbeConfig, result *Probe
 		result.Error = "invalid log pattern: " + err.Error()
 		return
 	}
+	files, err := config.ExpandLogFiles([]string{probe.Path})
+	if err != nil {
+		result.Error = err.Error()
+		return
+	}
+	if len(files) == 0 {
+		result.Error = fmt.Sprintf("no log file matches %s", probe.Path)
+		return
+	}
+	glob := config.LogPathHasGlob(probe.Path)
 	fatalRe := regexp.MustCompile(`(?i)\b(fatal|panic|segfault|out of memory|oom)\b`)
-	file, err := os.Open(probe.Path)
-	if err != nil {
-		result.Error = err.Error()
-		return
-	}
-	defer file.Close()
-	info, err := file.Stat()
-	if err != nil {
-		result.Error = err.Error()
-		return
-	}
-	offset := info.Size() - logTailBytes
-	if offset < 0 {
-		offset = 0
-	}
-	if _, err := file.Seek(offset, io.SeekStart); err != nil {
-		result.Error = err.Error()
-		return
-	}
 	cutoff := time.Time{}
 	if since := probe.Since.Get(); since > 0 {
 		cutoff = time.Now().Add(-since)
 	}
 	matches := []string{}
 	matchCount := 0
+	matchedFiles := 0
+	scanned := 0
+	readErrors := []string{}
+	for _, path := range files {
+		count, err := scanLogFile(ctx, path, re, fatalRe, cutoff, len(files) > 1, &matches, result)
+		if err != nil {
+			if !glob {
+				result.Error = err.Error()
+				return
+			}
+			readErrors = append(readErrors, filepath.Base(path)+": "+err.Error())
+			continue
+		}
+		scanned++
+		matchCount += count
+		if count > 0 {
+			matchedFiles++
+		}
+	}
+	if scanned == 0 {
+		if len(readErrors) > 0 {
+			result.Error = strings.Join(readErrors, "; ")
+			return
+		}
+		result.Error = "no readable log file"
+		return
+	}
+	summary := logMatchSummary(matchCount, matchedFiles)
+	result.Summary = summary
+	if matchCount == 0 {
+		result.OK = true
+		result.Summary = "no matching log line"
+		return
+	}
+	result.Error = summary
+	result.Evidence = matches
+}
+
+func scanLogFile(ctx context.Context, path string, re, fatalRe *regexp.Regexp, cutoff time.Time, label bool, matches *[]string, result *ProbeResult) (int, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return 0, err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return 0, err
+	}
+	offset := info.Size() - logTailBytes
+	if offset < 0 {
+		offset = 0
+	}
+	if _, err := file.Seek(offset, io.SeekStart); err != nil {
+		return 0, err
+	}
+	matchCount := 0
 	scanner := bufio.NewScanner(file)
 	scanner.Buffer(make([]byte, 64*1024), 1024*1024)
 	for scanner.Scan() {
 		if err := ctx.Err(); err != nil {
-			result.Error = err.Error()
-			return
+			return matchCount, err
 		}
-		line := scanner.Text()
+		line := strings.TrimSpace(scanner.Text())
 		if !cutoff.IsZero() {
 			if stamp, ok := logLineTime(line); ok && stamp.Before(cutoff) {
 				continue
@@ -375,25 +604,28 @@ func runLogProbe(ctx context.Context, probe config.AppProbeConfig, result *Probe
 			continue
 		}
 		matchCount++
-		if len(matches) < maxEvidence {
-			matches = append(matches, truncate(strings.TrimSpace(line), 400))
+		if len(*matches) < maxEvidence {
+			evidence := line
+			if label {
+				evidence = filepath.Base(path) + ": " + line
+			}
+			*matches = append(*matches, truncate(evidence, 400))
 		}
 		if fatalRe.MatchString(line) {
 			result.Severity = SeverityCritical
 		}
 	}
 	if err := scanner.Err(); err != nil {
-		result.Error = err.Error()
-		return
+		return matchCount, err
 	}
-	result.Summary = fmt.Sprintf("%d matching log lines", matchCount)
-	if matchCount == 0 {
-		result.OK = true
-		result.Summary = "no matching log line"
-		return
+	return matchCount, nil
+}
+
+func logMatchSummary(count, files int) string {
+	if files > 1 {
+		return fmt.Sprintf("%d matching log lines across %d files", count, files)
 	}
-	result.Error = fmt.Sprintf("%d matching log lines", matchCount)
-	result.Evidence = matches
+	return fmt.Sprintf("%d matching log lines", count)
 }
 
 func runCommandProbe(ctx context.Context, probe config.AppProbeConfig, result *ProbeResult) {
@@ -468,6 +700,14 @@ func remedyForProbe(app config.AppConfig, id string) string {
 	for _, probe := range app.Probes {
 		if strings.EqualFold(probe.ID, id) {
 			return probe.Remedy
+		}
+	}
+	for _, component := range app.Components {
+		prefix := componentProbePrefix(component.Name)
+		for _, probe := range component.Probes {
+			if strings.EqualFold(prefix+probe.ID, id) {
+				return probe.Remedy
+			}
 		}
 	}
 	return ""

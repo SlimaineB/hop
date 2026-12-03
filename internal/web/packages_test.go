@@ -81,30 +81,6 @@ func TestPackagesCopyAPI(t *testing.T) {
 	}
 }
 
-func TestRegistriesPageIsSeparateFromPackages(t *testing.T) {
-	cfg := &config.Config{ContainerRegistries: []config.RegistryConfig{{Name: "ghcr", Host: "ghcr.io", Type: "ghcr"}}}
-	server, err := New(&fakeBackend{}, Options{Config: cfg, Packages: containerregistry.New(cfg)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	recorder := httptest.NewRecorder()
-	server.Handler().ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/registries", nil))
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("status = %d, body=%s", recorder.Code, recorder.Body.String())
-	}
-	body := recorder.Body.String()
-	for _, needle := range []string{"Container registries", `data-page-config-add="container_registries"`, `data-sources="registries"`} {
-		if !strings.Contains(body, needle) {
-			t.Fatalf("body missing %q", needle)
-		}
-	}
-	for _, needle := range []string{"packages_images", "package-copy-modal"} {
-		if strings.Contains(body, needle) {
-			t.Fatalf("registries page should not contain %q", needle)
-		}
-	}
-}
-
 func TestPackagesPageHasCopyModal(t *testing.T) {
 	server, err := New(&fakeBackend{}, Options{Config: &config.Config{}})
 	if err != nil {

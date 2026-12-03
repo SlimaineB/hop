@@ -342,13 +342,32 @@ func (m FileModel) goUp() (tea.Model, tea.Cmd) {
 		m.err = nil
 		return m, tea.Batch(m.spinner.Tick, m.listCmd(previous))
 	}
-	if m.target != "" {
+	parent := ""
+	if resolved, ok := m.parentTarget(); ok {
+		parent = resolved
+	}
+	if m.target != "" || parent != "" {
 		m.seq++
 		m.loading = true
 		m.err = nil
-		return m, tea.Batch(m.spinner.Tick, m.listCmd(""))
+		return m, tea.Batch(m.spinner.Tick, m.listCmd(parent))
 	}
 	return m, nil
+}
+
+func (m FileModel) parentTarget() (string, bool) {
+	if m.opts.Service == nil {
+		return "", false
+	}
+	target := m.target
+	if target == "" {
+		sources := m.opts.Service.Sources()
+		if len(sources) != 1 {
+			return "", false
+		}
+		target = sources[0].Name() + ":"
+	}
+	return m.opts.Service.Parent(target)
 }
 
 func (m FileModel) markCopy() (tea.Model, tea.Cmd) {

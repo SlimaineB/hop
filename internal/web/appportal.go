@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/SlimaineB/hop/internal/app"
@@ -55,6 +56,21 @@ type appPortalApp struct {
 	LogPaths     []string                     `json:"log_paths,omitempty"`
 	Kubernetes   []config.AppKubeTargetConfig `json:"kubernetes,omitempty"`
 	ServerNames  []string                     `json:"servers,omitempty"`
+	Components   []appPortalComponent         `json:"components,omitempty"`
+}
+
+type appPortalComponent struct {
+	Index       int                          `json:"index"`
+	Name        string                       `json:"name"`
+	Title       string                       `json:"title,omitempty"`
+	Host        string                       `json:"host,omitempty"`
+	Port        int                          `json:"port,omitempty"`
+	HealthURL   string                       `json:"health_url,omitempty"`
+	MetricsURL  string                       `json:"metrics_url,omitempty"`
+	Version     string                       `json:"version,omitempty"`
+	LogPaths    []string                     `json:"log_paths,omitempty"`
+	Kubernetes  []config.AppKubeTargetConfig `json:"kubernetes,omitempty"`
+	ServerNames []string                     `json:"servers,omitempty"`
 }
 
 type appPortalDependency struct {
@@ -96,6 +112,7 @@ type appPortalPod struct {
 	Phase     string `json:"phase,omitempty"`
 	Node      string `json:"node,omitempty"`
 	App       string `json:"app,omitempty"`
+	Component string `json:"component,omitempty"`
 	Ready     bool   `json:"ready"`
 	Restarts  int32  `json:"restarts"`
 	Age       string `json:"age,omitempty"`
@@ -214,6 +231,10 @@ func (s *Server) findApp(name string) (config.AppConfig, bool) {
 }
 
 func (s *Server) buildAppPortal(ctx context.Context, appConfig config.AppConfig) appPortal {
+	serverNames := append([]string(nil), appConfig.Servers...)
+	for _, component := range appConfig.Components {
+		serverNames = append(serverNames, component.Servers...)
+	}
 	portal := appPortal{
 		App: appPortalApp{
 			Name:        appConfig.Name,
@@ -229,10 +250,38 @@ func (s *Server) buildAppPortal(ctx context.Context, appConfig config.AppConfig)
 			Links:       appConfig.RenderedLinks(),
 			LogPaths:    appConfig.LogFiles(),
 			Kubernetes:  appConfig.Kubernetes,
-			ServerNames: appConfig.Servers,
+			ServerNames: uniqueStrings(serverNames),
 		},
 		CheckedAt: time.Now(),
 	}
+	components := make([]appPortalComponent, len(appConfig.Components))
+	var versions sync.WaitGroup
+	for index, component := range appConfig.Components {
+		components[index] = appPortalComponent{
+			Index:       index,
+			Name:        component.Name,
+			Title:       component.Title,
+			Host:        component.Host,
+			Port:        component.Port,
+			HealthURL:   component.HealthURL,
+			MetricsURL:  component.MetricsURL,
+			LogPaths:    component.LogFiles(),
+			Kubernetes:  component.Kubernetes,
+			ServerNames: component.Servers,
+		}
+		if component.VersionURL != "" || component.VersionCommand != "" {
+			versions.Add(1)
+			go func(index int, component config.AppComponentConfig) {
+				defer versions.Done()
+				components[index].Version = s.fetchAppVersion(ctx, config.AppConfig{
+					VersionURL:     component.VersionURL,
+					VersionCommand: component.VersionCommand,
+				})
+			}(index, component)
+		}
+	}
+	versions.Wait()
+	portal.App.Components = components
 	for index, dep := range appConfig.Dependencies {
 		portal.App.Dependencies = append(portal.App.Dependencies, appPortalDependency{Index: index, Name: dep.Name, Type: dep.Type})
 	}
@@ -296,35 +345,49 @@ func (s *Server) appPods(ctx context.Context, appConfig config.AppConfig, errors
 	if s.backend == nil {
 		return nil, errors
 	}
+	type kubeTarget struct {
+		target    config.AppKubeTargetConfig
+		query     string
+		component string
+	}
+	targets := make([]kubeTarget, 0, len(appConfig.Kubernetes))
+	for _, target := range appConfig.Kubernetes {
+		targets = append(targets, kubeTarget{target: target, query: appConfig.Name})
+	}
+	for _, component := range appConfig.Components {
+		for _, target := range component.Kubernetes {
+			targets = append(targets, kubeTarget{target: target, query: component.Name, component: component.Name})
+		}
+	}
 	seen := map[string]bool{}
 	var pods []appPortalPod
-	for _, target := range appConfig.Kubernetes {
-		query := strings.TrimSpace(target.Query)
+	for _, item := range targets {
+		query := strings.TrimSpace(item.target.Query)
 		if query == "" {
-			query = appConfig.Name
+			query = item.query
 		}
 		req := app.SearchRequest{
 			Query:      query,
-			Contexts:   nonEmptyList(target.Context),
-			Namespaces: nonEmptyList(target.Namespace),
+			Contexts:   nonEmptyList(item.target.Context),
+			Namespaces: nonEmptyList(item.target.Namespace),
 			Limit:      200,
 		}
 		searchCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		result, err := s.backend.Search(searchCtx, req)
 		cancel()
 		if err != nil {
-			errors = append(errors, fmt.Sprintf("pods %s/%s: %v", target.Context, target.Namespace, err))
+			errors = append(errors, fmt.Sprintf("pods %s/%s: %v", item.target.Context, item.target.Namespace, err))
 			continue
 		}
 		if result == nil {
 			continue
 		}
-		for _, item := range result.Meta.Errors {
-			errors = append(errors, item.Context+": "+item.Error)
+		for _, meta := range result.Meta.Errors {
+			errors = append(errors, meta.Context+": "+meta.Error)
 		}
 		hits := result.Hits
-		if strings.TrimSpace(target.Query) == "" {
-			if matched := filterAppPods(hits, appConfig.Name); len(matched) > 0 {
+		if strings.TrimSpace(item.target.Query) == "" {
+			if matched := filterAppPods(hits, query); len(matched) > 0 {
 				hits = matched
 			}
 		}
@@ -346,6 +409,7 @@ func (s *Server) appPods(ctx context.Context, appConfig config.AppConfig, errors
 				Phase:     pod.Phase,
 				Node:      pod.Node,
 				App:       podAppName(pod),
+				Component: item.component,
 				Ready:     pod.Ready,
 				Restarts:  pod.Restarts,
 				Age:       age,
@@ -529,6 +593,20 @@ func podRank(pod appPortalPod) int {
 	default:
 		return 3
 	}
+}
+
+func uniqueStrings(values []string) []string {
+	seen := map[string]bool{}
+	out := make([]string, 0, len(values))
+	for _, value := range values {
+		value = strings.TrimSpace(value)
+		if value == "" || seen[value] {
+			continue
+		}
+		seen[value] = true
+		out = append(out, value)
+	}
+	return out
 }
 
 func uniqueCount[T any](items []T, key func(T) string) int {

@@ -109,7 +109,7 @@ Prefer the explicit categories when possible:
   hop pod <terms...>   search Kubernetes pods
   hop vm <terms...>    search VMs and SSH servers
   hop git <terms...>   search local and remote repositories
-  hop pkg <terms...>   search container images and registries
+  hop pkg <terms...>   search container images
   hop link [terms...]  open browser shortcuts (TUI with no terms)
   hop issue <key...>   open, search or create tickets
   hop diag pod <terms>  diagnose a pod and its related resources
@@ -224,7 +224,6 @@ Examples:
 		a.newAllCommand(),
 		a.newGitCommand(),
 		a.newPkgCommand(),
-		a.newRegistriesCommand(),
 		a.newPodCommand(),
 		a.newDiagCommand(),
 		a.newAppCommand(),

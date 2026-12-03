@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/url"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -27,6 +28,8 @@ type AppConfig struct {
 	Host           string                `yaml:"host,omitempty"`
 	Port           int                   `yaml:"port,omitempty"`
 	HealthURL      string                `yaml:"health_url,omitempty"`
+	HealthType     string                `yaml:"health_type,omitempty"`
+	HealthStatus   StatusCodes           `yaml:"health_status,omitempty"`
 	MetricsURL     string                `yaml:"metrics_url,omitempty"`
 	LogPath        string                `yaml:"log_path,omitempty"`
 	LogPaths       []string              `yaml:"log_paths,omitempty"`
@@ -43,6 +46,38 @@ type AppConfig struct {
 	Kubernetes     []AppKubeTargetConfig `yaml:"kubernetes,omitempty"`
 	Dependencies   []AppDependencyConfig `yaml:"dependencies,omitempty"`
 	Commands       []AppCommandConfig    `yaml:"commands,omitempty"`
+	Components     []AppComponentConfig  `yaml:"components,omitempty"`
+}
+
+// AppComponentConfig describes one runtime component of an application. Each
+// component can expose its own port, logs, version and Kubernetes or VM targets.
+type AppComponentConfig struct {
+	Name           string                `yaml:"name"`
+	Title          string                `yaml:"title,omitempty"`
+	Host           string                `yaml:"host,omitempty"`
+	Port           int                   `yaml:"port,omitempty"`
+	HealthURL      string                `yaml:"health_url,omitempty"`
+	HealthType     string                `yaml:"health_type,omitempty"`
+	HealthStatus   StatusCodes           `yaml:"health_status,omitempty"`
+	MetricsURL     string                `yaml:"metrics_url,omitempty"`
+	LogPath        string                `yaml:"log_path,omitempty"`
+	LogPaths       []string              `yaml:"log_paths,omitempty"`
+	LogPattern     string                `yaml:"log_pattern,omitempty"`
+	LogKeywords    []string              `yaml:"log_keywords,omitempty"`
+	LogSince       Duration              `yaml:"log_since,omitempty"`
+	Timeout        Duration              `yaml:"timeout,omitempty"`
+	VersionURL     string                `yaml:"version_url,omitempty"`
+	VersionCommand string                `yaml:"version_command,omitempty"`
+	Servers        []string              `yaml:"servers,omitempty"`
+	Kubernetes     []AppKubeTargetConfig `yaml:"kubernetes,omitempty"`
+	Probes         []AppProbeConfig      `yaml:"probes,omitempty"`
+}
+
+func (c AppComponentConfig) LogFiles() []string {
+	if len(c.LogPaths) > 0 {
+		return append([]string(nil), c.LogPaths...)
+	}
+	return normalizeLogPaths(c.LogPath, nil)
 }
 
 // AppCommandConfig is a command rendered as a button in the web app portal.
@@ -170,6 +205,8 @@ func normalizeApps(apps []AppConfig) []AppConfig {
 		}
 		app.Tags = cleanList(app.Tags)
 		app.HealthURL = strings.TrimSpace(app.HealthURL)
+		app.HealthType = normalizeHealthType(app.HealthType)
+		app.HealthStatus = normalizeStatusCodes(app.HealthStatus)
 		app.MetricsURL = strings.TrimSpace(app.MetricsURL)
 		app.LogPath = strings.TrimSpace(app.LogPath)
 		app.LogPaths = normalizeLogPaths(app.LogPath, app.LogPaths)
@@ -195,11 +232,111 @@ func normalizeApps(apps []AppConfig) []AppConfig {
 		if app.Timeout.Get() <= 0 {
 			app.Timeout = Duration(defaultAppTimeout)
 		}
+		app.Components = normalizeAppComponents(app)
 		app.Probes = normalizeAppProbes(app)
 		app.Dependencies = normalizeAppDependencies(app.Dependencies)
 		app.Commands = normalizeAppCommands(app.Commands)
 		out = append(out, app)
 	}
+	return out
+}
+
+func normalizeAppComponents(app AppConfig) []AppComponentConfig {
+	out := make([]AppComponentConfig, 0, len(app.Components))
+	seen := map[string]bool{}
+	for _, component := range app.Components {
+		component.Name = strings.TrimSpace(component.Name)
+		if component.Name == "" || seen[strings.ToLower(component.Name)] {
+			continue
+		}
+		seen[strings.ToLower(component.Name)] = true
+		component.Title = strings.TrimSpace(component.Title)
+		if component.Title == "" {
+			component.Title = component.Name
+		}
+		component.Host = strings.TrimSpace(component.Host)
+		if component.Host == "" {
+			component.Host = app.Host
+		}
+		if component.Port < 0 || component.Port > 65535 {
+			component.Port = 0
+		}
+		component.HealthURL = strings.TrimSpace(component.HealthURL)
+		if strings.TrimSpace(component.HealthType) == "" {
+			component.HealthType = app.HealthType
+		}
+		component.HealthType = normalizeHealthType(component.HealthType)
+		if len(component.HealthStatus) == 0 {
+			component.HealthStatus = append(StatusCodes(nil), app.HealthStatus...)
+		}
+		component.HealthStatus = normalizeStatusCodes(component.HealthStatus)
+		component.MetricsURL = strings.TrimSpace(component.MetricsURL)
+		component.LogPath = strings.TrimSpace(component.LogPath)
+		component.LogPaths = normalizeLogPaths(component.LogPath, component.LogPaths)
+		if len(component.LogPaths) > 0 {
+			component.LogPath = component.LogPaths[0]
+		} else {
+			component.LogPath = ""
+		}
+		component.LogPattern = strings.TrimSpace(component.LogPattern)
+		if component.LogPattern == "" {
+			component.LogPattern = app.LogPattern
+		}
+		component.LogKeywords = cleanList(component.LogKeywords)
+		if len(component.LogKeywords) == 0 {
+			component.LogKeywords = append([]string(nil), app.LogKeywords...)
+		}
+		if component.LogSince.Get() <= 0 {
+			component.LogSince = app.LogSince
+		}
+		if component.Timeout.Get() <= 0 {
+			component.Timeout = app.Timeout
+		}
+		component.VersionURL = strings.TrimSpace(component.VersionURL)
+		component.VersionCommand = strings.TrimSpace(component.VersionCommand)
+		component.Servers = normalizeAppServers(component.Servers)
+		component.Kubernetes = normalizeAppKubernetes(component.Kubernetes)
+		base := app
+		base.Host = component.Host
+		base.Port = component.Port
+		base.HealthURL = component.HealthURL
+		base.MetricsURL = component.MetricsURL
+		base.LogPath = component.LogPath
+		base.LogPaths = component.LogPaths
+		base.LogPattern = component.LogPattern
+		base.LogKeywords = component.LogKeywords
+		base.LogSince = component.LogSince
+		base.Timeout = component.Timeout
+		component.Probes = normalizeProbes(base, component.Probes)
+		out = append(out, component)
+	}
+	return out
+}
+
+func normalizeHealthType(value string) string {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "", "http":
+		return "http"
+	case "https":
+		return "https"
+	case "tcp":
+		return "tcp"
+	default:
+		return "http"
+	}
+}
+
+func normalizeStatusCodes(codes StatusCodes) StatusCodes {
+	out := make(StatusCodes, 0, len(codes))
+	seen := map[int]bool{}
+	for _, code := range codes {
+		if code < 100 || code > 599 || seen[code] {
+			continue
+		}
+		seen[code] = true
+		out = append(out, code)
+	}
+	sort.Ints(out)
 	return out
 }
 
@@ -385,11 +522,19 @@ func normalizeLogPaths(legacy string, paths []string) []string {
 }
 
 func (a AppConfig) LogPatternWithKeywords() string {
-	patterns := make([]string, 0, len(a.LogKeywords)+1)
-	if a.LogPattern != "" {
-		patterns = append(patterns, a.LogPattern)
+	return logPatternWithKeywords(a.LogPattern, a.LogKeywords)
+}
+
+func (c AppComponentConfig) LogPatternWithKeywords() string {
+	return logPatternWithKeywords(c.LogPattern, c.LogKeywords)
+}
+
+func logPatternWithKeywords(pattern string, keywords []string) string {
+	patterns := make([]string, 0, len(keywords)+1)
+	if pattern != "" {
+		patterns = append(patterns, pattern)
 	}
-	for _, keyword := range a.LogKeywords {
+	for _, keyword := range keywords {
 		keyword = strings.TrimSpace(keyword)
 		if keyword != "" {
 			patterns = append(patterns, regexp.QuoteMeta(keyword))
@@ -583,9 +728,13 @@ func renderAppURL(raw string, app AppConfig) string {
 }
 
 func normalizeAppProbes(app AppConfig) []AppProbeConfig {
-	probes := make([]AppProbeConfig, 0, len(app.Probes))
+	return normalizeProbes(app, app.Probes)
+}
+
+func normalizeProbes(app AppConfig, configured []AppProbeConfig) []AppProbeConfig {
+	probes := make([]AppProbeConfig, 0, len(configured))
 	seen := map[string]bool{}
-	for index, probe := range app.Probes {
+	for index, probe := range configured {
 		probe.Type = strings.ToLower(strings.TrimSpace(probe.Type))
 		if probe.Type == "" {
 			probe.Type = inferProbeType(probe)
@@ -653,6 +802,7 @@ func normalizeAppProbes(app AppConfig) []AppProbeConfig {
 		if probe.Type == "tcp" && probe.Port <= 0 {
 			continue
 		}
+		probe.Expect.StatusCodes = normalizeStatusCodes(probe.Expect.StatusCodes)
 		probe.Expect.StdoutContains = strings.TrimSpace(probe.Expect.StdoutContains)
 		probe.Expect.StdoutNotContains = strings.TrimSpace(probe.Expect.StdoutNotContains)
 		probe.Expect.StdoutMatches = strings.TrimSpace(probe.Expect.StdoutMatches)

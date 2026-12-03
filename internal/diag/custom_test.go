@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -208,4 +209,56 @@ func TestAppLogKeywordsAcrossMultipleFiles(t *testing.T) {
 	}
 	report := engine.DiagnoseApp(context.Background(), cfg.Apps[0])
 	assertFinding(t, report, "probe-logs-2")
+}
+
+func TestAppComponentLogGlobProbes(t *testing.T) {
+	dir := t.TempDir()
+	first := filepath.Join(dir, "worker-1.log")
+	second := filepath.Join(dir, "worker-2.log")
+	if err := os.WriteFile(first, []byte(time.Now().Format(time.RFC3339)+" ERROR first failure\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(second, []byte(time.Now().Format(time.RFC3339)+" ERROR second failure\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.Config{Apps: []config.AppConfig{{
+		Name: "checkout",
+		Components: []config.AppComponentConfig{{
+			Name:    "worker",
+			LogPath: filepath.Join(dir, "worker-*.log"),
+		}},
+	}}}
+	cfg.Normalize()
+	engine, err := NewEngine(cfg.Diagnostics)
+	if err != nil {
+		t.Fatal(err)
+	}
+	report := engine.DiagnoseApp(context.Background(), cfg.Apps[0])
+	assertFinding(t, report, "probe-worker-logs")
+	if len(report.Probes) != 1 || report.Probes[0].ID != "worker-logs" {
+		t.Fatalf("probes = %+v", report.Probes)
+	}
+	if !strings.Contains(report.Probes[0].Error, "across 2 files") {
+		t.Fatalf("probe = %+v", report.Probes[0])
+	}
+}
+
+func TestAppComponentLogGlobNoMatch(t *testing.T) {
+	cfg := config.Config{Apps: []config.AppConfig{{
+		Name: "checkout",
+		Components: []config.AppComponentConfig{{
+			Name:    "worker",
+			LogPath: filepath.Join(t.TempDir(), "missing-*.log"),
+		}},
+	}}}
+	cfg.Normalize()
+	engine, err := NewEngine(cfg.Diagnostics)
+	if err != nil {
+		t.Fatal(err)
+	}
+	report := engine.DiagnoseApp(context.Background(), cfg.Apps[0])
+	finding := assertFinding(t, report, "probe-worker-logs")
+	if !strings.Contains(finding.Detail, "no log file matches") {
+		t.Fatalf("finding = %+v", finding)
+	}
 }

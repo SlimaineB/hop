@@ -104,3 +104,32 @@ func TestContextViewShowsContexts(t *testing.T) {
 		}
 	}
 }
+
+func TestContextPanelCreatesHopContext(t *testing.T) {
+	var created string
+	model := New(Options{
+		HopContext:       "default",
+		HopContexts:      []string{"default"},
+		CreateHopContext: func(name string) error { created = name; return nil },
+	})
+	updated, _ := model.Update(keyRune("c"))
+	updated, _ = updated.Update(keyRune("a"))
+	updated, _ = updated.Update(keyRune("lab"))
+	updated, _ = updated.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	model = updated.(Model)
+	if created != "lab" {
+		t.Fatalf("created = %q, want lab", created)
+	}
+	if model.contextNew {
+		t.Fatal("creation input should be closed")
+	}
+	found := false
+	for _, name := range model.opts.HopContexts {
+		if name == "lab" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("hop contexts = %v, want lab", model.opts.HopContexts)
+	}
+}

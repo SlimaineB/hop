@@ -46,7 +46,7 @@ func TestPackagesEmptyViewAndAdd(t *testing.T) {
 	})
 	updated, _ := model.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	view := updated.View()
-	for _, needle := range []string{"hop · packages", "no packages found", "add an image"} {
+	for _, needle := range []string{"hop · images", "no images found", "add an image"} {
 		if !strings.Contains(view, needle) {
 			t.Fatalf("view missing %q: %q", needle, view)
 		}
@@ -163,63 +163,5 @@ func TestContainersEmptyView(t *testing.T) {
 		if !strings.Contains(view, needle) {
 			t.Fatalf("view missing %q: %q", needle, view)
 		}
-	}
-}
-
-func TestPackagesRegistryModeAndSave(t *testing.T) {
-	var saved map[string]any
-	model := NewPackages(PackageOptions{
-		Registries: []RegistryItem{{Name: "ghcr", Host: "ghcr.io", Type: "ghcr"}},
-		SaveRegistry: func(item map[string]any) error {
-			saved = item
-			return nil
-		},
-		ReloadRegistries: func() ([]RegistryItem, error) {
-			return []RegistryItem{{Name: "quay", Host: "quay.io", Type: "docker"}}, nil
-		},
-	})
-	updated, _ := model.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
-	updated, _ = updated.Update(keyRunes("R"))
-	view := updated.View()
-	for _, needle := range []string{"hop · registries", "REGISTRIES", "ghcr"} {
-		if !strings.Contains(view, needle) {
-			t.Fatalf("view missing %q: %q", needle, view)
-		}
-	}
-	updated, _ = updated.Update(keyRunes("a"))
-	form := updated.(PackagesModel)
-	if form.registryForm == nil {
-		t.Fatal("a did not open the registry form")
-	}
-	form.registryForm.fields[0].input.SetValue("quay")
-	form.registryForm.fields[1].input.SetValue("quay.io")
-	form.registryForm.fields[2].input.SetValue("docker")
-	updated, _ = form.Update(tea.KeyMsg{Type: tea.KeyEnter})
-	if saved == nil || saved["name"] != "quay" || saved["host"] != "quay.io" {
-		t.Fatalf("saved = %+v", saved)
-	}
-	got := updated.(PackagesModel)
-	if got.registryForm != nil {
-		t.Fatal("registry form still open")
-	}
-	if !strings.Contains(got.status, "saved registry quay") {
-		t.Fatalf("status = %q", got.status)
-	}
-}
-
-func TestRegistriesManagerStartsInRegistryMode(t *testing.T) {
-	model := NewRegistries(PackageOptions{
-		Registries: []RegistryItem{{Name: "ghcr", Host: "ghcr.io", Type: "ghcr"}},
-	})
-	updated, _ := model.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
-	view := updated.View()
-	for _, needle := range []string{"hop · registries", "REGISTRIES", "ghcr", "esc quits"} {
-		if !strings.Contains(view, needle) {
-			t.Fatalf("view missing %q: %q", needle, view)
-		}
-	}
-	updated, _ = updated.Update(keyRunes("a"))
-	if got := updated.(PackagesModel); got.registryForm == nil {
-		t.Fatal("a did not open the registry form")
 	}
 }

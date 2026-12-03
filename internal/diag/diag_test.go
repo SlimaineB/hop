@@ -223,12 +223,13 @@ func TestDiagnoseServerHealthy(t *testing.T) {
 	}
 }
 
-func assertFinding(t *testing.T, report *Report, id string) {
+func assertFinding(t *testing.T, report *Report, id string) Finding {
 	t.Helper()
 	for _, finding := range report.Findings {
 		if finding.ID == id {
-			return
+			return finding
 		}
 	}
 	t.Fatalf("finding %q not found in %+v", id, report.Findings)
+	return Finding{}
 }

@@ -201,7 +201,7 @@ func (p *Provider) URL(key string) string {
 	if project == "" {
 		return p.baseURL + "/-/issues/" + iid
 	}
-	return p.baseURL + "/" + escapeProject(project) + "/-/issues/" + iid
+	return p.baseURL + "/" + escapeWebProject(project) + "/-/issues/" + iid
 }
 
 func (p *Provider) Search(ctx context.Context, query string, limit int) ([]providers.Ticket, error) {
@@ -583,6 +583,10 @@ func splitKey(key string) (string, string) {
 }
 
 func escapeProject(project string) string {
+	return url.PathEscape(strings.Trim(project, "/"))
+}
+
+func escapeWebProject(project string) string {
 	segments := strings.Split(strings.Trim(project, "/"), "/")
 	for i := range segments {
 		segments[i] = url.PathEscape(segments[i])

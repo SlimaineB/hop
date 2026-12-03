@@ -104,7 +104,7 @@ func demoSources() []plugin.Source {
 			},
 		},
 		&staticSource{
-			id: "packages", title: "Packages", kind: "packages",
+			id: "packages", title: "Images", kind: "packages",
 			selectors: []string{"pkg", "packages", "registry"},
 			items: []plugin.Item{
 				packageItem("ghcr.io", "acme/checkout-api", "ghcr", "1.18.2", "1.18.1", "1.18.0", "latest"),

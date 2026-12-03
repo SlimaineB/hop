@@ -96,6 +96,7 @@ func (a *App) runTUIOnce(service *app.Service, cfg *config.Config, query string)
 			KubeContexts:     kubeContexts,
 			Environments:     kubeEnvironments(cfg, kubeContexts),
 			SaveKubeContexts: a.saveKubeContexts,
+			CreateHopContext: a.createHopContext,
 		}),
 		tea.WithAltScreen(),
 	)
@@ -138,6 +139,18 @@ func (a *App) tuiContexts(cfg *config.Config) ([]string, []tui.ContextChoice) {
 func (a *App) saveKubeContexts(excluded []string, env map[string]string) error {
 	_, err := config.UpdateKubeContexts(a.resolvedConfigPath(), excluded, env)
 	return err
+}
+
+func (a *App) createHopContext(name string) error {
+	set, err := a.loadHopContexts()
+	if err != nil {
+		return err
+	}
+	if _, err := set.Create(name); err != nil {
+		return err
+	}
+	a.contexts = set
+	return nil
 }
 
 func kubeEnvironments(cfg *config.Config, choices []tui.ContextChoice) []string {

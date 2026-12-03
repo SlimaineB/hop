@@ -1031,12 +1031,25 @@ apps: []
 #    host: 127.0.0.1
 #    port: 8080
 #    health_url: "http://127.0.0.1:8080/healthz"
-#    log_path: /var/log/checkout/app.log
-#    log_paths:                                      # extra files, opened with 1-9 / web links
+#    health_type: http          # http (default) or tcp; tcp checks host/port only
+#    health_status: [200, 204]  # accepted HTTP codes, defaults to 200-399
+#    log_path: /var/log/checkout/app.log    # file or glob such as /tmp/checkout-*.log
+#    log_paths:                                      # extra files/globs, opened with 1-9 / web links
 #      - /var/log/checkout/worker.log
 #    log_pattern: '(?i)\b(error|exception|fatal|panic)\b'
 #    log_keywords: [timeout, "connection refused", OOM]  # literal words added to the log pattern
 #    log_since: 15m
+#    components:                # optional runtime parts with their own port/logs/targets
+#      - name: worker
+#        title: Checkout worker
+#        host: 127.0.0.1
+#        port: 9090
+#        log_path: /var/log/checkout/worker-*.log
+#        servers: [prod-worker-01]
+#        kubernetes:
+#          - context: prod-eu
+#            namespace: payments
+#            query: checkout-worker
 #    version_url: "http://127.0.0.1:8080/version"  # JSON {version} or plain text
 #    version_command: "checkout-api --version"
 #    servers: [prod-api-01, prod-api-02]  # VMs shown in the app portal

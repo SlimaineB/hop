@@ -35,7 +35,19 @@ type appSummary struct {
 	Version     string                   `json:"version,omitempty"`
 	Links       []config.RenderedAppLink `json:"links,omitempty"`
 	Probes      []diag.ProbeResult       `json:"probes,omitempty"`
+	Components  []appComponentSummary    `json:"components,omitempty"`
 	CheckedAt   time.Time                `json:"checked_at"`
+}
+
+type appComponentSummary struct {
+	Name       string                       `json:"name"`
+	Title      string                       `json:"title,omitempty"`
+	Host       string                       `json:"host,omitempty"`
+	Port       int                          `json:"port,omitempty"`
+	Version    string                       `json:"version,omitempty"`
+	LogPaths   []string                     `json:"log_paths,omitempty"`
+	Servers    []string                     `json:"servers,omitempty"`
+	Kubernetes []config.AppKubeTargetConfig `json:"kubernetes,omitempty"`
 }
 
 func (a *App) newAppCommand() *cobra.Command {
@@ -112,12 +124,14 @@ probe results for every app. Use --table to print the table instead.`,
 			start := time.Now()
 			reports := engine.DiagnoseApps(cmd.Context(), apps)
 			versions := make([]string, len(apps))
+			components := make([][]appComponentSummary, len(apps))
 			var wg sync.WaitGroup
 			for index := range apps {
 				wg.Add(1)
 				go func(index int) {
 					defer wg.Done()
 					versions[index] = fetchAppVersion(cmd.Context(), apps[index])
+					components[index] = summarizeAppComponents(cmd.Context(), apps[index].Components)
 				}(index)
 			}
 			wg.Wait()
@@ -139,6 +153,7 @@ probe results for every app. Use --table to print the table instead.`,
 					Version:     versions[index],
 					Links:       app.RenderedLinks(),
 					Probes:      report.Probes,
+					Components:  components[index],
 					CheckedAt:   report.CheckedAt,
 				}
 			}
@@ -221,6 +236,26 @@ func writeAppSummaries(cmd *cobra.Command, summaries []appSummary, asJSON bool, 
 		if summary.Summary != "" {
 			fmt.Fprintf(out, "  status   %s\n", summary.Summary)
 		}
+		if len(summary.Components) > 0 {
+			fmt.Fprintln(out, "  components")
+			for _, component := range summary.Components {
+				address := component.Host
+				if component.Port > 0 {
+					address = fmt.Sprintf("%s:%d", component.Host, component.Port)
+				}
+				line := component.Name
+				if component.Title != "" && component.Title != component.Name {
+					line += " (" + component.Title + ")"
+				}
+				if address != "" {
+					line += " · " + address
+				}
+				if component.Version != "" {
+					line += " · v" + component.Version
+				}
+				fmt.Fprintf(out, "    %s\n", line)
+			}
+		}
 		if len(summary.Links) > 0 {
 			fmt.Fprintln(out, "  links")
 			for _, link := range summary.Links {
@@ -255,6 +290,38 @@ func writeAppSummaries(cmd *cobra.Command, summaries []appSummary, asJSON bool, 
 	}
 	fmt.Fprintf(out, "\n%d applications checked in %s\n", len(summaries), duration.Round(time.Millisecond))
 	return nil
+}
+
+func summarizeAppComponents(ctx context.Context, configured []config.AppComponentConfig) []appComponentSummary {
+	if len(configured) == 0 {
+		return nil
+	}
+	out := make([]appComponentSummary, len(configured))
+	var wg sync.WaitGroup
+	for index, component := range configured {
+		out[index] = appComponentSummary{
+			Name:       component.Name,
+			Title:      component.Title,
+			Host:       component.Host,
+			Port:       component.Port,
+			LogPaths:   component.LogFiles(),
+			Servers:    component.Servers,
+			Kubernetes: component.Kubernetes,
+		}
+		if component.VersionURL == "" && component.VersionCommand == "" {
+			continue
+		}
+		wg.Add(1)
+		go func(index int, component config.AppComponentConfig) {
+			defer wg.Done()
+			out[index].Version = fetchAppVersion(ctx, config.AppConfig{
+				VersionURL:     component.VersionURL,
+				VersionCommand: component.VersionCommand,
+			})
+		}(index, component)
+	}
+	wg.Wait()
+	return out
 }
 
 func appEnvLabel(env string) string {

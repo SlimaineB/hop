@@ -38,6 +38,32 @@ func (l *Local) resolve(rel string) string {
 	return filepath.Join(l.root, filepath.FromSlash(rel))
 }
 
+// Parent returns the directory above rel. Paths stay relative while they are
+// inside the configured root, then become absolute so the browser can walk up
+// to the filesystem root.
+func (l *Local) Parent(rel string) (string, bool) {
+	root := l.resolve("")
+	if abs, err := filepath.Abs(root); err == nil {
+		root = abs
+	}
+	current := l.resolve(rel)
+	if abs, err := filepath.Abs(current); err == nil {
+		current = abs
+	}
+	parent := filepath.Dir(current)
+	if parent == current {
+		return "", false
+	}
+	if inside, err := filepath.Rel(root, parent); err == nil &&
+		inside != ".." && !strings.HasPrefix(inside, ".."+string(filepath.Separator)) {
+		if inside == "." {
+			return "", true
+		}
+		return filepath.ToSlash(inside), true
+	}
+	return filepath.ToSlash(parent), true
+}
+
 func (l *Local) List(ctx context.Context, rel string) ([]Entry, error) {
 	dir := l.resolve(rel)
 	items, err := os.ReadDir(dir)

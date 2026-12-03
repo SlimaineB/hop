@@ -77,7 +77,7 @@ func (m InitModel) View() string {
 		styleHelpKey.Render("q") + styleDim.Render("          quit without creating a config"),
 		"",
 		styleDim.Render("The starter config documents servers, apps, shortcuts, providers,"),
-		styleDim.Render("Git roots, registries and file sources."),
+		styleDim.Render("Git roots, image registries and file sources."),
 		"",
 		styleDim.Render("After creation, use the menu or 'hop settings' to add servers, apps and more."),
 	}

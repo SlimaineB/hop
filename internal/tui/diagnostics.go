@@ -66,7 +66,7 @@ func newAppForm(app *config.AppConfig) *appForm {
 		"ex: checkout-api", "ex: Checkout API", "ex: 🛒 or https://example.com/icon.svg",
 		"ex: Payments service", "ex: prod", "ex: 127.0.0.1", "ex: 8080",
 		"ex: http://127.0.0.1:8080/healthz", "ex: http://127.0.0.1:8080/metrics",
-		"ex: /var/log/checkout/app.log, /var/log/checkout/worker.log", "ex: http://127.0.0.1:8080/version",
+		"ex: /var/log/checkout/*.log, /var/log/checkout/worker.log", "ex: http://127.0.0.1:8080/version",
 		"ex: backend, critical", "ex: timeout, connection refused, OOM",
 	}
 	limits := []int{80, 120, 200, 240, 40, 120, 6, 400, 400, 300, 400, 200, 300}
@@ -491,9 +491,15 @@ func (m DiagnosticsModel) saveAppForm() (tea.Model, tea.Cmd) {
 			entry.LogSince = existing.LogSince
 			entry.Timeout = existing.Timeout
 			entry.VersionCommand = existing.VersionCommand
+			entry.HealthType = existing.HealthType
+			entry.HealthStatus = existing.HealthStatus
 			entry.Probes = existing.Probes
 			entry.Links = existing.Links
 			entry.Commands = existing.Commands
+			entry.Components = existing.Components
+			entry.Servers = existing.Servers
+			entry.Kubernetes = existing.Kubernetes
+			entry.Dependencies = existing.Dependencies
 		}
 	}
 	if err := m.save(entry); err != nil {

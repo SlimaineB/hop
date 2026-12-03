@@ -298,7 +298,7 @@ func (a *App) newConfigCommand() *cobra.Command {
 					warnings++
 				}
 				for _, app := range cfg.Apps {
-					if len(app.Probes) == 0 && app.Port == 0 && app.HealthURL == "" && app.MetricsURL == "" && app.LogPath == "" {
+					if len(app.Probes) == 0 && len(app.Components) == 0 && app.Port == 0 && app.HealthURL == "" && app.MetricsURL == "" && app.LogPath == "" {
 						fmt.Fprintf(cmd.ErrOrStderr(), "warning: app %s has no probe; set port, health_url, log_path or probes\n", app.Name)
 						warnings++
 					}
@@ -551,8 +551,8 @@ func (a *App) newConfigAppCommand() *cobra.Command {
 	add.Flags().IntVar(&port, "port", 0, "port")
 	add.Flags().StringVar(&health, "health-url", "", "health endpoint URL")
 	add.Flags().StringVar(&metrics, "metrics-url", "", "Prometheus metrics URL")
-	add.Flags().StringVar(&logPath, "log-path", "", "log file path")
-	add.Flags().StringSliceVar(&logPaths, "log-paths", nil, "additional log file paths (comma separated or repeated)")
+	add.Flags().StringVar(&logPath, "log-path", "", "log file path or glob")
+	add.Flags().StringSliceVar(&logPaths, "log-paths", nil, "additional log file paths or globs (comma separated or repeated)")
 	add.Flags().StringSliceVar(&logKeywords, "log-keywords", nil, "log keywords that indicate a problem (comma separated or repeated)")
 	add.Flags().StringVar(&versionURL, "version-url", "", "version endpoint URL")
 	add.Flags().StringVar(&versionCmd, "version-command", "", "version command")

@@ -26,6 +26,7 @@ import (
 const (
 	hopContextCookie     = "hop_context"
 	hopContextSwitchPath = "/__hop/context"
+	hopContextCreatePath = "/__hop/contexts"
 )
 
 type hopContextRuntime struct {
@@ -82,6 +83,10 @@ func newHopContextMux(a *App, set *config.ContextSet) *hopContextMux {
 func (m *hopContextMux) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == hopContextSwitchPath {
 		m.handleSwitch(w, r)
+		return
+	}
+	if r.URL.Path == hopContextCreatePath {
+		m.handleCreate(w, r)
 		return
 	}
 
@@ -216,6 +221,62 @@ func (m *hopContextMux) handleSwitch(w http.ResponseWriter, r *http.Request) {
 	m.mu.Unlock()
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (m *hopContextMux) handleCreate(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !sameRequestOrigin(r) {
+		http.Error(w, "cross-origin context creation refused", http.StatusForbidden)
+		return
+	}
+	body := http.MaxBytesReader(w, r.Body, 4096)
+	var payload struct {
+		Name string `json:"name"`
+	}
+	if err := json.NewDecoder(body).Decode(&payload); err != nil {
+		http.Error(w, "invalid context payload", http.StatusBadRequest)
+		return
+	}
+	name := strings.TrimSpace(payload.Name)
+	if name == "" {
+		http.Error(w, "context name is required", http.StatusBadRequest)
+		return
+	}
+
+	m.mu.Lock()
+	basePath := m.set.BasePath
+	m.mu.Unlock()
+	set, err := config.LoadContexts(basePath)
+	if err != nil {
+		http.Error(w, "load hop contexts: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	ctx, err := set.Create(name)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if err := set.SetDefault(ctx.Name); err != nil {
+		http.Error(w, "persist hop context: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	infos := make([]web.ContextInfo, 0, len(set.Contexts))
+	for _, item := range set.Contexts {
+		infos = append(infos, web.ContextInfo{Name: item.Name, Label: item.Name})
+	}
+	m.mu.Lock()
+	m.set = set
+	m.infos = infos
+	m.defaultName = ctx.Name
+	m.mu.Unlock()
+	setHopContextCookie(w, ctx.Name)
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusCreated)
 }
 
 func (m *hopContextMux) Close() {

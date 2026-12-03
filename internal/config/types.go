@@ -1,6 +1,8 @@
 package config
 
 import (
+	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -28,6 +30,40 @@ func (d *Duration) UnmarshalYAML(node *yaml.Node) error {
 
 func (d Duration) MarshalYAML() (any, error) {
 	return time.Duration(d).String(), nil
+}
+
+type StatusCodes []int
+
+func (s *StatusCodes) UnmarshalYAML(node *yaml.Node) error {
+	codes := make([]int, 0, 1)
+	add := func(value string) error {
+		value = strings.TrimSpace(value)
+		if value == "" {
+			return nil
+		}
+		code, err := strconv.Atoi(value)
+		if err != nil {
+			return fmt.Errorf("invalid HTTP status code %q", value)
+		}
+		codes = append(codes, code)
+		return nil
+	}
+	switch node.Kind {
+	case yaml.ScalarNode:
+		if err := add(node.Value); err != nil {
+			return err
+		}
+	case yaml.SequenceNode:
+		for _, child := range node.Content {
+			if err := add(child.Value); err != nil {
+				return err
+			}
+		}
+	default:
+		return fmt.Errorf("HTTP status codes must be a number or a list")
+	}
+	*s = StatusCodes(codes)
+	return nil
 }
 
 type Config struct {

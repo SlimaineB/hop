@@ -37,13 +37,14 @@ type DiagnosticCondition struct {
 }
 
 type DiagnosticExpect struct {
-	ExitCode          *int   `yaml:"exit_code,omitempty"`
-	StdoutContains    string `yaml:"stdout_contains,omitempty"`
-	StdoutNotContains string `yaml:"stdout_not_contains,omitempty"`
-	StdoutMatches     string `yaml:"stdout_matches,omitempty"`
-	StderrContains    string `yaml:"stderr_contains,omitempty"`
-	StderrNotContains string `yaml:"stderr_not_contains,omitempty"`
-	StderrMatches     string `yaml:"stderr_matches,omitempty"`
+	ExitCode          *int        `yaml:"exit_code,omitempty"`
+	StatusCodes       StatusCodes `yaml:"status_codes,omitempty"`
+	StdoutContains    string      `yaml:"stdout_contains,omitempty"`
+	StdoutNotContains string      `yaml:"stdout_not_contains,omitempty"`
+	StdoutMatches     string      `yaml:"stdout_matches,omitempty"`
+	StderrContains    string      `yaml:"stderr_contains,omitempty"`
+	StderrNotContains string      `yaml:"stderr_not_contains,omitempty"`
+	StderrMatches     string      `yaml:"stderr_matches,omitempty"`
 }
 
 func normalizeDiagnostics(cfg *Diagnostics) {
@@ -77,6 +78,7 @@ func normalizeDiagnostics(cfg *Diagnostics) {
 		if check.When != nil {
 			normalizeDiagnosticCondition(check.When)
 		}
+		check.Expect.StatusCodes = normalizeStatusCodes(check.Expect.StatusCodes)
 		check.Expect.StdoutContains = strings.TrimSpace(check.Expect.StdoutContains)
 		check.Expect.StdoutNotContains = strings.TrimSpace(check.Expect.StdoutNotContains)
 		check.Expect.StdoutMatches = strings.TrimSpace(check.Expect.StdoutMatches)

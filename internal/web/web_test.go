@@ -118,7 +118,6 @@ func TestDomainPagesExposeProviders(t *testing.T) {
 	}{
 		{"/kubernetes", `data-page-config="kubeconfigs,kube_contexts"`},
 		{"/git", `data-page-config-add="git_repos"`},
-		{"/registries", `data-page-config-add="container_registries"`},
 		{"/packages", `data-page-config-add="packages_images"`},
 		{"/tickets", `data-page-config-add="providers"`},
 	}
@@ -912,4 +911,80 @@ func postConfigTest(t *testing.T, server *Server, section string, item map[strin
 		t.Fatal(err)
 	}
 	return result
+}
+
+func TestAppComponentLogsAndTargets(t *testing.T) {
+	dir := t.TempDir()
+	oldPath := filepath.Join(dir, "worker-1.log")
+	newPath := filepath.Join(dir, "worker-2.log")
+	if err := os.WriteFile(oldPath, []byte("old\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(newPath, []byte("new\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	if err := os.Chtimes(oldPath, now.Add(-time.Hour), now.Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(newPath, now, now); err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.Config{Apps: []config.AppConfig{{
+		Name: "checkout",
+		Components: []config.AppComponentConfig{{
+			Name:       "worker",
+			LogPath:    filepath.Join(dir, "worker-*.log"),
+			Servers:    []string{"prod-worker-01"},
+			Kubernetes: []config.AppKubeTargetConfig{{Context: "prod-eu", Namespace: "payments"}},
+		}},
+	}}}
+	cfg.Normalize()
+	backend := &fakeBackend{result: &app.SearchResult{Hits: []app.HitView{{
+		Pod: kube.Pod{
+			Context: "prod-eu", Namespace: "payments", Name: "worker-1",
+			Phase: "Running", Ready: true,
+			Labels: map[string]string{"app": "worker"},
+		},
+	}}}}
+	server, err := New(backend, Options{Apps: cfg.Apps, Diagnostics: cfg.Diagnostics})
+	if err != nil {
+		t.Fatalf("new server: %v", err)
+	}
+	response := httptest.NewRecorder()
+	server.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/app?name=checkout", nil))
+	if response.Code != http.StatusOK {
+		t.Fatalf("api status = %d, body=%s", response.Code, response.Body.String())
+	}
+	var payload appPortal
+	if err := json.NewDecoder(response.Body).Decode(&payload); err != nil {
+		t.Fatal(err)
+	}
+	if len(payload.App.Components) != 1 || payload.App.Components[0].Name != "worker" {
+		t.Fatalf("components = %+v", payload.App.Components)
+	}
+	if got := payload.App.Components[0].LogPaths; len(got) != 1 || got[0] != filepath.Join(dir, "worker-*.log") {
+		t.Fatalf("component logs = %+v", got)
+	}
+	if len(payload.App.Components[0].ServerNames) != 1 || payload.App.Components[0].ServerNames[0] != "prod-worker-01" {
+		t.Fatalf("component servers = %+v", payload.App.Components[0].ServerNames)
+	}
+	if len(payload.Pods) != 1 || payload.Pods[0].Component != "worker" {
+		t.Fatalf("pods = %+v", payload.Pods)
+	}
+
+	logs := httptest.NewRecorder()
+	server.Handler().ServeHTTP(logs, httptest.NewRequest(http.MethodGet, "/api/diagnostics/app/logs?app=checkout&component=0&path=0", nil))
+	if logs.Code != http.StatusOK {
+		t.Fatalf("logs status = %d, body=%s", logs.Code, logs.Body.String())
+	}
+	if logs.Body.String() != "new\n" {
+		t.Fatalf("logs body = %q", logs.Body.String())
+	}
+	if got := logs.Header().Get("X-Hop-Log-Path"); got != newPath {
+		t.Fatalf("log path = %q, want %q", got, newPath)
+	}
+	if got := logs.Header().Get("X-Hop-Log-Component"); got != "worker" {
+		t.Fatalf("log component = %q", got)
+	}
 }

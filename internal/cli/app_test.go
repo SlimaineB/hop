@@ -57,6 +57,9 @@ func TestWriteAppSummaries(t *testing.T) {
 		Probes: []diag.ProbeResult{
 			{ID: "process", Title: "Process probe", OK: true},
 		},
+		Components: []appComponentSummary{
+			{Name: "worker", Title: "Worker", Host: "127.0.0.1", Port: 9090, Version: "2.0.0"},
+		},
 	}
 	cmd := &cobra.Command{}
 	var out bytes.Buffer
@@ -65,7 +68,7 @@ func TestWriteAppSummaries(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := out.String()
-	for _, want := range []string{"checkout", "[prod]", "online", "1.4.2", "http://127.0.0.1:8080", "✓ process"} {
+	for _, want := range []string{"checkout", "[prod]", "online", "1.4.2", "http://127.0.0.1:8080", "✓ process", "components", "worker (Worker) · 127.0.0.1:9090 · v2.0.0"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("output missing %q:\n%s", want, text)
 		}
@@ -81,7 +84,7 @@ func TestWriteAppSummaries(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &payload); err != nil {
 		t.Fatalf("json output: %v\n%s", err, out.String())
 	}
-	if len(payload.Apps) != 1 || payload.Apps[0].Version != "1.4.2" || payload.Apps[0].Status != "online" {
+	if len(payload.Apps) != 1 || payload.Apps[0].Version != "1.4.2" || payload.Apps[0].Status != "online" || len(payload.Apps[0].Components) != 1 {
 		t.Fatalf("json payload = %+v", payload)
 	}
 }

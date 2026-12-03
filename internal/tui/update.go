@@ -153,7 +153,7 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	}
 	if m.contextMode {
-		return m.handleContextKey(key)
+		return m.handleContextKey(msg)
 	}
 	if m.help {
 		switch key {
