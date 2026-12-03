@@ -126,6 +126,51 @@ func updateGitList(configPath, path string, root, add bool) (string, error) {
 	return configPath, nil
 }
 
+// SetGitCloneRoot stores git.clone_root, or removes it when path is empty.
+func SetGitCloneRoot(configPath, path string) (string, error) {
+	if configPath == "" {
+		configPath = DefaultDir()
+	}
+	configPath = ExpandPath(configPath)
+	doc, isNew, err := loadConfigNode(configPath)
+	if err != nil {
+		return configPath, err
+	}
+	cfgRoot, err := configMapping(doc)
+	if err != nil {
+		return configPath, err
+	}
+	value := strings.TrimSpace(path)
+	if value != "" {
+		value = ExpandPath(value)
+	}
+	gitNode := mappingValue(cfgRoot, "git")
+	if value == "" {
+		if gitNode != nil && gitNode.Kind == yaml.MappingNode {
+			removeMappingKey(gitNode, "clone_root")
+			if len(gitNode.Content) == 0 {
+				removeMappingKey(cfgRoot, "git")
+			}
+		}
+	} else {
+		if gitNode == nil {
+			gitNode = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+			cfgRoot.Content = append(cfgRoot.Content,
+				&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "git"},
+				gitNode,
+			)
+		}
+		if gitNode.Kind != yaml.MappingNode {
+			return configPath, errText("config git must be a mapping")
+		}
+		setMappingScalar(gitNode, "clone_root", value)
+	}
+	if err := writeConfigNode(configPath, doc, isNew); err != nil {
+		return configPath, err
+	}
+	return configPath, nil
+}
+
 // SamePath reports whether two paths point at the same location, resolving
 // symlinks when possible.
 func SamePath(left, right string) bool {

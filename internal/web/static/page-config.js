@@ -19,12 +19,14 @@
   const PAGE_SIZE = 10;
 
   const ADD_LABELS = {
+    connections: "connection",
     servers: "server",
     apps: "app",
     shortcuts: "shortcut",
     providers: "provider",
     login: "login provider",
     git_roots: "root",
+    git_clone: "clone root",
     git_repos: "repository",
     kubeconfigs: "kubeconfig",
     container_registries: "registry",
@@ -37,11 +39,13 @@
   };
 
   const TESTABLE_SECTIONS = {
+    connections: true,
     servers: true,
     apps: true,
     shortcuts: true,
     providers: true,
     git_roots: true,
+    git_clone: true,
     git_repos: true,
     kubeconfigs: true,
     container_registries: true,
@@ -61,7 +65,7 @@
         { key: "kind", label: "Kind", placeholder: "link, server or kubernetes" },
         { key: "icon", label: "Icon", placeholder: "🔗 or https://example.com/icon.svg" },
         { key: "url", label: "URL", placeholder: "https://app.example.com or /pod" },
-        { key: "server", label: "Server", placeholder: "prod-api-01" },
+        { key: "server", label: "Server / connection", placeholder: "prod-api-01", emptyLabel: "none" },
         { key: "context", label: "Kubernetes context", placeholder: "prod-eu" },
         { key: "namespace", label: "Namespace", placeholder: "payments" }
       ],
@@ -75,6 +79,7 @@
           fields: [
             { key: "name", label: "Name", placeholder: "admin" },
             { key: "value", label: "Value", placeholder: "literal, env:NAME or $(command)" },
+            { key: "field", label: "Field", placeholder: "password or data.token" },
             { key: "secret", label: "Mask value", type: "bool" }
           ]
         }
@@ -114,6 +119,7 @@
         { key: "name", label: "Name", placeholder: "Restart worker" },
         { key: "description", label: "Description", placeholder: "Restart the background worker" },
         { key: "command", label: "Command", placeholder: "systemctl restart checkout-worker" },
+        { key: "server", label: "Server / connection", placeholder: "local or prod-api", emptyLabel: "local" },
         { key: "confirm", label: "Require confirmation", type: "bool" },
         { key: "timeout", label: "Timeout", placeholder: "30s" }
       ]
@@ -128,6 +134,7 @@
         { key: "title", label: "Title", placeholder: "HTTP health" },
         { key: "type", label: "Type", placeholder: "http, tcp, command…" },
         { key: "severity", label: "Severity", placeholder: "warning or critical" },
+        { key: "server", label: "Server / connection", placeholder: "local or prod-api", emptyLabel: "local" },
         { key: "url", label: "URL", placeholder: "http://127.0.0.1:8080/healthz" },
         { key: "host", label: "Host", placeholder: "127.0.0.1" },
         { key: "port", label: "Port", placeholder: "8080", type: "number" },
@@ -772,6 +779,13 @@
     if (section.id !== "apps") return;
     if (!state.form.values || typeof state.form.values !== "object") state.form.values = {};
     const values = state.form.values;
+    const serverField = (section.fields || []).filter(function (field) { return field.key === "server"; })[0];
+    const serverOptions = serverField && Array.isArray(serverField.options) ? serverField.options : [];
+    APP_LIST_EDITORS.forEach(function (editor) {
+      editor.fields.forEach(function (field) {
+        if (field.key === "server") field.options = serverOptions;
+      });
+    });
     const root = document.createElement("div");
     root.className = "page-config-nested-lists";
     function paint() {
@@ -870,19 +884,34 @@
     const caption = document.createElement("span");
     caption.textContent = field.label;
     label.appendChild(caption);
-    const input = document.createElement("input");
+    const hasOptions = Array.isArray(field.options) && field.options.length > 0;
+    const input = document.createElement(hasOptions ? "select" : "input");
     input.dataset.nestedKey = field.key;
-    input.type = field.type === "number" ? "number" : field.type === "bool" ? "checkbox" : "text";
-    if (field.placeholder) input.placeholder = field.placeholder;
-    if (field.type === "bool") {
-      input.checked = row[field.key] === true;
-    } else {
+    if (hasOptions) {
+      const empty = document.createElement("option");
+      empty.value = "";
+      empty.textContent = field.emptyLabel || "empty";
+      input.appendChild(empty);
+      field.options.forEach(function (option) {
+        const node = document.createElement("option");
+        node.value = option;
+        node.textContent = option;
+        input.appendChild(node);
+      });
       input.value = row[field.key] == null ? "" : String(row[field.key]);
+    } else {
+      input.type = field.type === "number" ? "number" : field.type === "bool" ? "checkbox" : "text";
+      if (field.placeholder) input.placeholder = field.placeholder;
+      if (field.type === "bool") {
+        input.checked = row[field.key] === true;
+      } else {
+        input.value = row[field.key] == null ? "" : String(row[field.key]);
+      }
     }
     const apply = function () {
-      if (field.type === "bool") {
+      if (field.type === "bool" && !hasOptions) {
         row[field.key] = input.checked;
-      } else if (field.type === "number") {
+      } else if (field.type === "number" && !hasOptions) {
         if (input.value === "") delete row[field.key];
         else row[field.key] = Number(input.value);
       } else {
@@ -946,14 +975,29 @@
       caption.textContent = field.label + (field.required ? " *" : "");
       label.appendChild(caption);
 
-      const input = document.createElement("input");
+      const hasOptions = Array.isArray(field.options) && field.options.length > 0;
+      const input = document.createElement(hasOptions ? "select" : "input");
       input.dataset.key = field.key;
-      input.type = field.type === "number" ? "number" : field.type === "bool" ? "checkbox" : "text";
-      if (field.type === "bool") {
-        input.checked = values[field.key] === true;
-      } else {
+      if (hasOptions) {
+        const empty = document.createElement("option");
+        empty.value = "";
+        empty.textContent = "local (empty)";
+        input.appendChild(empty);
+        field.options.forEach(function (option) {
+          const node = document.createElement("option");
+          node.value = option;
+          node.textContent = option;
+          input.appendChild(node);
+        });
         input.value = valueFor(values, field);
-        input.placeholder = field.placeholder || "";
+      } else {
+        input.type = field.type === "number" ? "number" : field.type === "bool" ? "checkbox" : "text";
+        if (field.type === "bool") {
+          input.checked = values[field.key] === true;
+        } else {
+          input.value = valueFor(values, field);
+          input.placeholder = field.placeholder || "";
+        }
       }
       if (field.required) input.required = true;
       if (field.key === "name" && !state.form.isNew) {

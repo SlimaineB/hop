@@ -31,6 +31,7 @@ type AppConfig struct {
 	HealthType     string                `yaml:"health_type,omitempty"`
 	HealthStatus   StatusCodes           `yaml:"health_status,omitempty"`
 	MetricsURL     string                `yaml:"metrics_url,omitempty"`
+	Server         string                `yaml:"server,omitempty"`
 	LogPath        string                `yaml:"log_path,omitempty"`
 	LogPaths       []string              `yaml:"log_paths,omitempty"`
 	LogPattern     string                `yaml:"log_pattern,omitempty"`
@@ -60,6 +61,7 @@ type AppComponentConfig struct {
 	HealthType     string                `yaml:"health_type,omitempty"`
 	HealthStatus   StatusCodes           `yaml:"health_status,omitempty"`
 	MetricsURL     string                `yaml:"metrics_url,omitempty"`
+	Server         string                `yaml:"server,omitempty"`
 	LogPath        string                `yaml:"log_path,omitempty"`
 	LogPaths       []string              `yaml:"log_paths,omitempty"`
 	LogPattern     string                `yaml:"log_pattern,omitempty"`
@@ -71,6 +73,12 @@ type AppComponentConfig struct {
 	Servers        []string              `yaml:"servers,omitempty"`
 	Kubernetes     []AppKubeTargetConfig `yaml:"kubernetes,omitempty"`
 	Probes         []AppProbeConfig      `yaml:"probes,omitempty"`
+}
+
+// IsLocalServer reports whether an app target must run on the local hop host.
+func IsLocalServer(value string) bool {
+	value = strings.TrimSpace(value)
+	return value == "" || strings.EqualFold(value, "local")
 }
 
 func (c AppComponentConfig) LogFiles() []string {
@@ -86,6 +94,7 @@ type AppCommandConfig struct {
 	Name        string   `yaml:"name,omitempty"`
 	Description string   `yaml:"description,omitempty"`
 	Command     string   `yaml:"command"`
+	Server      string   `yaml:"server,omitempty"`
 	Confirm     bool     `yaml:"confirm,omitempty"`
 	Timeout     Duration `yaml:"timeout,omitempty"`
 }
@@ -130,6 +139,7 @@ type AppCredentialConfig struct {
 	Name   string `yaml:"name,omitempty"`
 	Kind   string `yaml:"kind,omitempty"`
 	Value  string `yaml:"value,omitempty"`
+	Field  string `yaml:"field,omitempty"`
 	Secret bool   `yaml:"secret,omitempty"`
 }
 
@@ -138,11 +148,13 @@ func (c AppCredentialConfig) Resolve(ctx context.Context) (string, error) {
 	if env, ok := strings.CutPrefix(value, "env:"); ok {
 		return secret.Resolve(ctx, secret.Spec{
 			Env:     strings.TrimSpace(env),
+			Field:   strings.TrimSpace(c.Field),
 			Timeout: 10 * time.Second,
 		})
 	}
 	return secret.Resolve(ctx, secret.Spec{
 		Literal: value,
+		Field:   strings.TrimSpace(c.Field),
 		Timeout: 10 * time.Second,
 	})
 }
@@ -174,6 +186,7 @@ type AppProbeConfig struct {
 	Port     int              `yaml:"port,omitempty"`
 	Path     string           `yaml:"path,omitempty"`
 	Pattern  string           `yaml:"pattern,omitempty"`
+	Server   string           `yaml:"server,omitempty"`
 	Since    Duration         `yaml:"since,omitempty"`
 	Command  string           `yaml:"command,omitempty"`
 	Timeout  Duration         `yaml:"timeout,omitempty"`
@@ -208,6 +221,7 @@ func normalizeApps(apps []AppConfig) []AppConfig {
 		app.HealthType = normalizeHealthType(app.HealthType)
 		app.HealthStatus = normalizeStatusCodes(app.HealthStatus)
 		app.MetricsURL = strings.TrimSpace(app.MetricsURL)
+		app.Server = strings.TrimSpace(app.Server)
 		app.LogPath = strings.TrimSpace(app.LogPath)
 		app.LogPaths = normalizeLogPaths(app.LogPath, app.LogPaths)
 		if len(app.LogPaths) > 0 {
@@ -235,7 +249,7 @@ func normalizeApps(apps []AppConfig) []AppConfig {
 		app.Components = normalizeAppComponents(app)
 		app.Probes = normalizeAppProbes(app)
 		app.Dependencies = normalizeAppDependencies(app.Dependencies)
-		app.Commands = normalizeAppCommands(app.Commands)
+		app.Commands = normalizeAppCommands(app, app.Commands)
 		out = append(out, app)
 	}
 	return out
@@ -271,6 +285,10 @@ func normalizeAppComponents(app AppConfig) []AppComponentConfig {
 		}
 		component.HealthStatus = normalizeStatusCodes(component.HealthStatus)
 		component.MetricsURL = strings.TrimSpace(component.MetricsURL)
+		component.Server = strings.TrimSpace(component.Server)
+		if component.Server == "" {
+			component.Server = app.Server
+		}
 		component.LogPath = strings.TrimSpace(component.LogPath)
 		component.LogPaths = normalizeLogPaths(component.LogPath, component.LogPaths)
 		if len(component.LogPaths) > 0 {
@@ -297,6 +315,7 @@ func normalizeAppComponents(app AppConfig) []AppComponentConfig {
 		component.Servers = normalizeAppServers(component.Servers)
 		component.Kubernetes = normalizeAppKubernetes(component.Kubernetes)
 		base := app
+		base.Server = component.Server
 		base.Host = component.Host
 		base.Port = component.Port
 		base.HealthURL = component.HealthURL
@@ -340,10 +359,14 @@ func normalizeStatusCodes(codes StatusCodes) StatusCodes {
 	return out
 }
 
-func normalizeAppCommands(commands []AppCommandConfig) []AppCommandConfig {
+func normalizeAppCommands(app AppConfig, commands []AppCommandConfig) []AppCommandConfig {
 	out := make([]AppCommandConfig, 0, len(commands))
 	seen := map[string]bool{}
 	for _, command := range commands {
+		command.Server = strings.TrimSpace(command.Server)
+		if command.Server == "" {
+			command.Server = app.Server
+		}
 		command.Name = strings.TrimSpace(command.Name)
 		command.Description = strings.TrimSpace(command.Description)
 		command.Command = strings.TrimSpace(command.Command)
@@ -448,6 +471,7 @@ func normalizeAppCredentials(creds []AppCredentialConfig) []AppCredentialConfig 
 		cred.Name = strings.TrimSpace(cred.Name)
 		cred.Kind = strings.ToLower(strings.TrimSpace(cred.Kind))
 		cred.Value = strings.TrimSpace(cred.Value)
+		cred.Field = strings.TrimSpace(cred.Field)
 		if cred.Name == "" {
 			cred.Name = cred.Kind
 		}
@@ -760,6 +784,10 @@ func normalizeProbes(app AppConfig, configured []AppProbeConfig) []AppProbeConfi
 			probe.Title = strings.ToUpper(probe.Type[:1]) + probe.Type[1:] + " probe"
 		}
 		probe.Severity = normalizeSeverity(probe.Severity)
+		probe.Server = strings.TrimSpace(probe.Server)
+		if probe.Server == "" {
+			probe.Server = app.Server
+		}
 		probe.URL = strings.TrimSpace(probe.URL)
 		probe.Host = strings.TrimSpace(probe.Host)
 		if probe.Host == "" {

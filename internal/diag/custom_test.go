@@ -184,7 +184,65 @@ func (f fakeRunner) RunCommand(context.Context, servers.Server, string) (servers
 	return f.result, nil
 }
 
+func (f fakeRunner) Find(name string) (*servers.Server, error) {
+	server := servers.Server{Name: name, SSHChecks: true}
+	return &server, nil
+}
+
 func intPtr(value int) *int { return &value }
+
+func TestAppRemoteProbesUseConfiguredServer(t *testing.T) {
+	cfg := config.Config{Apps: []config.AppConfig{{
+		Name:   "checkout",
+		Server: "prod-api",
+		Probes: []config.AppProbeConfig{
+			{ID: "remote-command", Title: "Remote command", Type: "command", Command: "true", Severity: "warning"},
+			{ID: "remote-http", Title: "Remote HTTP", Type: "http", URL: "http://127.0.0.1:8080/healthz", Severity: "critical"},
+			{ID: "remote-log", Title: "Remote log", Type: "log", Path: "/var/log/checkout/*.log", Pattern: "ready", Severity: "warning"},
+		},
+	}}}
+	cfg.Normalize()
+	engine, err := NewEngine(cfg.Diagnostics)
+	if err != nil {
+		t.Fatal(err)
+	}
+	engine.SetRemote(&scriptedRemote{})
+	report := engine.DiagnoseApp(context.Background(), cfg.Apps[0])
+	results := map[string]ProbeResult{}
+	for _, probe := range report.Probes {
+		results[probe.ID] = probe
+	}
+	if probe := results["remote-command"]; !probe.OK {
+		t.Fatalf("remote command probe = %+v", probe)
+	}
+	if probe := results["remote-http"]; !probe.OK || !strings.Contains(probe.Summary, "HTTP 200 from prod-api") {
+		t.Fatalf("remote http probe = %+v", probe)
+	}
+	if probe := results["remote-log"]; probe.OK || !strings.Contains(probe.Summary, "1 matching log line") {
+		t.Fatalf("remote log probe = %+v", probe)
+	}
+	if report.Verdict != SeverityWarning {
+		t.Fatalf("verdict = %s, want warning: %+v", report.Verdict, report.Findings)
+	}
+}
+
+type scriptedRemote struct{}
+
+func (r *scriptedRemote) Find(name string) (*servers.Server, error) {
+	server := servers.Server{Name: name, SSHChecks: true}
+	return &server, nil
+}
+
+func (r *scriptedRemote) RunCommand(_ context.Context, _ servers.Server, command string) (servers.CommandResult, error) {
+	switch {
+	case strings.Contains(command, "__HOP_HTTP_META__"):
+		return servers.CommandResult{Stdout: "ok\n__HOP_HTTP_META__200 0.125"}, nil
+	case strings.Contains(command, "tail -c"):
+		return servers.CommandResult{Stdout: "__HOP_FILE__/var/log/checkout/app.log\n" + time.Now().Format(time.RFC3339) + " INFO ready\n"}, nil
+	default:
+		return servers.CommandResult{ExitCode: 0}, nil
+	}
+}
 
 func TestAppLogKeywordsAcrossMultipleFiles(t *testing.T) {
 	dir := t.TempDir()

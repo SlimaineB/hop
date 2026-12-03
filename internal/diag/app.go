@@ -40,7 +40,7 @@ func (e *Engine) DiagnoseApp(ctx context.Context, app config.AppConfig) *Report 
 	for index, probe := range probes {
 		go func(index int, probe config.AppProbeConfig) {
 			defer wg.Done()
-			results[index] = runAppProbe(ctx, app, probe)
+			results[index] = e.runAppProbe(ctx, app, probe)
 		}(index, probe)
 	}
 	wg.Wait()
@@ -148,6 +148,7 @@ func AppFacts(app config.AppConfig, probes []ProbeResult) map[string]any {
 		"app.description":     app.Description,
 		"app.env":             app.Env,
 		"app.host":            app.Host,
+		"app.server":          app.Server,
 		"app.port":            app.Port,
 		"app.health_url":      app.HealthURL,
 		"app.health_type":     app.HealthType,
@@ -214,6 +215,7 @@ func appDiagnosticProbes(app config.AppConfig) []config.AppProbeConfig {
 	type probeTarget struct {
 		prefix       string
 		label        string
+		server       string
 		host         string
 		port         int
 		healthURL    string
@@ -244,6 +246,7 @@ func appDiagnosticProbes(app config.AppConfig) []config.AppProbeConfig {
 					Title:    title("health port"),
 					Type:     "tcp",
 					Severity: "critical",
+					Server:   target.server,
 					Host:     healthHost,
 					Port:     healthPort,
 					Timeout:  target.timeout,
@@ -256,6 +259,7 @@ func appDiagnosticProbes(app config.AppConfig) []config.AppProbeConfig {
 				Title:    title("health endpoint"),
 				Type:     "http",
 				Severity: "critical",
+				Server:   target.server,
 				URL:      target.healthURL,
 				Timeout:  target.timeout,
 				Expect:   config.DiagnosticExpect{StatusCodes: target.healthStatus},
@@ -268,6 +272,7 @@ func appDiagnosticProbes(app config.AppConfig) []config.AppProbeConfig {
 				Title:    title("metrics endpoint"),
 				Type:     "http",
 				Severity: "warning",
+				Server:   target.server,
 				URL:      target.metricsURL,
 				Timeout:  target.timeout,
 				Remedy:   "Check the metrics exporter or instrumentation endpoint.",
@@ -280,6 +285,7 @@ func appDiagnosticProbes(app config.AppConfig) []config.AppProbeConfig {
 				Title:    title(fmt.Sprintf("TCP port %d", target.port)),
 				Type:     "tcp",
 				Severity: "critical",
+				Server:   target.server,
 				Host:     target.host,
 				Port:     target.port,
 				Timeout:  target.timeout,
@@ -302,6 +308,7 @@ func appDiagnosticProbes(app config.AppConfig) []config.AppProbeConfig {
 				Title:    itemTitle,
 				Type:     "log",
 				Severity: "warning",
+				Server:   target.server,
 				Path:     path,
 				Pattern:  target.pattern,
 				Since:    target.since,
@@ -311,6 +318,7 @@ func appDiagnosticProbes(app config.AppConfig) []config.AppProbeConfig {
 		}
 	}
 	addTarget(probeTarget{
+		server:       app.Server,
 		host:         app.Host,
 		port:         app.Port,
 		healthURL:    app.HealthURL,
@@ -332,6 +340,7 @@ func appDiagnosticProbes(app config.AppConfig) []config.AppProbeConfig {
 		addTarget(probeTarget{
 			prefix:       prefix,
 			label:        component.Title,
+			server:       component.Server,
 			host:         component.Host,
 			port:         component.Port,
 			healthURL:    component.HealthURL,
@@ -398,6 +407,51 @@ func componentProbeTitle(component config.AppComponentConfig, title string) stri
 		return title
 	}
 	return label + " · " + title
+}
+
+func (e *Engine) runAppProbe(ctx context.Context, app config.AppConfig, probe config.AppProbeConfig) ProbeResult {
+	if config.IsLocalServer(probe.Server) {
+		return runAppProbe(ctx, app, probe)
+	}
+	result := ProbeResult{
+		ID:       probe.ID,
+		Title:    probe.Title,
+		Type:     probe.Type,
+		Severity: severityFromConfig(probe.Severity),
+	}
+	start := time.Now()
+	timeout := probe.Timeout.Get()
+	if timeout <= 0 {
+		timeout = 3 * time.Second
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	if e.remote == nil {
+		result.Error = "server " + probe.Server + " is configured but no SSH runner is available"
+		return result
+	}
+	server, err := e.remote.Find(probe.Server)
+	if err != nil {
+		result.Error = err.Error()
+		return result
+	}
+	switch probe.Type {
+	case "http", "https":
+		runRemoteHTTPProbe(probeCtx, probe, *server, e.remote, &result)
+	case "tcp":
+		runRemoteTCPProbe(probeCtx, probe, *server, e.remote, &result)
+	case "log":
+		runRemoteLogProbe(probeCtx, probe, *server, e.remote, &result)
+	case "command":
+		runRemoteCommandProbe(probeCtx, probe, *server, e.remote, &result)
+	default:
+		result.Error = "unsupported probe type " + probe.Type
+	}
+	result.Duration = time.Since(start)
+	if result.Error != "" {
+		result.OK = false
+	}
+	return result
 }
 
 func runAppProbe(ctx context.Context, app config.AppConfig, probe config.AppProbeConfig) ProbeResult {
@@ -622,10 +676,236 @@ func scanLogFile(ctx context.Context, path string, re, fatalRe *regexp.Regexp, c
 }
 
 func logMatchSummary(count, files int) string {
-	if files > 1 {
-		return fmt.Sprintf("%d matching log lines across %d files", count, files)
+	noun := "lines"
+	if count == 1 {
+		noun = "line"
 	}
-	return fmt.Sprintf("%d matching log lines", count)
+	if files > 1 {
+		return fmt.Sprintf("%d matching log %s across %d files", count, noun, files)
+	}
+	return fmt.Sprintf("%d matching log %s", count, noun)
+}
+
+func remoteShellQuote(value string) string {
+	return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'"
+}
+
+func runRemoteHTTPProbe(ctx context.Context, probe config.AppProbeConfig, server servers.Server, runner RemoteRunner, result *ProbeResult) {
+	if strings.TrimSpace(probe.URL) == "" {
+		result.Error = "http probe URL is empty"
+		return
+	}
+	start := time.Now()
+	timeout := probe.Timeout.Get()
+	if timeout <= 0 {
+		timeout = 3 * time.Second
+	}
+	seconds := int(timeout.Seconds())
+	if seconds < 1 {
+		seconds = 1
+	}
+	const marker = "__HOP_HTTP_META__"
+	command := fmt.Sprintf("curl -sS --max-time %d -w '\n%s%%{http_code} %%{time_total}' %s", seconds, marker, remoteShellQuote(probe.URL))
+	output, err := runner.RunCommand(ctx, server, command)
+	if err != nil {
+		result.Error = err.Error()
+		return
+	}
+	index := strings.LastIndex(output.Stdout, marker)
+	if index < 0 {
+		detail := strings.TrimSpace(output.Stderr)
+		if detail == "" {
+			detail = strings.TrimSpace(output.Stdout)
+		}
+		if detail == "" {
+			detail = fmt.Sprintf("remote curl exited %d", output.ExitCode)
+		}
+		result.Error = detail
+		return
+	}
+	body := strings.TrimSpace(strings.TrimSuffix(output.Stdout[:index], "\n"))
+	meta := strings.Fields(strings.TrimSpace(output.Stdout[index+len(marker):]))
+	if len(meta) == 0 {
+		result.Error = "remote curl returned no HTTP status"
+		return
+	}
+	code, err := strconv.Atoi(meta[0])
+	if err != nil || code == 0 {
+		detail := strings.TrimSpace(output.Stderr)
+		if detail == "" {
+			detail = "remote curl could not reach " + probe.URL
+		}
+		result.Error = detail
+		return
+	}
+	latency := time.Since(start)
+	if len(meta) > 1 {
+		if seconds, err := strconv.ParseFloat(meta[1], 64); err == nil && seconds >= 0 {
+			latency = time.Duration(seconds * float64(time.Second))
+		}
+	}
+	result.Summary = fmt.Sprintf("HTTP %d from %s in %s", code, server.Name, latency.Round(time.Millisecond))
+	if !httpStatusAllowed(code, probe.Expect.StatusCodes) {
+		result.Error = fmt.Sprintf("unexpected HTTP status %d from %s (want %s)", code, server.Name, expectedStatusText(probe.Expect.StatusCodes))
+		if body != "" {
+			result.Evidence = append(result.Evidence, "body: "+truncate(body, 400))
+		}
+		return
+	}
+	result.OK = true
+}
+
+func runRemoteTCPProbe(ctx context.Context, probe config.AppProbeConfig, server servers.Server, runner RemoteRunner, result *ProbeResult) {
+	host := strings.TrimSpace(probe.Host)
+	if host == "" {
+		host = "127.0.0.1"
+	}
+	port := probe.Port
+	if port <= 0 {
+		result.Error = "tcp probe port is empty"
+		return
+	}
+	timeout := probe.Timeout.Get()
+	if timeout <= 0 {
+		timeout = 3 * time.Second
+	}
+	seconds := int(timeout.Seconds())
+	if seconds < 1 {
+		seconds = 1
+	}
+	address := net.JoinHostPort(host, strconv.Itoa(port))
+	command := fmt.Sprintf("if command -v nc >/dev/null 2>&1; then nc -z -w %d %s %d; else bash -c 'exec 3<>/dev/tcp/%s/%d'; fi",
+		seconds, remoteShellQuote(host), port, host, port)
+	start := time.Now()
+	output, err := runner.RunCommand(ctx, server, command)
+	if err != nil {
+		result.Error = err.Error()
+		return
+	}
+	if output.ExitCode != 0 {
+		detail := strings.TrimSpace(output.Stderr)
+		if detail == "" {
+			detail = fmt.Sprintf("TCP %s closed from %s", address, server.Name)
+		}
+		result.Error = detail
+		return
+	}
+	result.OK = true
+	result.Summary = fmt.Sprintf("TCP %s open from %s in %s", address, server.Name, time.Since(start).Round(time.Millisecond))
+}
+
+func runRemoteLogProbe(ctx context.Context, probe config.AppProbeConfig, server servers.Server, runner RemoteRunner, result *ProbeResult) {
+	if strings.TrimSpace(probe.Path) == "" {
+		result.Error = "log path is empty"
+		return
+	}
+	pattern := probe.Pattern
+	if pattern == "" {
+		pattern = defaultAppLogPattern
+	}
+	re, err := regexp.Compile(pattern)
+	if err != nil {
+		result.Error = "invalid log pattern: " + err.Error()
+		return
+	}
+	fatalRe := regexp.MustCompile(`(?i)\b(fatal|panic|segfault|out of memory|oom)\b`)
+	cutoff := time.Time{}
+	if since := probe.Since.Get(); since > 0 {
+		cutoff = time.Now().Add(-since)
+	}
+	const marker = "__HOP_FILE__"
+	command := fmt.Sprintf(`sh -c 'for f in %s; do if [ -f "$f" ]; then printf "\n%s%%s\n" "$f"; tail -c %d -- "$f"; fi; done'`, probe.Path, marker, logTailBytes)
+	output, err := runner.RunCommand(ctx, server, command)
+	if err != nil {
+		result.Error = err.Error()
+		return
+	}
+	filesSeen := 0
+	currentFile := ""
+	matchCount := 0
+	matchedFiles := map[string]bool{}
+	matches := make([]string, 0, maxEvidence)
+	scanner := bufio.NewScanner(strings.NewReader(output.Stdout))
+	scanner.Buffer(make([]byte, 64*1024), 1024*1024)
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if strings.HasPrefix(line, marker) {
+			currentFile = strings.TrimPrefix(line, marker)
+			filesSeen++
+			continue
+		}
+		if !cutoff.IsZero() {
+			if stamp, ok := logLineTime(line); ok && stamp.Before(cutoff) {
+				continue
+			}
+		}
+		if !re.MatchString(line) {
+			continue
+		}
+		matchCount++
+		if currentFile != "" {
+			matchedFiles[currentFile] = true
+		}
+		if len(matches) < maxEvidence {
+			evidence := line
+			if currentFile != "" {
+				evidence = filepath.Base(currentFile) + ": " + line
+			}
+			matches = append(matches, truncate(evidence, 400))
+		}
+		if fatalRe.MatchString(line) {
+			result.Severity = SeverityCritical
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		result.Error = err.Error()
+		return
+	}
+	if filesSeen == 0 {
+		detail := strings.TrimSpace(output.Stderr)
+		if detail != "" {
+			result.Error = detail
+			return
+		}
+		result.Error = fmt.Sprintf("no log file matches %s on %s", probe.Path, server.Name)
+		return
+	}
+	result.Summary = logMatchSummary(matchCount, len(matchedFiles))
+	if matchCount == 0 {
+		result.OK = true
+		result.Summary = "no matching log line"
+		return
+	}
+	result.Error = result.Summary
+	result.Evidence = matches
+}
+
+func runRemoteCommandProbe(ctx context.Context, probe config.AppProbeConfig, server servers.Server, runner RemoteRunner, result *ProbeResult) {
+	start := time.Now()
+	output, err := runner.RunCommand(ctx, server, probe.Command)
+	latency := time.Since(start)
+	if err != nil {
+		result.Error = err.Error()
+		return
+	}
+	commandResult := servers.CommandResult{Stdout: output.Stdout, Stderr: output.Stderr, ExitCode: output.ExitCode}
+	var stdoutMatch *regexp.Regexp
+	if probe.Expect.StdoutMatches != "" {
+		re, err := regexp.Compile(probe.Expect.StdoutMatches)
+		if err != nil {
+			result.Error = "invalid stdout_matches: " + err.Error()
+			return
+		}
+		stdoutMatch = re
+	}
+	failures := commandFailures(probe.Expect, commandResult, stdoutMatch)
+	result.Summary = fmt.Sprintf("command exit %d from %s in %s", commandResult.ExitCode, server.Name, latency.Round(time.Millisecond))
+	if len(failures) > 0 {
+		result.Error = strings.Join(failures, "; ")
+		result.Evidence = append(result.Evidence, commandEvidence(commandResult)...)
+		return
+	}
+	result.OK = true
 }
 
 func runCommandProbe(ctx context.Context, probe config.AppProbeConfig, result *ProbeResult) {

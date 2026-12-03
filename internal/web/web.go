@@ -73,6 +73,7 @@ type Options struct {
 	Dashboard      *dashboard.Service
 	Apps           []config.AppConfig
 	Diagnostics    config.Diagnostics
+	Demo           bool
 }
 
 type Server struct {
@@ -152,6 +153,9 @@ func New(backend Backend, options Options) (*Server, error) {
 	if err != nil {
 		return nil, fmt.Errorf("diagnostics config: %w", err)
 	}
+	if options.Servers != nil {
+		diagEngine.SetRemote(options.Servers)
+	}
 	server = &Server{
 		backend:      backend,
 		options:      options,
@@ -189,6 +193,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/pod", s.handlePod)
 	s.mux.HandleFunc("/server", s.handleServer)
 	s.mux.HandleFunc("/servers", s.handleServers)
+	s.mux.HandleFunc("/connections", s.handleConnections)
 	s.mux.HandleFunc("/files", s.handleFiles)
 	s.mux.HandleFunc("/diagnostics", s.handleDiagnostics)
 	s.mux.HandleFunc("/app", s.handleApp)
@@ -213,6 +218,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/pod/diag", s.handleAPIPodDiag)
 	s.mux.HandleFunc("/api/pod/stats", s.handleAPIPodStats)
 	s.mux.HandleFunc("/api/pod/logs", s.handleAPIPodLogs)
+	s.mux.HandleFunc("/api/git/remote", s.handleAPIGitRemote)
+	s.mux.HandleFunc("/api/git/clone", s.handleAPIGitClone)
 	s.mux.HandleFunc("/api/servers", s.handleAPIServers)
 	s.mux.HandleFunc("/api/server", s.handleAPIServer)
 	s.mux.HandleFunc("/api/files/sources", s.handleAPIFilesSources)

@@ -399,7 +399,7 @@ func TestDiagnosticsEndpoints(t *testing.T) {
 	if page.Code != http.StatusOK {
 		t.Fatalf("page status = %d, body=%s", page.Code, page.Body.String())
 	}
-	for _, needle := range []string{"App", "diag-apps", "diag-search", "diag-filters", "diag-pagination", "diagnostics.js", `data-page-config="apps"`, `data-page-config-add="apps"`, "page-config.js"} {
+	for _, needle := range []string{"App", "diag-apps", "diag-search", "diag-filters", "diag-pagination", "diagnostics.js", `data-page-config="connections,apps"`, `data-page-config-add="apps"`, "page-config.js"} {
 		if !strings.Contains(page.Body.String(), needle) {
 			t.Fatalf("diagnostics page missing %q", needle)
 		}

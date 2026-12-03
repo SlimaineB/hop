@@ -206,6 +206,7 @@ func newDemoWebServer(runtime *demo.Runtime, configPath, contextName string, con
 		Dashboard:      runtime.Dashboard,
 		Apps:           cfg.Apps,
 		Diagnostics:    cfg.Diagnostics,
+		Demo:           true,
 	})
 }
 

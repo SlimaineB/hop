@@ -81,6 +81,8 @@ func (s *Server) testConfigItem(ctx context.Context, section string, item map[st
 		item = map[string]any{}
 	}
 	switch section {
+	case "connections":
+		return s.testServerConfig(ctx, item)
 	case "servers":
 		return s.testServerConfig(ctx, item)
 	case "apps":

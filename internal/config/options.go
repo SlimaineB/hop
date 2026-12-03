@@ -14,12 +14,13 @@ import (
 // OptionField describes one editable config field. Type is text, number, list
 // or bool. The same schema drives the web visual editor and the TUI settings.
 type OptionField struct {
-	Key         string `json:"key"`
-	Label       string `json:"label"`
-	Type        string `json:"type"`
-	Placeholder string `json:"placeholder,omitempty"`
-	Help        string `json:"help,omitempty"`
-	Required    bool   `json:"required,omitempty"`
+	Key         string   `json:"key"`
+	Label       string   `json:"label"`
+	Type        string   `json:"type"`
+	Placeholder string   `json:"placeholder,omitempty"`
+	Help        string   `json:"help,omitempty"`
+	Options     []string `json:"options,omitempty"`
+	Required    bool     `json:"required,omitempty"`
 }
 
 type OptionPreset struct {
@@ -50,11 +51,37 @@ type OptionSectionView struct {
 func OptionSections() []OptionSection {
 	return []OptionSection{
 		{
+			ID:          "connections",
+			Title:       "Connections",
+			Description: "Reusable SSH targets and credentials referenced by servers, apps, probes and commands. Declare a VM or login once, then use its name everywhere.",
+			Fields: []OptionField{
+				{Key: "name", Label: "Name", Type: "text", Placeholder: "prod-api", Required: true},
+				{Key: "type", Label: "Type", Type: "text", Placeholder: "ssh", Help: "ssh by default. Other types can carry shared credentials."},
+				{Key: "ssh", Label: "SSH alias", Type: "text", Placeholder: "prod-api"},
+				{Key: "host", Label: "Host", Type: "text", Placeholder: "10.0.0.10"},
+				{Key: "user", Label: "User", Type: "text", Placeholder: "ubuntu"},
+				{Key: "port", Label: "Port", Type: "number", Placeholder: "22"},
+				{Key: "proxy_jump", Label: "Bastion / proxy jump", Type: "text", Placeholder: "bastion or user@host:22"},
+				{Key: "ssh_config", Label: "SSH config path", Type: "text", Placeholder: "~/.ssh/config"},
+				{Key: "identity_file", Label: "SSH key path", Type: "text", Placeholder: "~/.ssh/id_ed25519"},
+				{Key: "env", Label: "Environment", Type: "text", Placeholder: "prod"},
+				{Key: "password", Label: "Password (literal)", Type: "text", Placeholder: "literal or $(command)", Help: "Avoid literals in shared configs. Prefer an environment variable or command."},
+				{Key: "password_env", Label: "Password env", Type: "text", Placeholder: "PROD_SSH_PASSWORD"},
+				{Key: "password_command", Label: "Password secret command", Type: "text", Placeholder: "op read op://prod/ssh/password"},
+				{Key: "password_field", Label: "Password field", Type: "text", Placeholder: "password or data.password", Help: "Extract a key from JSON, YAML or KEY=VALUE secret command output."},
+				{Key: "token", Label: "Token (literal)", Type: "text", Placeholder: "literal or $(command)"},
+				{Key: "token_env", Label: "Token env", Type: "text", Placeholder: "PROD_TOKEN"},
+				{Key: "token_command", Label: "Token secret command", Type: "text", Placeholder: "vault kv get -field=token secret/prod"},
+				{Key: "token_field", Label: "Token field", Type: "text", Placeholder: "token or data.token"},
+			},
+		},
+		{
 			ID:          "servers",
 			Title:       "Servers / VMs",
 			Description: "SSH inventory used by hop vm, hop ssh and file sources. Empty ssh_config or identity_file inherits the global default; a value is a per-VM override.",
 			Fields: []OptionField{
 				{Key: "name", Label: "Name", Type: "text", Placeholder: "prod-api-01", Required: true},
+				{Key: "connection", Label: "Reusable connection", Type: "text", Placeholder: "prod-ssh", Help: "Inherit host, user, port, key and proxy jump from a connection."},
 				{Key: "ssh", Label: "SSH alias", Type: "text", Placeholder: "prod-api-01"},
 				{Key: "identity_file", Label: "SSH key path", Type: "text", Placeholder: "~/.ssh/id_ed25519"},
 				{Key: "ssh_config", Label: "SSH config path", Type: "text", Placeholder: "~/.ssh/config"},
@@ -84,6 +111,7 @@ func OptionSections() []OptionSection {
 				{Key: "health_type", Label: "Health check type", Type: "text", Placeholder: "http or tcp"},
 				{Key: "health_status", Label: "Accepted HTTP codes", Type: "list", Placeholder: "200, 204, 401"},
 				{Key: "metrics_url", Label: "Metrics URL", Type: "text", Placeholder: "http://127.0.0.1:8080/metrics"},
+				{Key: "server", Label: "Server / VM (empty = local)", Type: "text", Placeholder: "local (empty) or prod-api-01", Help: "Run logs, commands and probes from this VM over SSH. Leave empty to run on the machine that runs hop."},
 				{Key: "log_path", Label: "Log path or glob", Type: "text", Placeholder: "/var/log/checkout/*.log"},
 				{Key: "log_paths", Label: "Additional log paths or globs", Type: "list", Placeholder: "/var/log/checkout/worker.log, /var/log/checkout/*.log"},
 				{Key: "log_keywords", Label: "Log keywords", Type: "list", Placeholder: "timeout, connection refused, OOM"},
@@ -176,6 +204,14 @@ func OptionSections() []OptionSection {
 			Title:       "Git roots",
 			Description: "Directories scanned by hop git for repositories.",
 			Immutable:   true,
+			Fields: []OptionField{
+				{Key: "name", Label: "Path", Type: "text", Placeholder: "~/dev", Required: true},
+			},
+		},
+		{
+			ID:          "git_clone",
+			Title:       "Git clone destination",
+			Description: "Base directory where hop git clones remote projects. The provider project path is appended below it.",
 			Fields: []OptionField{
 				{Key: "name", Label: "Path", Type: "text", Placeholder: "~/dev", Required: true},
 			},
@@ -363,12 +399,31 @@ func LoadOptionSections(configPath string) ([]OptionSectionView, error) {
 	}
 	sections := OptionSections()
 	out := make([]OptionSectionView, 0, len(sections))
+	serverNames := make([]string, 0, len(cfg.Servers)+len(cfg.Connections))
+	for _, connection := range cfg.Connections {
+		if name := strings.TrimSpace(connection.Name); name != "" {
+			serverNames = append(serverNames, name)
+		}
+	}
+	for _, server := range cfg.Servers {
+		if name := strings.TrimSpace(server.Name); name != "" {
+			serverNames = append(serverNames, name)
+		}
+	}
+	sort.Strings(serverNames)
 	for _, section := range sections {
 		if section.ID == "servers" {
 			applySSHPlaceholders(&section, cfg)
 		}
+		if section.ID == "apps" {
+			applyServerOptions(&section, serverNames)
+		}
 		view := OptionSectionView{OptionSection: section}
 		switch section.ID {
+		case "connections":
+			for _, item := range cfg.Connections {
+				view.Items = append(view.Items, OptionItem{Name: item.Name, Values: optionMap(item)})
+			}
 		case "servers":
 			for _, item := range cfg.Servers {
 				view.Items = append(view.Items, OptionItem{Name: item.Name, Values: optionMap(item)})
@@ -396,6 +451,10 @@ func LoadOptionSections(configPath string) ([]OptionSectionView, error) {
 			}
 		case "git_roots":
 			for _, root := range cfg.Git.Roots {
+				view.Items = append(view.Items, OptionItem{Name: root, Values: map[string]any{"name": root}})
+			}
+		case "git_clone":
+			if root := strings.TrimSpace(cfg.Git.CloneRoot); root != "" {
 				view.Items = append(view.Items, OptionItem{Name: root, Values: map[string]any{"name": root}})
 			}
 		case "git_repos":
@@ -456,6 +515,11 @@ func SaveOptionItem(configPath, section string, item map[string]any) (string, er
 	}
 	var err error
 	switch section {
+	case "connections":
+		var entry ConnectionConfig
+		if err = fromOptionMap(item, &entry); err == nil {
+			_, err = UpsertConnection(configPath, entry)
+		}
 	case "servers":
 		var entry ServerConfig
 		if err = fromOptionMap(item, &entry); err == nil {
@@ -486,6 +550,8 @@ func SaveOptionItem(configPath, section string, item map[string]any) (string, er
 		}
 	case "git_roots":
 		_, err = AddGitPath(configPath, name, true)
+	case "git_clone":
+		_, err = SetGitCloneRoot(configPath, name)
 	case "git_repos":
 		_, err = AddGitPath(configPath, name, false)
 	case "kubeconfigs":
@@ -538,6 +604,8 @@ func DeleteOptionItem(configPath, section, name string) (string, error) {
 	}
 	var err error
 	switch section {
+	case "connections":
+		_, err = RemoveConnection(configPath, name)
 	case "servers":
 		_, err = RemoveServer(configPath, name)
 	case "apps":
@@ -550,6 +618,8 @@ func DeleteOptionItem(configPath, section, name string) (string, error) {
 		_, err = RemoveLogin(configPath, name)
 	case "git_roots":
 		_, err = RemoveGitPath(configPath, name, true)
+	case "git_clone":
+		_, err = SetGitCloneRoot(configPath, "")
 	case "git_repos":
 		_, err = RemoveGitPath(configPath, name, false)
 	case "kubeconfigs":
@@ -590,6 +660,17 @@ func existingOptionItem(configPath, section, name string) map[string]any {
 		}
 	}
 	return nil
+}
+
+func applyServerOptions(section *OptionSection, names []string) {
+	for i := range section.Fields {
+		if section.Fields[i].Key == "server" {
+			section.Fields[i].Options = append([]string(nil), names...)
+			if len(names) > 0 {
+				section.Fields[i].Placeholder = "local (empty) or " + names[0]
+			}
+		}
+	}
 }
 
 func applySSHPlaceholders(section *OptionSection, cfg *Config) {

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -216,7 +215,7 @@ Use --table or --json for non-interactive output.`,
 			}
 			if len(hits) > 0 {
 				writer := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
-				fmt.Fprintln(writer, "NAME\tBRANCH\tSTATE\tCOMMIT\tSUBJECT\tPROVIDER\tPATH")
+				fmt.Fprintln(writer, "NAME\tBRANCH\tSTATE\tLANGUAGE\tLOC\tCOMMIT\tSUBJECT\tPROVIDER\tPATH")
 				for _, hit := range hits {
 					state := "clean"
 					if hit.Repo.Dirty {
@@ -228,8 +227,9 @@ Use --table or --json for non-interactive output.`,
 					if hit.Repo.Behind > 0 {
 						state += fmt.Sprintf(" -%d", hit.Repo.Behind)
 					}
-					fmt.Fprintf(writer, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
-						hit.Repo.Name, dash(hit.Repo.Branch), state, dash(hit.Repo.CommitShort),
+					language, loc := repoStats(hit.Repo)
+					fmt.Fprintf(writer, "%s\t%s\t%s\t%s\t%d\t%s\t%s\t%s\t%s\n",
+						hit.Repo.Name, dash(hit.Repo.Branch), state, language, loc, dash(hit.Repo.CommitShort),
 						dash(hit.Repo.Subject), dash(hit.Repo.Provider), hit.Repo.Path)
 				}
 				if err := writer.Flush(); err != nil {
@@ -265,19 +265,17 @@ Use --table or --json for non-interactive output.`,
 					fmt.Fprintln(out)
 				}
 				writer := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
-				fmt.Fprintln(writer, "NAME\tPATH\tVISIBILITY\tUPDATED\tLOCAL\tCLONE")
+				fmt.Fprintln(writer, "NAME\tPROJECT\tVISIBILITY\tUPDATED\tSTATUS\tPATH")
 				for _, project := range remoteHits {
-					clone := project.SSHURLToRepo
-					if clone == "" {
-						clone = project.HTTPURLToRepo
-					}
-					local := project.LocalPath
-					if local == "" {
-						local = "-"
+					status := "not cloned"
+					path := repos.CloneDestination(cfg.Git.CloneRoot, cfg.Git.Roots, project.PathWithNamespace)
+					if project.LocalPath != "" {
+						status = "cloned"
+						path = project.LocalPath
 					}
 					fmt.Fprintf(writer, "%s\t%s\t%s\t%s\t%s\t%s\n",
 						project.Name, project.PathWithNamespace, dash(project.Visibility),
-						dash(shortTimestamp(project.LastActivityAt)), local, dash(clone))
+						dash(shortTimestamp(project.LastActivityAt)), status, dash(path))
 				}
 				if err := writer.Flush(); err != nil {
 					return err
@@ -313,7 +311,7 @@ func (a *App) runReposTUI(initial string) error {
 		}
 		if service.RemoteEnabled() {
 			projects, _ := service.SearchRemote(ctx, "", 200)
-			items = append(items, remoteProjectItems(projects, cfg.Git.Roots)...)
+			items = append(items, remoteProjectItems(projects, cfg.Git.Roots, cfg.Git.CloneRoot)...)
 			groups, _ := service.SearchRemoteGroups(ctx, "", 100)
 			items = append(items, remoteGroupItems(groups)...)
 		}
@@ -369,7 +367,7 @@ func (a *App) runReposTUI(initial string) error {
 			if err != nil {
 				return nil, err
 			}
-			return remoteProjectItems(projects, cfg.Git.Roots), nil
+			return remoteProjectItems(projects, cfg.Git.Roots, cfg.Git.CloneRoot), nil
 		},
 		RemoteSearch: func(query string) ([]tui.RepoItem, error) {
 			cfg, _, err := config.Load(a.resolvedConfigPath())
@@ -388,7 +386,7 @@ func (a *App) runReposTUI(initial string) error {
 				return nil, projectErr
 			}
 			items := remoteGroupItems(groups)
-			items = append(items, remoteProjectItems(projects, cfg.Git.Roots)...)
+			items = append(items, remoteProjectItems(projects, cfg.Git.Roots, cfg.Git.CloneRoot)...)
 			return items, nil
 		},
 		SaveProvider: func(name string, provider config.ProviderConfig) error {
@@ -418,29 +416,43 @@ func repoItems(hits []repos.Hit) []tui.RepoItem {
 		if url == "" {
 			url = repo.Links.Repo
 		}
+		language, loc := repoStats(repo)
 		items = append(items, tui.RepoItem{
-			Name:     repo.Name,
-			Path:     repo.Path,
-			Branch:   repo.Branch,
-			State:    state,
-			Commit:   repo.CommitShort,
-			Subject:  repo.Subject,
-			Provider: repo.Provider,
-			WebURL:   url,
-			Remote:   repo.Remote,
+			Name:      repo.Name,
+			Path:      repo.Path,
+			Branch:    repo.Branch,
+			State:     state,
+			Commit:    repo.CommitShort,
+			Subject:   repo.Subject,
+			Provider:  repo.Provider,
+			WebURL:    url,
+			Remote:    repo.Remote,
+			Language:  language,
+			CodeLines: loc,
 		})
 	}
 	return items
 }
 
-func remoteProjectItems(projects []repos.RemoteProject, roots []string) []tui.RepoItem {
+func repoStats(repo repos.Repo) (string, int) {
+	if repo.CodeStats == nil || repo.CodeStats.Code == 0 {
+		return "—", 0
+	}
+	language := "—"
+	if len(repo.CodeStats.Languages) > 0 {
+		language = repo.CodeStats.Languages[0].Name
+	}
+	return language, repo.CodeStats.Code
+}
+
+func remoteProjectItems(projects []repos.RemoteProject, roots []string, cloneRoot string) []tui.RepoItem {
 	items := make([]tui.RepoItem, 0, len(projects))
 	for _, project := range projects {
 		clone := project.SSHURLToRepo
 		if clone == "" {
 			clone = project.HTTPURLToRepo
 		}
-		state := "remote"
+		state := "not cloned"
 		if project.LocalPath != "" {
 			state = "cloned"
 		}
@@ -456,7 +468,7 @@ func remoteProjectItems(projects []repos.RemoteProject, roots []string) []tui.Re
 			RemoteProject: true,
 			CloneURL:      clone,
 			LocalPath:     project.LocalPath,
-			ClonePath:     cloneDestination(roots, project.PathWithNamespace),
+			ClonePath:     repos.CloneDestination(cloneRoot, roots, project.PathWithNamespace),
 		})
 	}
 	return items
@@ -476,23 +488,6 @@ func remoteGroupItems(groups []repos.RemoteGroup) []tui.RepoItem {
 		})
 	}
 	return items
-}
-
-func cloneDestination(roots []string, pathWithNamespace string) string {
-	base := ""
-	if len(roots) > 0 {
-		base = strings.TrimSpace(config.ExpandPath(roots[0]))
-	}
-	if base == "" {
-		if home, err := os.UserHomeDir(); err == nil {
-			base = home
-		}
-	}
-	path := filepath.FromSlash(strings.Trim(strings.TrimSpace(pathWithNamespace), "/"))
-	if base == "" {
-		return path
-	}
-	return filepath.Join(base, path)
 }
 
 func (a *App) removeGitPath(path string) error {

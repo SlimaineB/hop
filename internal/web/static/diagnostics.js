@@ -20,15 +20,18 @@
     return Math.max(5, Math.min(12, Math.floor((height - 320) / 50)));
   }
 
-  function tone(severity) {
-    if (severity === "critical") return "err";
-    if (severity === "warning") return "warn";
-    return "ok";
+  function healthFor(verdict) {
+    if (verdict === "critical") return { tone: "err", key: "down", label: "Down", hint: "At least one critical probe failed" };
+    if (verdict === "warning") return { tone: "warn", key: "degraded", label: "Degraded", hint: "Some probes are not passing" };
+    return { tone: "ok", key: "healthy", label: "Healthy", hint: "All probes are passing" };
   }
 
-  function verdictLabel(verdict) {
-    if (!verdict || verdict === "info") return "healthy";
-    return verdict;
+  function healthBadge(verdict) {
+    const health = healthFor(verdict);
+    return '<span class="diag-health health-' + health.key + '" title="' + h(health.hint) + '">' +
+      '<span class="diag-health-dot" aria-hidden="true"></span>' +
+      '<span>' + h(health.label) + '</span>' +
+      '</span>';
   }
 
   function duration(ns) {
@@ -108,11 +111,12 @@
     const probeOK = probes.filter(function (probe) { return probe.ok; }).length;
     const percent = probes.length ? Math.round(probeOK * 100 / probes.length) : 0;
     const verdict = report.verdict || "info";
+    const health = healthFor(verdict);
     const signal = report.summary || meta.description || "—";
     const finding = findings[0];
     const links = (meta.links || []).length;
     const foot = [report.env || "app", links ? links + " link" + (links === 1 ? "" : "s") : ""].filter(Boolean).join(" · ");
-    return '<a class="diag-row sev-' + h(verdict) + '" href="/app?name=' + encodeURIComponent(report.target) + '" title="Open ' + h(report.target) + ' portal">' +
+    return '<a class="diag-row sev-' + h(verdict) + ' health-' + health.key + '" href="/app?name=' + encodeURIComponent(report.target) + '" title="Open ' + h(report.target) + ' portal">' +
       '<span class="diag-row-app">' +
         appIcon(meta.icon, "diag-row-icon") +
         '<span class="diag-row-name"><b>' + h(meta.title || report.target) + '</b><small>' + h(foot) + '</small></span>' +
@@ -121,7 +125,7 @@
       '<span class="diag-row-probes"><span class="diag-probe-meter"><i class="' + (probeOK === probes.length ? "ok" : "warn") + '" style="width:' + percent + '%"></i></span><small>' + probeOK + '/' + probes.length + '</small></span>' +
       '<span class="diag-row-count ' + (findings.length ? "has" : "") + '">' + findings.length + '</span>' +
       '<span class="diag-row-time">' + h(duration(report.duration_ns)) + '</span>' +
-      '<span class="diag-row-verdict"><span class="pill ' + tone(verdict) + '">' + h(verdictLabel(verdict)) + '</span></span>' +
+      '<span class="diag-row-health">' + healthBadge(verdict) + '</span>' +
       '<span class="diag-row-chevron" aria-hidden="true">→</span>' +
       '</a>';
   }
@@ -142,7 +146,8 @@
     if (!updated || !state.data) return;
     const critical = apps.filter(function (app) { return app.verdict === "critical"; }).length;
     const warning = apps.filter(function (app) { return app.verdict === "warning"; }).length;
-    updated.textContent = apps.length + " apps · " + critical + " critical · " + warning + " warning · " + duration(state.data.duration) + " · " + formatTime(state.data.checked_at);
+    const healthy = apps.length - critical - warning;
+    updated.textContent = healthy + " healthy · " + warning + " degraded · " + critical + " down · " + duration(state.data.duration) + " · " + formatTime(state.data.checked_at);
   }
 
   function pagerItems(current, total) {

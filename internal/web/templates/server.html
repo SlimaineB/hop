@@ -28,7 +28,7 @@
     </div>
   </div>
   <div class="pod-quick">
-    {{if eq .Source "config"}}<button class="button ghost config-action" type="button" data-page-config="servers,cloud_vms" data-page-config-name="{{.Name}}" data-page-config-title="Servers &amp; VMs">Configure</button>{{end}}
+    {{if eq .Source "config"}}<button class="button ghost config-action" type="button" data-page-config="connections,servers,cloud_vms" data-page-config-name="{{.Name}}" data-page-config-title="Servers &amp; VMs">Configure</button>{{end}}
     <button class="button" type="button" data-copy="{{$.SSHCommand}}">Copy SSH</button>
     {{if .MetricsURL}}<a class="button ghost" href="{{safeURL .MetricsURL}}" target="_blank" rel="noopener">Metrics</a>{{end}}
     {{if .HealthURL}}<a class="button ghost" href="{{safeURL .HealthURL}}" target="_blank" rel="noopener">Health</a>{{end}}

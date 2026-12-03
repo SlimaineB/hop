@@ -1,5 +1,6 @@
 {{define "index.html"}}
 {{template "head" .}}
+{{if eq .Source "repos"}}<link rel="stylesheet" href="/static/git.css">{{end}}
 {{if .ShowProviders}}<script type="application/json" id="provider-data">{{json .Providers}}</script>{{end}}
 <section class="page-head">
   <div class="page-head-main">
@@ -73,6 +74,25 @@
 
 <section class="context-pills" id="context-pills" hidden aria-label="Contexts"></section>
 
+{{if eq .Source "repos"}}
+<section class="git-remote" id="git-remote" aria-label="Remote Git projects">
+  <div class="results-head">
+    <div>
+      <h2>Remote projects</h2>
+      <span class="result-count" id="git-remote-count">—</span>
+    </div>
+    <div class="results-actions">
+      <span class="git-remote-status" id="git-remote-status">checking providers…</span>
+      <button id="git-remote-refresh" class="ghost" type="button">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-2.6-6.4"></path><path d="M21 3v6h-6"></path></svg>
+        Search remote
+      </button>
+    </div>
+  </div>
+  <div class="git-remote-body" id="git-remote-body"><div class="dash-loading">Loading remote projects…</div></div>
+</section>
+{{end}}
+
 <section class="results">
   <div class="results-head">
     <div>
@@ -145,5 +165,6 @@
   </form>
 </div>
 {{end}}
+{{if eq .Source "repos"}}<script src="/static/git.js" defer></script>{{end}}
 {{template "foot" .}}
 {{end}}

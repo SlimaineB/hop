@@ -28,6 +28,8 @@ type RepoItem struct {
 	CloneURL      string
 	LocalPath     string
 	ClonePath     string
+	Language      string
+	CodeLines     int
 }
 
 // RepoOptions wires the repository manager to the CLI.
@@ -893,10 +895,10 @@ func (m ReposModel) listView(width, height int) string {
 			meta = "group"
 		case item.RemoteProject && item.LocalPath != "":
 			badge = styleOK.Render("✓")
-			meta = "cloned"
+			meta = "cloned · " + item.LocalPath
 		case item.RemoteProject:
 			badge = styleQuery.Render("↗")
-			meta = "remote"
+			meta = "not cloned · " + item.ClonePath
 		case item.Branch != "":
 			meta = item.Branch
 		case item.State != "":
@@ -953,25 +955,36 @@ func (m ReposModel) previewView(width, height int) string {
 			styleDim.Render("enter expands the group into projects"),
 		)
 	case item.RemoteProject:
+		status := "not cloned"
+		path := item.ClonePath
+		if item.LocalPath != "" {
+			status = "cloned"
+			path = item.LocalPath
+		}
 		lines = append(lines,
 			styleSection.Render("REMOTE"),
 			styleMuted.Render("project ")+dashTUI(item.Path),
+			styleMuted.Render("status  ")+dashTUI(status),
+			styleMuted.Render("path    ")+dashTUI(path),
 			styleMuted.Render("web     ")+dashTUI(item.WebURL),
 			styleMuted.Render("clone   ")+dashTUI(item.CloneURL),
 			styleMuted.Render("branch  ")+dashTUI(item.Branch),
 			styleMuted.Render("provider ")+dashTUI(item.Provider),
 		)
 		if item.LocalPath != "" {
-			lines = append(lines, styleMuted.Render("local   ")+dashTUI(item.LocalPath))
+			lines = append(lines, "", styleDim.Render("enter opens · y copies the local path · O opens the folder"))
+		} else {
+			lines = append(lines, "", styleDim.Render("enter opens · c clones to "+path+" · y copies the clone URL"))
 		}
-		lines = append(lines, "", styleDim.Render("enter opens · c clones · y copies the clone URL"))
 	default:
 		lines = append(lines,
 			styleSection.Render("LOCAL"),
-			styleMuted.Render("path    ")+dashTUI(item.Path),
-			styleMuted.Render("branch  ")+dashTUI(item.Branch),
-			styleMuted.Render("state   ")+dashTUI(item.State),
-			styleMuted.Render("commit  ")+dashTUI(item.Commit),
+			styleMuted.Render("path     ")+dashTUI(item.Path),
+			styleMuted.Render("branch   ")+dashTUI(item.Branch),
+			styleMuted.Render("state    ")+dashTUI(item.State),
+			styleMuted.Render("commit   ")+dashTUI(item.Commit),
+			styleMuted.Render("language ")+dashTUI(item.Language),
+			styleMuted.Render("loc      ")+dashTUI(fmt.Sprintf("%d", item.CodeLines)),
 		)
 		if item.Subject != "" {
 			lines = append(lines, styleMuted.Render("subject ")+clip(item.Subject, max(8, width-12)))

@@ -1,11 +1,13 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -27,6 +29,7 @@ type diagnosticAppMeta struct {
 	Title        string                       `json:"title"`
 	Description  string                       `json:"description,omitempty"`
 	Env          string                       `json:"env,omitempty"`
+	Server       string                       `json:"server,omitempty"`
 	Tags         []string                     `json:"tags,omitempty"`
 	Servers      []string                     `json:"servers,omitempty"`
 	Kubernetes   []config.AppKubeTargetConfig `json:"kubernetes,omitempty"`
@@ -82,6 +85,7 @@ func (s *Server) handleAPIDiagnosticsApps(w http.ResponseWriter, r *http.Request
 			Title:        app.Title,
 			Description:  app.Description,
 			Env:          app.Env,
+			Server:       app.Server,
 			Tags:         app.Tags,
 			Servers:      app.Servers,
 			Kubernetes:   app.Kubernetes,
@@ -131,6 +135,7 @@ func (s *Server) handleAPIDiagnosticsAppLog(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	files := app.LogFiles()
+	serverName := app.Server
 	componentName := ""
 	if raw := strings.TrimSpace(r.URL.Query().Get("component")); raw != "" {
 		componentIndex, err := strconv.Atoi(raw)
@@ -144,6 +149,7 @@ func (s *Server) handleAPIDiagnosticsAppLog(w http.ResponseWriter, r *http.Reque
 		}
 		component := app.Components[componentIndex]
 		files = component.LogFiles()
+		serverName = component.Server
 		componentName = component.Name
 	}
 	index, err := strconv.Atoi(strings.TrimSpace(r.URL.Query().Get("path")))
@@ -152,6 +158,44 @@ func (s *Server) handleAPIDiagnosticsAppLog(w http.ResponseWriter, r *http.Reque
 	}
 	if index < 0 || index >= len(files) {
 		writeError(w, http.StatusNotFound, errText("log path not found"))
+		return
+	}
+	const tailBytes = 256 * 1024
+	if !config.IsLocalServer(serverName) {
+		if s.options.Servers == nil {
+			writeError(w, http.StatusBadGateway, errText("server SSH runner is not available"))
+			return
+		}
+		command := fmt.Sprintf("sh -c 'tail -c %d -- %s'", tailBytes, files[index])
+		invocation, err := s.options.Servers.SSHInvocation(r.Context(), serverName, command)
+		if err != nil {
+			writeError(w, http.StatusBadGateway, err)
+			return
+		}
+		cmd := exec.CommandContext(r.Context(), invocation.Program, invocation.Args...)
+		if len(invocation.Env) > 0 {
+			cmd.Env = invocation.Env
+		}
+		var stderr bytes.Buffer
+		cmd.Stderr = &stderr
+		output, err := cmd.Output()
+		if err != nil {
+			detail := strings.TrimSpace(stderr.String())
+			if detail == "" {
+				detail = err.Error()
+			}
+			writeError(w, http.StatusBadGateway, errText(detail))
+			return
+		}
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Hop-Log-Path", files[index])
+		w.Header().Set("X-Hop-Log-Server", serverName)
+		if componentName != "" {
+			w.Header().Set("X-Hop-Log-Component", componentName)
+		}
+		w.Header().Set("Content-Disposition", fmt.Sprintf("inline; filename=%q", filepath.Base(files[index])))
+		_, _ = w.Write(output)
 		return
 	}
 	matches, err := config.ExpandLogFiles([]string{files[index]})
@@ -175,7 +219,6 @@ func (s *Server) handleAPIDiagnosticsAppLog(w http.ResponseWriter, r *http.Reque
 		writeError(w, http.StatusBadGateway, err)
 		return
 	}
-	const tailBytes = 256 * 1024
 	if info.Size() > tailBytes {
 		if _, err := file.Seek(info.Size()-tailBytes, io.SeekStart); err != nil {
 			writeError(w, http.StatusBadGateway, err)

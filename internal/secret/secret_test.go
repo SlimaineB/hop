@@ -34,6 +34,38 @@ func TestResolvePrecedence(t *testing.T) {
 	}
 }
 
+func TestResolveFieldFromStructuredSecret(t *testing.T) {
+	cases := []struct {
+		name  string
+		value string
+		field string
+		want  string
+	}{
+		{name: "json", value: `{"username":"deploy","password":"s3cret"}`, field: "password", want: "s3cret"},
+		{name: "json nested", value: `{"data":{"token":"tok-1"}}`, field: "data.token", want: "tok-1"},
+		{name: "yaml", value: "user: deploy\npassword: yaml-secret\n", field: "password", want: "yaml-secret"},
+		{name: "key value lines", value: "username=deploy\npassword=kv-secret\n", field: "password", want: "kv-secret"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			value, err := Resolve(context.Background(), Spec{Literal: tc.value, Field: tc.field})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if value != tc.want {
+				t.Fatalf("value = %q, want %q", value, tc.want)
+			}
+		})
+	}
+}
+
+func TestResolveFieldNotFound(t *testing.T) {
+	_, err := Resolve(context.Background(), Spec{Literal: `{"username":"deploy"}`, Field: "password"})
+	if err == nil || !strings.Contains(err.Error(), "password") {
+		t.Fatalf("err = %v, want missing field", err)
+	}
+}
+
 func TestResolveCommandFailure(t *testing.T) {
 	_, err := Resolve(context.Background(), Spec{Command: "echo nope >&2; exit 3"})
 	if err == nil || !strings.Contains(err.Error(), "nope") {

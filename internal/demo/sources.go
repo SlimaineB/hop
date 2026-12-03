@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/SlimaineB/hop/internal/codecount"
 	"github.com/SlimaineB/hop/internal/plugin"
 	"github.com/SlimaineB/hop/internal/providers"
 	containerregistry "github.com/SlimaineB/hop/internal/registry"
@@ -137,6 +138,7 @@ func repoItem(name, path, branch, subject, state, version, web string) plugin.It
 		Name: name, Path: path, Branch: branch, Provider: "gitlab", WebURL: web,
 		Commit: "9f3c2a1e7b8d", CommitShort: "9f3c2a1", Subject: subject, Author: "demo",
 		CommittedAt: time.Now().Add(-37 * time.Minute), Dirty: state != "clean", Changed: changed,
+		CodeStats: demoCodeStats(name),
 		Links: repos.Links{
 			Repo: web, Branch: web + "/-/tree/" + branch, Commit: web + "/-/commit/9f3c2a1e7b8d",
 			MergeRequests: web + "/-/merge_requests", NewMergeRequest: web + "/-/merge_requests/new",
@@ -148,6 +150,48 @@ func repoItem(name, path, branch, subject, state, version, web string) plugin.It
 		Meta:    map[string]string{"branch": branch, "version": version, "commit": repo.CommitShort},
 		Payload: repos.Hit{Repo: repo, Score: 1, Percent: 92},
 	}
+}
+
+func demoCodeStats(name string) *codecount.Stats {
+	values := map[string][]codecount.LanguageStats{
+		"checkout-api": {
+			{Name: "Go", Files: 84, Code: 18420, Comments: 1320, Blanks: 2410},
+			{Name: "SQL", Files: 12, Code: 860, Comments: 90, Blanks: 140},
+			{Name: "YAML", Files: 9, Code: 410, Comments: 40, Blanks: 70},
+		},
+		"checkout-web": {
+			{Name: "TypeScript", Files: 142, Code: 24310, Comments: 1810, Blanks: 3120},
+			{Name: "CSS", Files: 31, Code: 4120, Comments: 210, Blanks: 540},
+		},
+		"payments-api": {
+			{Name: "Go", Files: 63, Code: 12740, Comments: 980, Blanks: 1760},
+			{Name: "SQL", Files: 18, Code: 1320, Comments: 140, Blanks: 210},
+		},
+		"platform-infra": {
+			{Name: "Terraform", Files: 44, Code: 3120, Comments: 260, Blanks: 480},
+			{Name: "YAML", Files: 38, Code: 1840, Comments: 170, Blanks: 290},
+		},
+		"hop": {
+			{Name: "Go", Files: 118, Code: 32760, Comments: 2140, Blanks: 4380},
+			{Name: "JavaScript", Files: 24, Code: 18420, Comments: 990, Blanks: 2460},
+			{Name: "Markdown", Files: 12, Code: 2860, Comments: 80, Blanks: 920},
+		},
+	}
+	languages := values[name]
+	if len(languages) == 0 {
+		return nil
+	}
+	stats := &codecount.Stats{}
+	for _, item := range languages {
+		item.Total = item.Code + item.Comments + item.Blanks
+		stats.Files += item.Files
+		stats.Code += item.Code
+		stats.Comments += item.Comments
+		stats.Blanks += item.Blanks
+		stats.Total += item.Total
+		stats.Languages = append(stats.Languages, item)
+	}
+	return stats
 }
 
 func packageItem(host, repository, provider string, tags ...string) plugin.Item {

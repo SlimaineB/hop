@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/SlimaineB/hop/internal/codecount"
 	"github.com/SlimaineB/hop/internal/config"
 
 	"github.com/SlimaineB/hop/internal/search"
@@ -32,23 +33,24 @@ type Links struct {
 }
 
 type Repo struct {
-	Name        string    `json:"name"`
-	Path        string    `json:"path"`
-	Branch      string    `json:"branch,omitempty"`
-	Provider    string    `json:"provider,omitempty"`
-	Remote      string    `json:"remote,omitempty"`
-	WebURL      string    `json:"web_url,omitempty"`
-	Commit      string    `json:"commit,omitempty"`
-	CommitShort string    `json:"commit_short,omitempty"`
-	Subject     string    `json:"subject,omitempty"`
-	Author      string    `json:"author,omitempty"`
-	CommittedAt time.Time `json:"committed_at,omitempty"`
-	Dirty       bool      `json:"dirty,omitempty"`
-	Changed     int       `json:"changed,omitempty"`
-	Ahead       int       `json:"ahead,omitempty"`
-	Behind      int       `json:"behind,omitempty"`
-	Upstream    string    `json:"upstream,omitempty"`
-	Links       Links     `json:"links"`
+	Name        string           `json:"name"`
+	Path        string           `json:"path"`
+	Branch      string           `json:"branch,omitempty"`
+	Provider    string           `json:"provider,omitempty"`
+	Remote      string           `json:"remote,omitempty"`
+	WebURL      string           `json:"web_url,omitempty"`
+	Commit      string           `json:"commit,omitempty"`
+	CommitShort string           `json:"commit_short,omitempty"`
+	Subject     string           `json:"subject,omitempty"`
+	Author      string           `json:"author,omitempty"`
+	CommittedAt time.Time        `json:"committed_at,omitempty"`
+	Dirty       bool             `json:"dirty,omitempty"`
+	Changed     int              `json:"changed,omitempty"`
+	Ahead       int              `json:"ahead,omitempty"`
+	Behind      int              `json:"behind,omitempty"`
+	Upstream    string           `json:"upstream,omitempty"`
+	Links       Links            `json:"links"`
+	CodeStats   *codecount.Stats `json:"code_stats,omitempty"`
 }
 
 type Hit struct {
@@ -336,6 +338,9 @@ func (s *Service) load(ctx context.Context, dir string) (Repo, error) {
 		repo.WebURL = repo.Remote
 	}
 	repo.Links.Repo = repo.WebURL
+	if stats, statsErr := codecount.Scan(dir); statsErr == nil && stats.Files > 0 {
+		repo.CodeStats = &stats
+	}
 	return repo, nil
 }
 

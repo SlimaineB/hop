@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/SlimaineB/hop/internal/config"
 )
 
 const defaultAppCommandTimeout = 5 * time.Minute
@@ -99,6 +101,25 @@ func (s *Server) handleAPIAppCommand(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), timeout)
 	defer cancel()
 
+	var cmd *exec.Cmd
+	if config.IsLocalServer(command.Server) {
+		cmd = exec.CommandContext(ctx, "sh", "-c", command.Command)
+	} else {
+		if s.options.Servers == nil {
+			writeError(w, http.StatusBadGateway, errText("server SSH runner is not available"))
+			return
+		}
+		invocation, err := s.options.Servers.SSHInvocation(ctx, command.Server, command.Command)
+		if err != nil {
+			writeError(w, http.StatusBadGateway, err)
+			return
+		}
+		cmd = exec.CommandContext(ctx, invocation.Program, invocation.Args...)
+		if len(invocation.Env) > 0 {
+			cmd.Env = invocation.Env
+		}
+	}
+
 	w.Header().Set("Content-Type", "application/x-ndjson")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Accel-Buffering", "no")
@@ -110,10 +131,9 @@ func (s *Server) handleAPIAppCommand(w http.ResponseWriter, r *http.Request) {
 		"type":    "start",
 		"name":    command.Name,
 		"command": command.Command,
+		"server":  command.Server,
 		"timeout": timeout.String(),
 	})
-
-	cmd := exec.CommandContext(ctx, "sh", "-c", command.Command)
 	configureAppCommand(cmd)
 	cmd.Stdout = stream
 	cmd.Stderr = stream

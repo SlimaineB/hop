@@ -105,6 +105,76 @@ func Load(explicitPath string) (*Config, string, error) {
 	return cfg, configPath, nil
 }
 
+func normalizeConnections(connections []ConnectionConfig) []ConnectionConfig {
+	out := make([]ConnectionConfig, 0, len(connections))
+	seen := map[string]bool{}
+	for _, connection := range connections {
+		connection.Name = strings.TrimSpace(connection.Name)
+		if connection.Name == "" {
+			continue
+		}
+		key := strings.ToLower(connection.Name)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		connection.Type = strings.ToLower(strings.TrimSpace(connection.Type))
+		if connection.Type == "" {
+			connection.Type = "ssh"
+		}
+		connection.SSH = strings.TrimSpace(connection.SSH)
+		connection.Host = strings.TrimSpace(connection.Host)
+		connection.User = strings.TrimSpace(connection.User)
+		connection.ProxyJump = strings.TrimSpace(connection.ProxyJump)
+		connection.SSHConfig = strings.TrimSpace(connection.SSHConfig)
+		if connection.SSHConfig != "" {
+			connection.SSHConfig = ExpandPath(connection.SSHConfig)
+		}
+		connection.IdentityFile = strings.TrimSpace(connection.IdentityFile)
+		if connection.IdentityFile != "" {
+			connection.IdentityFile = ExpandPath(connection.IdentityFile)
+		}
+		connection.Env = strings.TrimSpace(connection.Env)
+		connection.Password = strings.TrimSpace(connection.Password)
+		connection.PasswordEnv = strings.TrimSpace(connection.PasswordEnv)
+		connection.PasswordCommand = strings.TrimSpace(connection.PasswordCommand)
+		connection.PasswordField = strings.TrimSpace(connection.PasswordField)
+		connection.Token = strings.TrimSpace(connection.Token)
+		connection.TokenEnv = strings.TrimSpace(connection.TokenEnv)
+		connection.TokenCommand = strings.TrimSpace(connection.TokenCommand)
+		connection.TokenField = strings.TrimSpace(connection.TokenField)
+		out = append(out, connection)
+	}
+	return out
+}
+
+func applyConnectionToServer(server *ServerConfig, connection ConnectionConfig) {
+	if server.SSH == "" {
+		server.SSH = connection.SSH
+	}
+	if server.Host == "" {
+		server.Host = connection.Host
+	}
+	if server.User == "" {
+		server.User = connection.User
+	}
+	if server.Port == 0 {
+		server.Port = connection.Port
+	}
+	if server.ProxyJump == "" {
+		server.ProxyJump = connection.ProxyJump
+	}
+	if server.SSHConfig == "" {
+		server.SSHConfig = connection.SSHConfig
+	}
+	if server.IdentityFile == "" {
+		server.IdentityFile = connection.IdentityFile
+	}
+	if server.Env == "" {
+		server.Env = connection.Env
+	}
+}
+
 func (c *Config) Normalize() {
 	if c.Kube.Concurrency < 0 {
 		c.Kube.Concurrency = 0
@@ -211,9 +281,20 @@ func (c *Config) Normalize() {
 		}
 		c.Providers = normalizedProviders
 	}
+	c.Connections = normalizeConnections(c.Connections)
+	connections := make(map[string]ConnectionConfig, len(c.Connections))
+	for _, connection := range c.Connections {
+		connections[strings.ToLower(connection.Name)] = connection
+	}
 	for i := range c.Servers {
 		server := &c.Servers[i]
 		server.Name = strings.TrimSpace(server.Name)
+		server.Connection = strings.TrimSpace(server.Connection)
+		if server.Connection != "" {
+			if connection, ok := connections[strings.ToLower(server.Connection)]; ok {
+				applyConnectionToServer(server, connection)
+			}
+		}
 		server.SSH = strings.TrimSpace(server.SSH)
 		server.Host = strings.TrimSpace(server.Host)
 		server.User = strings.TrimSpace(server.User)
@@ -237,6 +318,10 @@ func (c *Config) Normalize() {
 	}
 	for i := range c.Git.Repos {
 		c.Git.Repos[i] = ExpandPath(c.Git.Repos[i])
+	}
+	c.Git.CloneRoot = strings.TrimSpace(c.Git.CloneRoot)
+	if c.Git.CloneRoot != "" {
+		c.Git.CloneRoot = ExpandPath(c.Git.CloneRoot)
 	}
 	c.Git.Roots = cleanList(c.Git.Roots)
 	c.Git.Repos = cleanList(c.Git.Repos)
@@ -564,6 +649,58 @@ func cleanList(values []string) []string {
 	return out
 }
 
+func UpsertConnection(configPath string, connection ConnectionConfig) (string, error) {
+	connection.Name = strings.TrimSpace(connection.Name)
+	if connection.Name == "" {
+		return "", fmt.Errorf("connection name is required")
+	}
+	if configPath == "" {
+		configPath = DefaultDir()
+	}
+	configPath = ExpandPath(configPath)
+	doc, isNew, err := loadConfigNode(configPath)
+	if err != nil {
+		return configPath, err
+	}
+	root, err := configMapping(doc)
+	if err != nil {
+		return configPath, err
+	}
+	connectionsNode := mappingValue(root, "connections")
+	if connectionsNode == nil {
+		connectionsNode = &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
+		root.Content = append(root.Content,
+			&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "connections"},
+			connectionsNode,
+		)
+	}
+	if connectionsNode.Kind != yaml.SequenceNode {
+		return configPath, fmt.Errorf("config connections must be a list")
+	}
+	var entry yaml.Node
+	if err := entry.Encode(connection); err != nil {
+		return configPath, fmt.Errorf("encode connection: %w", err)
+	}
+	replaced := false
+	for i, item := range connectionsNode.Content {
+		if item.Kind != yaml.MappingNode {
+			continue
+		}
+		if name := mappingValue(item, "name"); name != nil && name.Value == connection.Name {
+			connectionsNode.Content[i] = &entry
+			replaced = true
+			break
+		}
+	}
+	if !replaced {
+		connectionsNode.Content = append(connectionsNode.Content, &entry)
+	}
+	if err := writeConfigNode(configPath, doc, isNew); err != nil {
+		return configPath, err
+	}
+	return configPath, nil
+}
+
 func UpsertServer(configPath string, server ServerConfig) (string, error) {
 	server.Name = strings.TrimSpace(server.Name)
 	if server.Name == "" {
@@ -704,6 +841,42 @@ func RemoveApp(configPath, name string) (string, error) {
 		}
 	}
 	return configPath, fmt.Errorf("app not found: %s", name)
+}
+
+func RemoveConnection(configPath, name string) (string, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return "", fmt.Errorf("connection name is required")
+	}
+	if configPath == "" {
+		configPath = DefaultDir()
+	}
+	configPath = ExpandPath(configPath)
+	doc, _, err := loadConfigNode(configPath)
+	if err != nil {
+		return configPath, err
+	}
+	root, err := configMapping(doc)
+	if err != nil {
+		return configPath, err
+	}
+	connectionsNode := mappingValue(root, "connections")
+	if connectionsNode == nil || connectionsNode.Kind != yaml.SequenceNode {
+		return configPath, fmt.Errorf("connection not found: %s", name)
+	}
+	for i, item := range connectionsNode.Content {
+		if item.Kind != yaml.MappingNode {
+			continue
+		}
+		if value := mappingValue(item, "name"); value != nil && value.Value == name {
+			connectionsNode.Content = append(connectionsNode.Content[:i], connectionsNode.Content[i+1:]...)
+			if err := writeConfigNode(configPath, doc, false); err != nil {
+				return configPath, err
+			}
+			return configPath, nil
+		}
+	}
+	return configPath, fmt.Errorf("connection not found: %s", name)
 }
 
 func RemoveServer(configPath, name string) (string, error) {
@@ -871,6 +1044,26 @@ func mappingValue(node *yaml.Node, key string) *yaml.Node {
 		}
 	}
 	return nil
+}
+
+func setMappingScalar(mapping *yaml.Node, key, value string) {
+	if mapping == nil || mapping.Kind != yaml.MappingNode {
+		return
+	}
+	for i := 0; i+1 < len(mapping.Content); i += 2 {
+		if mapping.Content[i].Value == key {
+			node := mapping.Content[i+1]
+			node.Kind = yaml.ScalarNode
+			node.Tag = "!!str"
+			node.Value = value
+			node.Content = nil
+			return
+		}
+	}
+	mapping.Content = append(mapping.Content,
+		&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: key},
+		&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: value},
+	)
 }
 
 func writeConfigNode(configPath string, doc *yaml.Node, includeHeader bool) error {

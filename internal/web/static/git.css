@@ -1,0 +1,134 @@
+.git-remote {
+  margin: 22px 0 10px;
+}
+
+.git-remote .results-head {
+  margin-bottom: 8px;
+}
+
+.git-remote-status {
+  color: var(--muted-2);
+  font-size: 12px;
+}
+
+.git-remote-body {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--panel-solid);
+}
+
+.git-remote-empty,
+.git-remote-loading {
+  padding: 22px;
+  color: var(--muted-2);
+}
+
+.git-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.git-table th,
+.git-table td {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.git-table th {
+  color: var(--muted-2);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.git-table tr:last-child td {
+  border-bottom: 0;
+}
+
+.git-project-name {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.git-project-name b {
+  color: var(--text);
+  font-size: 13px;
+}
+
+.git-project-name span,
+.git-project-path {
+  color: var(--muted-2);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.git-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+}
+
+.git-status.cloned {
+  color: var(--ok);
+  border-color: color-mix(in srgb, var(--ok) 45%, var(--border));
+}
+
+.git-status.remote {
+  color: var(--muted-2);
+}
+
+.git-clone-path {
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  word-break: break-all;
+}
+
+.git-row-actions {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+  white-space: nowrap;
+}
+
+.git-row-actions .primary,
+.git-row-actions .ghost {
+  padding: 4px 9px;
+  font-size: 11px;
+}
+
+.git-stats {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11px;
+  color: var(--muted-2);
+}
+
+.git-stats b {
+  color: var(--text);
+  font-family: var(--font-mono);
+}
+
+.git-error {
+  color: var(--err);
+}
+
+@media (max-width: 760px) {
+  .git-table .hide-sm {
+    display: none;
+  }
+}

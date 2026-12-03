@@ -758,11 +758,13 @@
   function repoList(items) {
     if (!items.length) return "";
     let html = '<div class="table-wrap"><table class="table"><thead><tr>' +
-      "<th>Git</th><th>Branch</th><th class=\"hide-sm\">Changes</th>" +
+      "<th>Git</th><th>Branch</th><th class=\"hide-sm\">Language</th><th class=\"hide-sm\">LOC</th><th class=\"hide-sm\">Changes</th>" +
       "<th class=\"hide-sm\">Commit</th><th class=\"hide-sm\">Updated</th><th></th>" +
       "</tr></thead><tbody>";
     items.forEach(function (item) {
       const repo = (item.payload && item.payload.repo) || {};
+      const code = repo.code_stats || {};
+      const topLanguage = (code.languages && code.languages[0] && code.languages[0].name) || "—";
       const links = repo.links || {};
       const web = helpers.safeHref(links.repo || repo.web_url);
       const name = web
@@ -776,6 +778,8 @@
       html += "<tr><td>" + name +
         (repo.provider ? ' <span class="badge">' + h(repo.provider) + "</span>" : "") + "</td>" +
         "<td>" + (repo.branch ? '<span class="badge mono">' + h(repo.branch) + "</span>" : "—") + "</td>" +
+        '<td class="hide-sm">' + (topLanguage !== "—" ? '<span class="badge">' + h(topLanguage) + "</span>" : "—") + "</td>" +
+        '<td class="hide-sm mono">' + (code.code ? helpers.fmtNum(code.code) : "—") + "</td>" +
         '<td class="hide-sm">' + (changes.join(" ") || "—") + "</td>" +
         '<td class="hide-sm">' + (commit || "—") + "</td>" +
         '<td class="hide-sm">' + (repo.committed_at ? helpers.fmtAge(repo.committed_at) + " ago" : "—") + "</td>" +
@@ -1124,6 +1128,8 @@
     items.forEach(function (item) {
       const payload = item.payload || {};
       const repo = payload.repo || {};
+      const code = repo.code_stats || {};
+      const topLanguage = (code.languages && code.languages[0] && code.languages[0].name) || "—";
       const links = repo.links || {};
       const web = helpers.safeHref(links.repo || repo.web_url);
       const title = web
@@ -1145,6 +1151,8 @@
         (repo.provider ? '<span class="badge">' + h(repo.provider) + "</span>" : "") + "</div>" +
         '<div class="card-sub">' +
         (repo.branch ? '<span class="badge mono">' + h(repo.branch) + "</span>" : "") +
+        (topLanguage !== "—" ? '<span class="badge">' + h(topLanguage) + "</span>" : "") +
+        (code.code ? '<span class="badge mono">' + helpers.fmtNum(code.code) + " LOC</span>" : "") +
         changes.join(" ") + "</div>" +
         (repo.subject ? '<p class="card-desc">' + h(repo.subject) + "</p>" : "") +
         '<div class="card-meta">' +

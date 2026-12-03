@@ -101,10 +101,10 @@ func (a *App) newFileCommand() *cobra.Command {
 		use:     "files [SOURCE[:PATH]]",
 		aliases: []string{"file", "fs"},
 		short:   "Browse, copy and serve local, SSH and S3 files",
-		long: `Browse local, SSH and S3 sources in one SOURCE:PATH namespace. With no target
-in a terminal, an interactive browser opens: enter opens, backspace goes up,
-/ filters, c marks, p pastes, y copies the target. Sources live under
-'files.sources' and 's3.sources':
+		long: `Browse local, SSH and S3 sources in one SOURCE:PATH namespace. In a
+terminal, an interactive browser opens at the target (or at the sources root):
+enter opens, backspace goes up, / filters, c marks, p pastes, y copies the
+target. Sources live under 'files.sources' and 's3.sources':
 
   - local: a directory root (default: current directory)
   - scp:   a remote directory over SSH (server: NAME reuses 'hop vm' entries)
@@ -218,14 +218,14 @@ func (a *App) newFileLikeCommand(spec fileCommandSpec) *cobra.Command {
 				target = args[0]
 			}
 			interactive := term.IsTerminal(int(os.Stdout.Fd())) && term.IsTerminal(int(os.Stdin.Fd()))
-			if !asJSON && (useTUI || (len(args) == 0 && interactive)) {
+			if !asJSON && (useTUI || interactive) {
 				return a.runFileTUI(spec, service, target)
 			}
 			return runFileList(cmd, service, target, asJSON)
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "JSON output")
-	cmd.Flags().BoolVar(&useTUI, "tui", false, "open the interactive browser (default with no target in a terminal)")
+	cmd.Flags().BoolVar(&useTUI, "tui", false, "open the interactive browser (default in a terminal)")
 	copyLoad := spec.copyLoad
 	if copyLoad == nil {
 		copyLoad = spec.load

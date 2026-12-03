@@ -75,6 +75,7 @@ type Config struct {
 	SSHConfig           string                    `yaml:"ssh_config,omitempty"`
 	IdentityFile        string                    `yaml:"identity_file,omitempty"`
 	Imports             Imports                   `yaml:"imports,omitempty"`
+	Connections         []ConnectionConfig        `yaml:"connections,omitempty"`
 	Servers             []ServerConfig            `yaml:"servers,omitempty"`
 	Apps                []AppConfig               `yaml:"apps,omitempty"`
 	Containers          Containers                `yaml:"containers,omitempty"`
@@ -132,6 +133,7 @@ type PluginConfig struct {
 type Git struct {
 	Roots     []string          `yaml:"roots,omitempty"`
 	Repos     []string          `yaml:"repos,omitempty"`
+	CloneRoot string            `yaml:"clone_root,omitempty"`
 	Exclude   []string          `yaml:"exclude,omitempty"`
 	Providers map[string]string `yaml:"providers,omitempty"`
 	MaxDepth  int               `yaml:"max_depth,omitempty"`
@@ -184,8 +186,34 @@ type ContainerEngineConfig struct {
 	Args    []string `yaml:"args,omitempty"`
 }
 
+// ConnectionConfig is a reusable SSH or credential target. Servers, apps,
+// probes and commands reference it by name so VM details are declared once.
+// Passwords and tokens resolve from a literal, an environment variable, or a
+// command such as a secret manager CLI.
+type ConnectionConfig struct {
+	Name            string `yaml:"name" json:"name"`
+	Type            string `yaml:"type,omitempty" json:"type,omitempty"`
+	SSH             string `yaml:"ssh,omitempty" json:"ssh,omitempty"`
+	Host            string `yaml:"host,omitempty" json:"host,omitempty"`
+	User            string `yaml:"user,omitempty" json:"user,omitempty"`
+	Port            int    `yaml:"port,omitempty" json:"port,omitempty"`
+	ProxyJump       string `yaml:"proxy_jump,omitempty" json:"proxy_jump,omitempty"`
+	SSHConfig       string `yaml:"ssh_config,omitempty" json:"ssh_config,omitempty"`
+	IdentityFile    string `yaml:"identity_file,omitempty" json:"identity_file,omitempty"`
+	Env             string `yaml:"env,omitempty" json:"env,omitempty"`
+	Password        string `yaml:"password,omitempty" json:"password,omitempty"`
+	PasswordEnv     string `yaml:"password_env,omitempty" json:"password_env,omitempty"`
+	PasswordCommand string `yaml:"password_command,omitempty" json:"password_command,omitempty"`
+	PasswordField   string `yaml:"password_field,omitempty" json:"password_field,omitempty"`
+	Token           string `yaml:"token,omitempty" json:"token,omitempty"`
+	TokenEnv        string `yaml:"token_env,omitempty" json:"token_env,omitempty"`
+	TokenCommand    string `yaml:"token_command,omitempty" json:"token_command,omitempty"`
+	TokenField      string `yaml:"token_field,omitempty" json:"token_field,omitempty"`
+}
+
 type ServerConfig struct {
 	Name           string   `yaml:"name"`
+	Connection     string   `yaml:"connection,omitempty"`
 	SSH            string   `yaml:"ssh,omitempty"`
 	Host           string   `yaml:"host,omitempty"`
 	User           string   `yaml:"user,omitempty"`

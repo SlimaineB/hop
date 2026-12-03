@@ -18,8 +18,10 @@ func (a *App) newSearchCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "search [terms...]",
 		Aliases: []string{"find"},
-		Short:   "Non-interactive search (table, JSON, or plain)",
-		Long: `Search pods without a UI.
+		Short:   "Search Kubernetes pods",
+		Long: `Search pods across all Kubernetes contexts. In a terminal this opens
+the pod TUI; otherwise it prints a table. Use --json or --plain for
+non-interactive output.
 
 Term order does not matter. Time tokens restrict Grafana/Loki/Mimir links
 and log commands:
@@ -42,6 +44,10 @@ and log commands:
 				return err
 			}
 			defer service.Close()
+
+			if !a.flags.json && !a.flags.plain && terminalInteractive() {
+				return a.runTUI(service, cfg, strings.Join(args, " "))
+			}
 
 			mode := outputTable
 			switch {

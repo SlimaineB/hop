@@ -164,7 +164,7 @@ func (a *App) newDiagAppCommand() *cobra.Command {
 				return err
 			}
 			if useTUI {
-				return runDiagAppsTUI(engine, []config.AppConfig{selected})
+				return runDiagAppsTUI(engine, cfg, []config.AppConfig{selected})
 			}
 			report := engine.DiagnoseApp(cmd.Context(), selected)
 			return writeDiagReport(cmd, report, asJSON)
@@ -197,7 +197,7 @@ func (a *App) newDiagAppsCommand() *cobra.Command {
 				return err
 			}
 			if !asJSON && (useTUI || (!table && term.IsTerminal(int(os.Stdout.Fd())) && term.IsTerminal(int(os.Stdin.Fd())))) {
-				return runDiagAppsTUI(engine, cfg.Apps)
+				return runDiagAppsTUI(engine, cfg, cfg.Apps)
 			}
 			start := time.Now()
 			reports := engine.DiagnoseApps(cmd.Context(), cfg.Apps)

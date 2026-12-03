@@ -1,0 +1,63 @@
+{{define "connections.html"}}
+{{template "head" .}}
+<section class="dash-topline">
+  <div class="dash-heading">
+    <p class="eyebrow">access inventory</p>
+    <h1>Connections</h1>
+  </div>
+  <div class="dash-hero-actions">
+    <div class="dash-actions">
+      {{if .ReadOnly}}
+      <span class="dash-updated">demo config · read only</span>
+      {{else}}
+      <button class="primary config-action" type="button" data-page-config="connections" data-page-config-title="Connections" data-page-config-add="connections">Add connection</button>
+      {{end}}
+      <button class="ghost config-action" type="button" data-page-config="connections" data-page-config-title="Connections">Manage</button>
+    </div>
+  </div>
+</section>
+
+<section class="dash-section">
+  <div class="dash-section-head">
+    <div><span class="section-kicker">reusable targets</span><h2>SSH targets &amp; credentials</h2></div>
+    <span class="section-count" id="connection-count">{{len .Connections}}</span>
+  </div>
+  <section class="dash-panel connection-panel">
+    {{if .Connections}}
+    <div class="connection-list" id="connection-list">
+      {{range .Connections}}
+      <article class="connection-card" data-connection="{{.Name}}">
+        <div class="connection-card-main">
+          <div class="connection-card-title">
+            <strong>{{.Name}}</strong>
+            <span class="connection-kind">{{.Type}}</span>
+            {{if .Env}}<span class="connection-env">{{.Env}}</span>{{end}}
+          </div>
+          <code class="connection-target">{{.Target}}</code>
+          <div class="connection-auth">
+            {{range .Auth}}<span>{{.}}</span>{{end}}
+          </div>
+        </div>
+        <div class="connection-card-meta">
+          {{if .Proxy}}<div><span>Proxy</span><code>{{.Proxy}}</code></div>{{end}}
+          {{if .SSHConfig}}<div><span>SSH config</span><code>{{.SSHConfig}}</code></div>{{end}}
+          {{if .Identity}}<div><span>Identity</span><code>{{.Identity}}</code></div>{{end}}
+          <div class="connection-refs">
+            {{if .Servers}}<span>{{len .Servers}} server{{if ne (len .Servers) 1}}s{{end}}</span>{{end}}
+            {{if .Apps}}<span>{{len .Apps}} app{{if ne (len .Apps) 1}}s{{end}}</span>{{end}}
+            {{if not .References}}<span>unused</span>{{end}}
+          </div>
+        </div>
+        {{if not $.ReadOnly}}
+        <button class="ghost connection-edit config-action" type="button" data-page-config="connections" data-page-config-name="{{.Name}}" data-page-config-title="Connections">Edit</button>
+        {{end}}
+      </article>
+      {{end}}
+    </div>
+    {{else}}
+    <div class="dash-loading">No connections yet. Add one to reuse a host, key or secret across servers, apps, probes and commands.</div>
+    {{end}}
+  </section>
+</section>
+{{template "foot" .}}
+{{end}}

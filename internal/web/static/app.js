@@ -30,7 +30,10 @@
   }
 
   function verdictLabel(value) {
-    return value ? String(value).replace(/_/g, " ") : "unknown";
+    if (value === "critical") return "Down";
+    if (value === "warning") return "Degraded";
+    if (!value || value === "info" || value === "ok" || value === "healthy") return "Healthy";
+    return String(value).replace(/_/g, " ");
   }
 
   function duration(ns) {
@@ -79,7 +82,7 @@
     return '<section class="ap-hero">' +
       '<div class="ap-hero-main">' +
         '<span class="eyebrow">application portal</span>' +
-        '<h1>' + iconHTML(app.icon, "ap-hero-icon") + h(title) + '<span class="ap-hero-status status-' + h(tone(verdict)) + '">' + h(verdictLabel(verdict)) + '</span></h1>' +
+        '<h1>' + iconHTML(app.icon, "ap-hero-icon") + h(title) + '<span class="ap-hero-status status-' + h(tone(verdict)) + '"><span class="ap-hero-dot" aria-hidden="true"></span>' + h(verdictLabel(verdict)) + '</span></h1>' +
         (app.description ? '<p class="lede">' + h(app.description) + '</p>' : "") +
         '<div class="pod-badges">' +
           (app.env ? badge(app.env, "env env-" + String(app.env).toLowerCase()) : "") +
@@ -153,6 +156,7 @@
       '<div class="ap-command-copy"><h3>' + h(item.name || "Command") + '</h3>' +
         (item.description ? '<p>' + h(item.description) + '</p>' : "") +
         '<code>' + h(item.command || "") + '</code>' +
+        '<span class="muted small">' + (item.server ? "on " + h(item.server) + " over SSH" : "locally") + '</span>' +
       '</div>' +
       '<div class="ap-command-actions">' +
         (item.confirm ? '<span class="pill warn">confirm</span>' : "") +
@@ -164,7 +168,7 @@
   function commands(data) {
     const items = (data.app && data.app.commands) || [];
     if (!items.length) return "";
-    return section("Commands", "actions", '<div class="ap-commands">' + items.map(commandCard).join("") + '</div>', '<span class="muted small">runs locally through sh -c</span>');
+    return section("Commands", "actions", '<div class="ap-commands">' + items.map(commandCard).join("") + '</div>', '<span class="muted small">runs locally or on a configured connection over SSH</span>');
   }
 
   function ensureCommandDialog() {

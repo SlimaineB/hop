@@ -46,6 +46,7 @@
   const CONTEXT_PAGE_SIZE = 24;
   const GENERAL_SECTIONS = ["shortcuts", "login", "plugins"];
   const fields = [
+    ["connections", "Connections"],
     ["apps", "Apps"],
     ["servers", "Servers"],
     ["shortcuts", "Shortcuts"],

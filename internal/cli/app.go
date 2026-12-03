@@ -64,8 +64,8 @@ func (a *App) newAppCommand() *cobra.Command {
 compact status with its configured links (UI, Swagger, repository…) and the
 version exposed by version_url or version_command.
 
-In a terminal, running 'hop app' with no argument opens a live TUI with the
-probe results for every app. Use --table to print the table instead.`,
+In a terminal, 'hop app' opens a live TUI with the probe results for every app,
+or for NAME when given. Use --table or --json for non-interactive output.`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, _, err := config.Load(a.resolvedConfigPath())
@@ -73,7 +73,7 @@ probe results for every app. Use --table to print the table instead.`,
 				return err
 			}
 			interactive := term.IsTerminal(int(os.Stdout.Fd())) && term.IsTerminal(int(os.Stdin.Fd()))
-			tuiAllowed := !asJSON && linkName == "" && !table && (useTUI || (len(args) == 0 && interactive))
+			tuiAllowed := !asJSON && linkName == "" && !table && (useTUI || interactive)
 			if len(cfg.Apps) == 0 && !tuiAllowed {
 				return fmt.Errorf("no applications configured; add an apps: section to %s", a.resolvedConfigPath())
 			}

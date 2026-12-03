@@ -161,12 +161,12 @@ func Config() *config.Config {
 	}
 	off := false
 	cfg.Servers = []config.ServerConfig{
-		{Name: "prod-api-01", Host: "10.20.0.11", User: "deploy", Env: "prod", Tags: []string{"api", "web", "prod"}, SSHChecks: &off, NetworkChecks: &off},
+		{Name: "prod-api-01", Connection: "prod-api-access", Host: "10.20.0.11", User: "deploy", Env: "prod", Tags: []string{"api", "web", "prod"}, SSHChecks: &off, NetworkChecks: &off},
 		{Name: "prod-db-01", Host: "10.20.0.12", User: "dba", Env: "prod", Tags: []string{"db", "postgres", "prod"}, SSHChecks: &off, NetworkChecks: &off},
 		{Name: "prod-worker-01", Host: "10.20.0.13", User: "deploy", Env: "prod", Tags: []string{"worker", "queue", "prod"}, SSHChecks: &off, NetworkChecks: &off},
 		{Name: "staging-api-01", Host: "10.30.0.11", User: "deploy", Env: "staging", Tags: []string{"api", "web", "staging"}, SSHChecks: &off, NetworkChecks: &off},
 		{Name: "staging-db-01", Host: "10.30.0.12", User: "dba", Env: "staging", Tags: []string{"db", "postgres", "staging"}, SSHChecks: &off, NetworkChecks: &off},
-		{Name: "bastion-01", Host: "10.10.0.5", User: "ops", Env: "shared", Tags: []string{"bastion", "ssh", "shared"}, SSHChecks: &off, NetworkChecks: &off},
+		{Name: "bastion-01", Connection: "prod-bastion", Host: "10.10.0.5", User: "ops", Env: "shared", Tags: []string{"bastion", "ssh", "shared"}, SSHChecks: &off, NetworkChecks: &off},
 		localDemoServer(),
 	}
 	cfg.Apps = []config.AppConfig{
@@ -267,6 +267,12 @@ func Config() *config.Config {
 		{Name: "status", URL: "https://status.example.com", Keywords: []string{"incidents", "status", "uptime"}, Description: "Service status"},
 	}
 	cfg.Sources = config.Sources{}
+	cfg.Connections = []config.ConnectionConfig{
+		{Name: "prod-bastion", Type: "ssh", Host: "10.10.0.5", User: "ops", Env: "shared", IdentityFile: "~/.ssh/id_ed25519"},
+		{Name: "prod-api-access", Type: "ssh", SSH: "prod-api-01", Env: "prod", ProxyJump: "bastion-01", PasswordEnv: "PROD_SSH_PASSWORD"},
+		{Name: "staging-access", Type: "ssh", Host: "10.30.0.11", User: "deploy", Env: "staging", TokenEnv: "HOP_STAGING_TOKEN", TokenField: "data.token"},
+	}
+	cfg.Git = config.Git{Roots: []string{"~/dev", "~/src"}, CloneRoot: "~/dev", MaxDepth: 3}
 	cfg.Normalize()
 	return cfg
 }
@@ -354,6 +360,12 @@ func ConfigFor(name string, opts Options) *config.Config {
 		{Name: "beta-runbooks", URL: "https://wiki.example.com/beta", Keywords: []string{"docs", "beta"}, Description: "Beta on-call runbooks"},
 	}
 	cfg.Kube.ExcludeContexts = []string{"demo-prod"}
+	cfg.Connections = []config.ConnectionConfig{
+		{Name: "prod-bastion", Type: "ssh", Host: "10.10.0.5", User: "ops", Env: "shared", IdentityFile: "~/.ssh/id_ed25519"},
+		{Name: "prod-api-access", Type: "ssh", SSH: "prod-api-01", Env: "prod", ProxyJump: "bastion-01", PasswordEnv: "PROD_SSH_PASSWORD"},
+		{Name: "staging-access", Type: "ssh", Host: "10.30.0.11", User: "deploy", Env: "staging", TokenEnv: "HOP_STAGING_TOKEN", TokenField: "data.token"},
+	}
+	cfg.Git = config.Git{Roots: []string{"~/dev", "~/src"}, CloneRoot: "~/dev", MaxDepth: 3}
 	cfg.Normalize()
 	return cfg
 }

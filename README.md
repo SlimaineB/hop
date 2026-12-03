@@ -53,7 +53,8 @@ No daemon, no fzf, no copy-pasting pod names, SSH hosts, or ticket keys.
 | Feature toggles | Disable pods, servers, files, S3, containers, repos, packages, tickets or shortcuts |
 | Cockpit search | Global palette plus dedicated pod, VM, files/S3, container, repo, package and ticket pages |
 | Git repositories | Discovers repos, branches, commits, dirty state, ahead/behind |
-| Remote repos | Search GitLab, GitHub and Bitbucket projects/groups, detect clones and clone from `hop git` |
+| Remote repos | Search GitLab, GitHub and Bitbucket projects/groups in `hop git` and `/git`, show `cloned`/`not cloned` plus the local or planned clone path, clone from the UI or TUI |
+| Code stats | Count code, comment and blank lines by language for each local checkout |
 | Git links | GitHub / GitLab / Bitbucket repo, branch, commit, PR/MR and new-PR/MR links |
 | Packages | GHCR, GitLab and Docker registry images with live tags |
 | Live watch | Polls local snapshots while the TUI is open |
@@ -63,7 +64,7 @@ No daemon, no fzf, no copy-pasting pod names, SSH hosts, or ticket keys.
 ## Preview
 
 ```text
-$ hop search poddy ns:poddy-system 12h 14h
+$ hop pod poddy ns:poddy-system 12h 14h --table
 
 logs/metrics range: 12:00 → 14:00
 SCORE  POD                          NAMESPACE      CONTEXT  ENV  STATUS   AGE  NODE
@@ -317,7 +318,9 @@ servers:
     ssh_checks: true
 ```
 
-For loopback hosts (`localhost`, `127.0.0.0/8`, `::1`) machine checks run
+In the diagnostics TUI, `1`-`9` opens local log files and streams remote app
+logs over SSH when the app or component has a `server:` set. For loopback hosts
+(`localhost`, `127.0.0.0/8`, `::1`) machine checks run
 locally with `sh` instead of SSH, so `hop vm localhost` shows real CPU, load,
 memory, disk and uptime without an SSH server. The `hop demo` inventory already
 includes this entry.
@@ -369,6 +372,7 @@ apps:
     env: prod
     host: 127.0.0.1
     port: 8080
+    server: prod-api                     # connection name; empty = local hop host
     health_url: "http://127.0.0.1:8080/healthz"
     health_type: http                    # http (default) or tcp
     health_status: [200, 204]            # accepted HTTP codes, defaults to 200-399
@@ -381,6 +385,7 @@ apps:
         title: Checkout worker
         host: 127.0.0.1
         port: 9090
+        server: prod-worker              # inherit app server or override per component
         health_type: tcp                 # only check that the port accepts TCP
         log_path: /var/log/checkout/worker-*.log
         servers: [prod-worker-01]
@@ -399,6 +404,7 @@ apps:
       - name: Restart worker
         description: Restart the background worker
         command: "systemctl restart checkout-worker"
+        server: prod-worker              # run over SSH; empty = local
         confirm: true                    # require confirmation before running
         timeout: 30s
     links:
@@ -409,7 +415,8 @@ apps:
             value: env:CHECKOUT_ADMIN_PASSWORD
             secret: true
           - name: api token
-            value: "$(vault kv get -field=token secret/checkout)"
+            value: "$(aws secretsmanager get-secret-value --secret-id checkout --query SecretString --output text)"
+            field: api_token              # JSON key or nested data.token
             secret: true
       - name: swagger
         kind: swagger
@@ -422,6 +429,7 @@ apps:
         title: Worker queue
         type: command
         command: "systemctl is-active checkout-worker"
+        server: prod-worker              # HTTP/TCP/log/command probes accept server
         severity: critical
         timeout: 3s
         expect:
@@ -432,9 +440,11 @@ apps:
 Probe types: `http`, `tcp`, `log`, `command`. Derived probes use the ids
 `health`, `metrics`, `port` and `logs`; an explicit probe with the same id
 overrides the derived one. Component probes are prefixed with the component
-name, for example `worker-port` or `worker-logs`. App probes run locally, so a
-remote port is checked through the local network path. Command probes run
-through `sh -c`.
+name, for example `worker-port` or `worker-logs`. With an empty `server`, probes
+run on the hop host. Set `server` to a server or connection name to run HTTP,
+TCP, log and command probes from that VM over SSH; the remote target keeps
+`127.0.0.1` meaningful for services bound to loopback. Command probes run
+through the remote shell, or `sh -c` locally.
 
 HTTP health checks accept `200-399` by default. Set `health_status` to a code
 or list of codes (`health_status: 401` or `health_status: [200, 204, 401]`) to
@@ -456,11 +466,11 @@ can be set explicitly or inferred from `kind: server` and `kind: kubernetes`
 links. Custom commands run locally through `sh -c`; output is streamed into a
 dialog that can be stopped, and `confirm: true` asks before execution.
 
-`hop app [NAME]` is the compact status view: it runs the probes, prints the
-verdict, then the configured links and the version exposed by `version_url` or
-`version_command`. With no name it summarizes every app. In a terminal, bare
-`hop app` opens the live probe TUI instead; `--table` forces the table and
-`--json` returns the same data for scripts. `--link swagger` prints one URL, and
+`hop app [NAME]` is the application view: it runs the probes, then shows the
+verdict, the configured links and the version exposed by `version_url` or
+`version_command`. In a terminal it opens the live probe TUI, for every app or
+for NAME; `--table` forces the table and `--json` returns the same data for
+scripts. `--link swagger` prints one URL, and
 `--link ui --open` opens it in the browser. Link URLs expand `{name}`, `{title}`,
 `{env}`, `{host}` and `{port}`, so the same config works across environments.
 
@@ -469,7 +479,9 @@ first), with `r` to re-run all probes, `l` to toggle live refresh every 15 s and
 `pgup/pgdown` to scroll findings. Use `--table` when piping output. `hop diag app
 NAME` prints the detailed report, or opens the TUI with `--tui`. The web page
 `/diagnostics` polls `/api/diagnostics/apps`, displays the same verdict order and
-can auto-refresh.
+can auto-refresh. Each row carries a plain-language health cue — `Healthy`,
+`Degraded` or `Down` — plus a matching colour strip, while the app portal repeats
+it next to the app name.
 
 The pod and VM TUIs also have a troubleshoot mode: press `t` on the selected row
 to open live diagnostics (`r` refresh, `l` live, `↑↓` switch target, `t`/`esc`
@@ -579,7 +591,44 @@ VMs without a metrics endpoint can set `disable_metrics: true` (or
 instead of reporting an error. The inline config drawer on `/servers` exposes
 the same **Disable /metrics** checkbox.
 
-Equivalent YAML:
+Reusable connections avoid repeating the same host, user, key or proxy jump
+across several VMs and app targets. Manage them from the dedicated
+**Connections** tab (`/connections`); apps, components, probes and commands use
+the same names in their **Server / connection** dropdown (empty means local):
+
+```yaml
+connections:
+  - name: prod-ssh
+    host: 10.0.0.10
+    user: deploy
+    port: 22
+    identity_file: "~/.ssh/id_ed25519_prod"
+    proxy_jump: bastion
+    # Password auth uses sshpass and resolves from a literal, env or command.
+    # Secret commands may return JSON/YAML with several keys; extract one.
+    password_command: "aws secretsmanager get-secret-value --secret-id prod/ssh --query SecretString --output text"
+    password_field: password
+    # token: "$(vault kv get -field=token secret/prod)"
+servers:
+  - name: prod-api-01
+    connection: prod-ssh        # inherits host/user/port/key/proxy_jump
+    tags: [api, prod]
+  - name: prod-worker-01
+    connection: prod-ssh
+    tags: [worker, prod]
+apps:
+  - name: checkout-api
+    server: prod-api-01         # reference a server or a connection directly
+```
+
+Connection names are accepted anywhere a server name is accepted (`server:`,
+`hop vm`, file sources). Secret fields support literals, `env:NAME` style
+environment lookups, or a command such as `op read` / `vault kv get`. When a
+secret manager returns a multi-field object, set `password_field`,
+`token_field` or a credential `field` (`data.password`, `1`, etc.) to extract
+the scalar value from JSON, YAML or `KEY=VALUE` output.
+
+Equivalent YAML for servers:
 
 ```yaml
 ssh_config: ""              # default: ~/.ssh/config
@@ -738,6 +787,7 @@ hosts:
 git:
   roots: [~/dev, ~/src]
   repos: []
+  clone_root: ~/dev          # where remote projects are cloned
   exclude: [vendor, archive]
   max_depth: 3
   cache_ttl: 30s
@@ -761,13 +811,18 @@ hop git --json api           # {"repos": [...], "remote_repos": [...], "remote_g
 hop git --table              # local, group and remote project tables
 ```
 
-Results show the project path, visibility, last activity, the local checkout
-when the project is already cloned, and the clone URL. Remote entries are
-marked `cloned` when a matching checkout is known. `hop` keeps a repo-to-path
-cache under its cache directory, so clones outside `git.roots` are still
-detected. Press `c` on a remote project to clone it: hop asks for the
-destination (pre-filled with the first `git.roots` entry) and registers the
-checkout in `git.repos`.
+Results show the project path, status (`cloned` or `not cloned`) and the
+checkout path. For a project that is not cloned yet, the path is the planned
+destination derived from `git.clone_root` (falling back to the first
+`git.roots` entry, then `~/dev`). `hop` keeps a repo-to-path cache under its
+cache directory, so clones outside `git.roots` are still detected. Press `c`
+on a remote project to clone it: hop pre-fills the destination and registers
+the checkout in `git.repos`. The `/git` page exposes the same remote search,
+status, path and clone action in the browser.
+
+Local checkouts also report the dominant language and code-line count. The TUI
+preview shows the same stats, and `--json` exposes the full per-language
+breakdown under `repo.code_stats`.
 
 ## Image search
 
@@ -899,7 +954,7 @@ hop files serve ./site --open
 hop files serve logs:nginx --port 8080
 ```
 
-In a terminal, bare `hop files` opens a browser: `enter` drills into a
+In a terminal, `hop files [TARGET]` opens a browser at the target: `enter` drills into a
 directory or streams a file, `backspace` goes up, `/` filters, `r` refreshes.
 Press `c` to mark a file or folder, navigate to the destination, then `p` to
 copy it there; `esc` clears the mark. `y` copies the `SOURCE:PATH` reference to
@@ -958,7 +1013,7 @@ hop s3 cp -r prod:artifacts/2026 ./backup-2026
 hop s3 serve prod:artifacts --open
 ```
 
-In a terminal, bare `hop s3` opens the same browser as `hop files`, restricted
+In a terminal, `hop s3 [TARGET]` opens the same browser as `hop files`, restricted
 to S3 sources: `enter` drills into a bucket or prefix (and streams an object),
 `backspace` goes up, `/` filters, and `c` then `p` copies the marked object or
 prefix into the current bucket/prefix. Use `hop files` when the destination is
@@ -1291,7 +1346,7 @@ PVC, Node); click any node for facts and a copyable `kubectl` command.
 | `hop [terms...]` | Legacy root search: pods, or VMs with the `vm` selector |
 | `hop` | General menu in a terminal, local web UI otherwise |
 | `hop web [terms...]` | Web UI, aliases `ui`, `serve` |
-| `hop search [terms...]` | Non-interactive pod search, alias `find` |
+| `hop search [terms...]` | Pod search TUI in a terminal, table otherwise; alias `find` |
 | `hop server NAME` | Show one VM, add `--check` or `--json` |
 | `hop ssh NAME [command...]` | Open SSH or run a remote command |
 | `hop config context` | List hop contexts and show the default |
@@ -1606,6 +1661,7 @@ sources:
 
 git:
   roots: [~/dev, ~/src]
+  clone_root: ~/dev
   max_depth: 3
   cache_ttl: 30s
   providers:   # optional host -> provider label overrides

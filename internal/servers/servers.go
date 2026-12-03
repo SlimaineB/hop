@@ -1,9 +1,11 @@
 package servers
 
 import (
+	"context"
 	"fmt"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -12,10 +14,12 @@ import (
 
 	"github.com/SlimaineB/hop/internal/config"
 	"github.com/SlimaineB/hop/internal/search"
+	"github.com/SlimaineB/hop/internal/secret"
 )
 
 type Server struct {
 	Name            string   `json:"name"`
+	Connection      string   `json:"connection,omitempty"`
 	SSH             string   `json:"ssh,omitempty"`
 	Host            string   `json:"host,omitempty"`
 	User            string   `json:"user,omitempty"`
@@ -32,6 +36,15 @@ type Server struct {
 	NetworkChecks   bool     `json:"network_checks"`
 	CheckPorts      []int    `json:"check_ports,omitempty"`
 	Source          string   `json:"source,omitempty"`
+
+	passwordSpec config.ConnectionConfig
+	tokenSpec    config.ConnectionConfig
+}
+
+type Invocation struct {
+	Program string
+	Args    []string
+	Env     []string
 }
 
 type Hit struct {
@@ -118,6 +131,13 @@ func (s *Service) List() ([]Server, error) {
 		}
 		entries[strings.ToLower(server.Name)] = serverEntry{server: server, explicit: true}
 	}
+	for _, connection := range s.cfg.Connections {
+		key := strings.ToLower(connection.Name)
+		if _, ok := entries[key]; ok {
+			continue
+		}
+		entries[key] = serverEntry{server: s.serverFromConnection(connection), explicit: true}
+	}
 	out := make([]Server, 0, len(entries))
 	for _, entry := range entries {
 		out = append(out, entry.server)
@@ -166,6 +186,44 @@ func (s *Service) serverFromConfig(entry config.ServerConfig, ssh *sshConfig) (S
 		server.MetricsURL = defaultMetricsURL(server)
 	}
 	return server, nil
+}
+
+func (s *Service) serverFromConnection(connection config.ConnectionConfig) Server {
+	server := Server{
+		Name:          connection.Name,
+		Connection:    connection.Name,
+		SSH:           connection.SSH,
+		Host:          connection.Host,
+		User:          connection.User,
+		Port:          connection.Port,
+		ProxyJump:     connection.ProxyJump,
+		SSHConfig:     connection.SSHConfig,
+		IdentityFile:  connection.IdentityFile,
+		Env:           connection.Env,
+		Source:        "connection",
+		SSHChecks:     true,
+		NetworkChecks: true,
+		passwordSpec:  connection,
+		tokenSpec:     connection,
+	}
+	if server.SSH == "" && server.Host == "" {
+		server.SSH = server.Name
+	}
+	path := strings.TrimSpace(connection.SSHConfig)
+	if path == "" {
+		path = s.sshPath
+	}
+	var ssh *sshConfig
+	if path != "" {
+		ssh = loadSSHConfig(path)
+	}
+	resolveSSH(&server, ssh)
+	if server.Env == "" {
+		server.Env = config.InferEnv(strings.Join([]string{server.Name, server.Host}, " "))
+	}
+	server.Tags = mergeTags(nil, aliasTokens(server.Name))
+	server.MetricsURL = defaultMetricsURL(server)
+	return server
 }
 
 func serverFromSSH(alias string, options map[string]string) Server {
@@ -400,6 +458,55 @@ func HasVMSelector(raw string) bool {
 		}
 	}
 	return false
+}
+
+// SSHInvocation returns the command used to run a remote shell command for a
+// server or connection, including sshpass when a password secret is configured.
+func (s *Service) SSHInvocation(ctx context.Context, name, command string) (Invocation, error) {
+	server, err := s.Find(name)
+	if err != nil {
+		return Invocation{}, err
+	}
+	extra := []string{"-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "LogLevel=ERROR"}
+	return s.invocation(ctx, *server, extra, command)
+}
+
+func (s *Service) invocation(ctx context.Context, server Server, extra []string, command string) (Invocation, error) {
+	args := s.sshArgs(server, extra...)
+	args = append(args, command)
+	password, err := secret.Resolve(ctx, secret.Spec{
+		Literal: server.passwordSpec.Password,
+		Env:     server.passwordSpec.PasswordEnv,
+		Command: server.passwordSpec.PasswordCommand,
+		Field:   server.passwordSpec.PasswordField,
+	})
+	if err != nil {
+		return Invocation{}, fmt.Errorf("resolve SSH password for %s: %w", server.Name, err)
+	}
+	if password == "" {
+		return Invocation{Program: "ssh", Args: args}, nil
+	}
+	if _, err := exec.LookPath("sshpass"); err != nil {
+		return Invocation{}, fmt.Errorf("password connection %s requires sshpass in PATH", server.Name)
+	}
+	args = withoutBatchMode(args)
+	env := append(os.Environ(), "SSHPASS="+password)
+	return Invocation{Program: "sshpass", Args: append([]string{"-e", "ssh"}, args...), Env: env}, nil
+}
+
+func withoutBatchMode(args []string) []string {
+	out := make([]string, 0, len(args))
+	for i := 0; i < len(args); i++ {
+		if args[i] == "-o" && i+1 < len(args) && args[i+1] == "BatchMode=yes" {
+			i++
+			continue
+		}
+		if args[i] == "BatchMode=yes" {
+			continue
+		}
+		out = append(out, args[i])
+	}
+	return out
 }
 
 func (s *Service) SSHArgs(name string) ([]string, error) {

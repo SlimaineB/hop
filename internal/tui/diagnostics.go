@@ -27,13 +27,13 @@ type DiagnosticsOptions struct {
 	Save     func(config.AppConfig) error
 	Remove   func(string) error
 	Reload   func() ([]config.AppConfig, error)
-	OpenLog  func(string) tea.Cmd
+	OpenLog  func(path, server string) tea.Cmd
 	CopyText func(string) error
 }
 
 var appFieldLabels = []string{
 	"name", "title", "icon", "description", "env", "host", "port",
-	"health_url", "metrics_url", "log_path", "version_url", "tags", "log_keywords",
+	"health_url", "metrics_url", "server / connection", "log_path", "version_url", "tags", "log_keywords",
 }
 
 type appForm struct {
@@ -57,19 +57,20 @@ func newAppForm(app *config.AppConfig) *appForm {
 		}
 		values[7] = app.HealthURL
 		values[8] = app.MetricsURL
-		values[9] = strings.Join(app.LogFiles(), ", ")
-		values[10] = app.VersionURL
-		values[11] = strings.Join(app.Tags, ", ")
-		values[12] = strings.Join(app.LogKeywords, ", ")
+		values[9] = app.Server
+		values[10] = strings.Join(app.LogFiles(), ", ")
+		values[11] = app.VersionURL
+		values[12] = strings.Join(app.Tags, ", ")
+		values[13] = strings.Join(app.LogKeywords, ", ")
 	}
 	placeholders := []string{
 		"ex: checkout-api", "ex: Checkout API", "ex: 🛒 or https://example.com/icon.svg",
 		"ex: Payments service", "ex: prod", "ex: 127.0.0.1", "ex: 8080",
 		"ex: http://127.0.0.1:8080/healthz", "ex: http://127.0.0.1:8080/metrics",
-		"ex: /var/log/checkout/*.log, /var/log/checkout/worker.log", "ex: http://127.0.0.1:8080/version",
-		"ex: backend, critical", "ex: timeout, connection refused, OOM",
+		"ex: local (empty) or prod-api", "ex: /var/log/checkout/*.log, /var/log/checkout/worker.log",
+		"ex: http://127.0.0.1:8080/version", "ex: backend, critical", "ex: timeout, connection refused, OOM",
 	}
-	limits := []int{80, 120, 200, 240, 40, 120, 6, 400, 400, 300, 400, 200, 300}
+	limits := []int{80, 120, 200, 240, 40, 120, 6, 400, 400, 120, 300, 400, 200, 300}
 	inputs := make([]textinput.Model, len(appFieldLabels))
 	for i := range inputs {
 		input := textinput.New()
@@ -119,7 +120,7 @@ type DiagnosticsModel struct {
 	save     func(config.AppConfig) error
 	remove   func(string) error
 	reload   func() ([]config.AppConfig, error)
-	openLog  func(string) tea.Cmd
+	openLog  func(path, server string) tea.Cmd
 	copyText func(string) error
 
 	spinner spinner.Model
@@ -157,6 +158,13 @@ type diagAppTickMsg struct {
 type diagCopyMsg struct {
 	text string
 	err  error
+}
+
+// DiagnosticsStatusMsg lets callers surface an action result in the TUI status
+// bar without knowing model internals.
+type DiagnosticsStatusMsg struct {
+	Text string
+	Err  error
 }
 
 func ensureDiagEngine(engine *diag.Engine) *diag.Engine {
@@ -258,6 +266,13 @@ func (m DiagnosticsModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.status = msg.text + ": " + msg.err.Error()
 		} else {
 			m.status = msg.text
+		}
+		return m, nil
+	case DiagnosticsStatusMsg:
+		if msg.Err != nil {
+			m.status = msg.Text + ": " + msg.Err.Error()
+		} else {
+			m.status = msg.Text
 		}
 		return m, nil
 	case diagAppTickMsg:
@@ -392,7 +407,7 @@ func (m DiagnosticsModel) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if index < 0 || index >= len(files) {
 			return m, nil
 		}
-		return m, m.openLog(files[index])
+		return m, m.openLog(files[index], entry.Server)
 	case "up", "k":
 		return m.moveCursor(-1), nil
 	case "down", "j":
@@ -477,10 +492,11 @@ func (m DiagnosticsModel) saveAppForm() (tea.Model, tea.Cmd) {
 		Port:        port,
 		HealthURL:   strings.TrimSpace(form.inputs[7].Value()),
 		MetricsURL:  strings.TrimSpace(form.inputs[8].Value()),
-		LogPaths:    splitLinkKeywords(form.inputs[9].Value()),
-		VersionURL:  strings.TrimSpace(form.inputs[10].Value()),
-		Tags:        splitLinkKeywords(form.inputs[11].Value()),
-		LogKeywords: splitLinkKeywords(form.inputs[12].Value()),
+		Server:      strings.TrimSpace(form.inputs[9].Value()),
+		LogPaths:    splitLinkKeywords(form.inputs[10].Value()),
+		VersionURL:  strings.TrimSpace(form.inputs[11].Value()),
+		Tags:        splitLinkKeywords(form.inputs[12].Value()),
+		LogKeywords: splitLinkKeywords(form.inputs[13].Value()),
 	}
 	if len(entry.LogPaths) > 0 {
 		entry.LogPath = entry.LogPaths[0]
@@ -808,7 +824,7 @@ func (m DiagnosticsModel) helpView() string {
 		"  " + styleHelpKey.Render(padRight("r", 12)) + " run all probes now",
 		"  " + styleHelpKey.Render(padRight("l", 12)) + " toggle live refresh every " + diagLiveInterval.String(),
 		"  " + styleHelpKey.Render(padRight("pgup/pgdn", 12)) + " scroll findings in the selected report",
-		"  " + styleHelpKey.Render(padRight("1-9", 12)) + " open a configured app log file",
+		"  " + styleHelpKey.Render(padRight("1-9", 12)) + " open a local log, or stream a remote log over SSH",
 		"  " + styleHelpKey.Render(padRight("y", 12)) + " copy the first dependency connection info",
 		"  " + styleHelpKey.Render(padRight("q", 12)) + " quit",
 	}

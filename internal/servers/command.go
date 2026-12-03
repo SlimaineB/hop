@@ -23,15 +23,20 @@ func (s *Service) RunCommand(ctx context.Context, server Server, command string)
 	if !server.SSHChecks {
 		return CommandResult{}, errors.New("SSH checks disabled")
 	}
-	args := s.sshArgs(server, "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "LogLevel=ERROR")
-	args = append(args, command)
+	invocation, err := s.invocation(ctx, server, []string{"-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "LogLevel=ERROR"}, command)
+	if err != nil {
+		return CommandResult{}, err
+	}
 	commandCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(commandCtx, "ssh", args...)
+	cmd := exec.CommandContext(commandCtx, invocation.Program, invocation.Args...)
+	if len(invocation.Env) > 0 {
+		cmd.Env = invocation.Env
+	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	err := cmd.Run()
+	err = cmd.Run()
 	result := CommandResult{
 		Stdout: strings.TrimSpace(stdout.String()),
 		Stderr: strings.TrimSpace(stderr.String()),

@@ -10,9 +10,15 @@ import (
 	"github.com/SlimaineB/hop/internal/servers"
 )
 
+type RemoteRunner interface {
+	Find(name string) (*servers.Server, error)
+	RunCommand(ctx context.Context, server servers.Server, command string) (servers.CommandResult, error)
+}
+
 type Engine struct {
 	rules    []Rule
 	disabled map[string]bool
+	remote   RemoteRunner
 }
 
 func NewEngine(cfg config.Diagnostics) (*Engine, error) {
@@ -33,6 +39,12 @@ func NewEngine(cfg config.Diagnostics) (*Engine, error) {
 		}
 	}
 	return engine, nil
+}
+
+// SetRemote wires SSH execution for app logs, commands and probes that target
+// a server. Without it, only local app targets can run.
+func (e *Engine) SetRemote(remote RemoteRunner) {
+	e.remote = remote
 }
 
 func (e *Engine) Register(rule Rule) error {

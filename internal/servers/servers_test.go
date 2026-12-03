@@ -386,3 +386,17 @@ Host dev-api
 		t.Fatalf("inventory should ignore filters: %+v", inventory)
 	}
 }
+
+func TestWithoutBatchModeRemovesSSHOption(t *testing.T) {
+	args := []string{"-F", "config", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "host", "true"}
+	got := withoutBatchMode(args)
+	want := []string{"-F", "config", "-o", "ConnectTimeout=5", "host", "true"}
+	if len(got) != len(want) {
+		t.Fatalf("args = %+v, want %+v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("args = %+v, want %+v", got, want)
+		}
+	}
+}
