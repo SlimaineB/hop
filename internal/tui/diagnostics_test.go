@@ -135,6 +135,7 @@ func TestDiagnosticsEditPreservesAdvancedFields(t *testing.T) {
 		Title:      "old title",
 		LogPattern: "level=error",
 		Timeout:    config.Duration(5 * time.Second),
+		Commands:   []config.AppCommandConfig{{Name: "restart", Command: "systemctl restart api", Confirm: true}},
 	}
 	var saved config.AppConfig
 	model := NewDiagnostics(DiagnosticsOptions{
@@ -162,6 +163,9 @@ func TestDiagnosticsEditPreservesAdvancedFields(t *testing.T) {
 	}
 	if saved.LogPattern != "level=error" || saved.Timeout != config.Duration(5*time.Second) {
 		t.Fatalf("advanced fields lost: %#v", saved)
+	}
+	if len(saved.Commands) != 1 || saved.Commands[0].Name != "restart" || !saved.Commands[0].Confirm {
+		t.Fatalf("commands lost: %#v", saved.Commands)
 	}
 }
 

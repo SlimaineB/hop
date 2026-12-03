@@ -381,6 +381,12 @@ apps:
       - context: prod-eu
         namespace: payments
         query: checkout-api              # optional, defaults to the app name
+    commands:                            # runnable buttons in the web app portal
+      - name: Restart worker
+        description: Restart the background worker
+        command: "systemctl restart checkout-worker"
+        confirm: true                    # require confirmation before running
+        timeout: 30s
     links:
       - name: ui
         url: "http://{host}:{port}"
@@ -415,10 +421,12 @@ overrides the derived one. App probes run locally, so a remote port is checked
 through the local network path. Command probes run through `sh -c`.
 
 The web app portal at `/app?name=<app>` aggregates live state, probes,
-findings, pods, VMs, logs, dependencies, links and credentials. Credentials are
-resolved on click; `value` can be a literal, `env:NAME`, or a `$(command)`.
-Values are never embedded in the page. `servers` and `kubernetes` can be set
-explicitly or inferred from `kind: server` and `kind: kubernetes` links.
+findings, pods, VMs, logs, dependencies, links, credentials and custom commands.
+Credentials are resolved on click; `value` can be a literal, `env:NAME`, or a
+`$(command)`. Values are never embedded in the page. `servers` and `kubernetes`
+can be set explicitly or inferred from `kind: server` and `kind: kubernetes`
+links. Custom commands run locally through `sh -c`; output is streamed into a
+dialog that can be stopped, and `confirm: true` asks before execution.
 
 `hop app [NAME]` is the compact status view: it runs the probes, prints the
 verdict, then the configured links and the version exposed by `version_url` or

@@ -7,6 +7,7 @@
   if (!portal) return;
   const appName = portal.getAttribute("data-app") || "";
   const state = { live: true, timer: null, loading: false, data: null, revealed: {} };
+  const commandUI = { dialog: null, title: null, command: null, output: null, status: null, stop: null, controller: null };
 
   function el(id) { return document.getElementById(id); }
 
@@ -147,6 +148,170 @@
     return section("Links", "entry points", '<div class="ap-links">' + items.map(linkCard).join("") + '</div>', '<span class="muted small">credentials resolve on click</span>');
   }
 
+  function commandCard(item, index) {
+    return '<article class="ap-command-card">' +
+      '<div class="ap-command-copy"><h3>' + h(item.name || "Command") + '</h3>' +
+        (item.description ? '<p>' + h(item.description) + '</p>' : "") +
+        '<code>' + h(item.command || "") + '</code>' +
+      '</div>' +
+      '<div class="ap-command-actions">' +
+        (item.confirm ? '<span class="pill warn">confirm</span>' : "") +
+        '<button class="button small" type="button" data-run-command data-command-index="' + index + '">Run</button>' +
+      '</div>' +
+      '</article>';
+  }
+
+  function commands(data) {
+    const items = (data.app && data.app.commands) || [];
+    if (!items.length) return "";
+    return section("Commands", "actions", '<div class="ap-commands">' + items.map(commandCard).join("") + '</div>', '<span class="muted small">runs locally through sh -c</span>');
+  }
+
+  function ensureCommandDialog() {
+    if (commandUI.dialog) return commandUI.dialog;
+    const dialog = document.createElement("dialog");
+    dialog.className = "ap-command-dialog";
+    dialog.innerHTML = '<div class="ap-command-head">' +
+      '<div><span class="section-kicker">custom command</span><h2 id="app-command-title">Command</h2></div>' +
+      '<button class="ghost small" type="button" data-command-close aria-label="Close command output">Close</button>' +
+      '</div>' +
+      '<div class="ap-command-meta"><code></code><span class="ap-command-status">starting</span></div>' +
+      '<pre class="ap-command-output" tabindex="0"></pre>' +
+      '<div class="ap-command-foot">' +
+        '<span class="muted small">Output is streamed live. Stop terminates the process group.</span>' +
+        '<div class="ap-command-buttons"><button class="ghost" type="button" data-command-stop>Stop</button>' +
+        '<button class="button" type="button" data-command-close>Close</button></div>' +
+      '</div>';
+    document.body.appendChild(dialog);
+    commandUI.dialog = dialog;
+    commandUI.title = dialog.querySelector("#app-command-title");
+    commandUI.command = dialog.querySelector(".ap-command-meta code");
+    commandUI.status = dialog.querySelector(".ap-command-status");
+    commandUI.output = dialog.querySelector(".ap-command-output");
+    commandUI.stop = dialog.querySelector("[data-command-stop]");
+    dialog.querySelectorAll("[data-command-close]").forEach(function (button) {
+      button.addEventListener("click", closeCommandDialog);
+    });
+    commandUI.stop.addEventListener("click", function () {
+      if (commandUI.controller) commandUI.controller.abort();
+      setCommandStatus("stopped", "warn");
+    });
+    dialog.addEventListener("cancel", function (event) {
+      event.preventDefault();
+      closeCommandDialog();
+    });
+    dialog.addEventListener("click", function (event) {
+      if (event.target === dialog) closeCommandDialog();
+    });
+    return dialog;
+  }
+
+  function openCommandDialog(item) {
+    const dialog = ensureCommandDialog();
+    commandUI.title.textContent = item.name || "Command";
+    commandUI.command.textContent = item.command || "";
+    commandUI.output.textContent = "";
+    commandUI.stop.disabled = false;
+    setCommandStatus("starting", "");
+    if (!dialog.open) dialog.showModal();
+  }
+
+  function closeCommandDialog() {
+    if (commandUI.controller) commandUI.controller.abort();
+    if (commandUI.dialog && commandUI.dialog.open) commandUI.dialog.close();
+  }
+
+  function setCommandStatus(text, toneClass) {
+    if (!commandUI.status) return;
+    commandUI.status.textContent = text || "";
+    commandUI.status.className = "ap-command-status" + (toneClass ? " " + toneClass : "");
+  }
+
+  function appendCommandOutput(text) {
+    if (!commandUI.output || !text) return;
+    commandUI.output.appendChild(document.createTextNode(text));
+    commandUI.output.scrollTop = commandUI.output.scrollHeight;
+  }
+
+  function handleCommandEvent(line) {
+    line = line.trim();
+    if (!line) return;
+    let event;
+    try { event = JSON.parse(line); } catch (error) { appendCommandOutput(line + "\n"); return; }
+    if (event.type === "output") {
+      appendCommandOutput(event.data || "");
+      return;
+    }
+    if (event.type === "start") {
+      setCommandStatus("running" + (event.timeout ? " · " + event.timeout : ""), "");
+      return;
+    }
+    if (event.type === "exit") {
+      const code = Number(event.code || 0);
+      if (event.error) appendCommandOutput("\n[" + event.error + "]\n");
+      if (!commandUI.output.textContent) appendCommandOutput("(no output)\n");
+      setCommandStatus(code === 0 ? "done · exit 0" : "exit " + code, code === 0 ? "ok" : "err");
+      commandUI.stop.disabled = true;
+    }
+  }
+
+  async function runCommand(button) {
+    const index = Number(button.getAttribute("data-command-index"));
+    const items = (state.data && state.data.app && state.data.app.commands) || [];
+    const item = items[index];
+    if (!item) return;
+    if (item.confirm && !window.confirm('Run "' + (item.name || "command") + '"?\n\n' + (item.command || ""))) return;
+    if (commandUI.controller) commandUI.controller.abort();
+    openCommandDialog(item);
+    const controller = new AbortController();
+    commandUI.controller = controller;
+    button.disabled = true;
+    const handleLine = function (line) {
+      if (commandUI.controller === controller) handleCommandEvent(line);
+    };
+    try {
+      const response = await fetch("/api/app/command", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/x-ndjson" },
+        body: JSON.stringify({ app: appName, index: index }),
+        signal: controller.signal
+      });
+      if (!response.ok) {
+        const payload = await response.json().catch(function () { return {}; });
+        throw new Error(payload.error || "command request failed (" + response.status + ")");
+      }
+      if (!response.body) throw new Error("streaming output is not supported by this browser");
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      while (true) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        buffer += decoder.decode(chunk.value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() || "";
+        lines.forEach(handleLine);
+      }
+      buffer += decoder.decode();
+      if (buffer.trim()) handleLine(buffer);
+    } catch (error) {
+      if (commandUI.controller === controller) {
+        if (error.name === "AbortError") {
+          setCommandStatus("stopped", "warn");
+        } else {
+          setCommandStatus(error.message || "failed", "err");
+          appendCommandOutput("\n[error] " + (error.message || "failed") + "\n");
+        }
+      }
+    } finally {
+      button.disabled = false;
+      if (commandUI.controller === controller) {
+        commandUI.controller = null;
+        if (commandUI.stop) commandUI.stop.disabled = true;
+      }
+    }
+  }
+
   function podRows(pods) {
     return pods.map(function (pod) {
       const toneClass = pod.phase === "Failed" || !pod.ready ? "warn" : "ok";
@@ -285,7 +450,7 @@
   function render(data) {
     state.data = data;
     portal.innerHTML = header(data) + stats(data) + '<div class="ap-grid">' +
-      '<div class="ap-col-main">' + pods(data) + servers(data) + '</div>' +
+      '<div class="ap-col-main">' + commands(data) + pods(data) + servers(data) + '</div>' +
       '<div class="ap-col-side">' + links(data) + monitoring(data) + '</div>' +
       '</div>';
     bind();
@@ -372,6 +537,11 @@
   }
 
   portal.addEventListener("click", function (event) {
+    const runButton = event.target.closest("[data-run-command]");
+    if (runButton) {
+      runCommand(runButton);
+      return;
+    }
     const credential = event.target.closest("[data-credential]");
     if (credential) {
       resolveCredential(credential);

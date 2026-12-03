@@ -493,6 +493,7 @@ func (m DiagnosticsModel) saveAppForm() (tea.Model, tea.Cmd) {
 			entry.VersionCommand = existing.VersionCommand
 			entry.Probes = existing.Probes
 			entry.Links = existing.Links
+			entry.Commands = existing.Commands
 		}
 	}
 	if err := m.save(entry); err != nil {

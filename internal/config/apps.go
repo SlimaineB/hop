@@ -42,6 +42,17 @@ type AppConfig struct {
 	Servers        []string              `yaml:"servers,omitempty"`
 	Kubernetes     []AppKubeTargetConfig `yaml:"kubernetes,omitempty"`
 	Dependencies   []AppDependencyConfig `yaml:"dependencies,omitempty"`
+	Commands       []AppCommandConfig    `yaml:"commands,omitempty"`
+}
+
+// AppCommandConfig is a command rendered as a button in the web app portal.
+// Confirm asks the browser to require explicit confirmation before running it.
+type AppCommandConfig struct {
+	Name        string   `yaml:"name,omitempty"`
+	Description string   `yaml:"description,omitempty"`
+	Command     string   `yaml:"command"`
+	Confirm     bool     `yaml:"confirm,omitempty"`
+	Timeout     Duration `yaml:"timeout,omitempty"`
 }
 
 type AppKubeTargetConfig struct {
@@ -186,7 +197,31 @@ func normalizeApps(apps []AppConfig) []AppConfig {
 		}
 		app.Probes = normalizeAppProbes(app)
 		app.Dependencies = normalizeAppDependencies(app.Dependencies)
+		app.Commands = normalizeAppCommands(app.Commands)
 		out = append(out, app)
+	}
+	return out
+}
+
+func normalizeAppCommands(commands []AppCommandConfig) []AppCommandConfig {
+	out := make([]AppCommandConfig, 0, len(commands))
+	seen := map[string]bool{}
+	for _, command := range commands {
+		command.Name = strings.TrimSpace(command.Name)
+		command.Description = strings.TrimSpace(command.Description)
+		command.Command = strings.TrimSpace(command.Command)
+		if command.Command == "" {
+			continue
+		}
+		if command.Name == "" {
+			command.Name = "Command " + strconv.Itoa(len(out)+1)
+		}
+		key := strings.ToLower(command.Name)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, command)
 	}
 	return out
 }

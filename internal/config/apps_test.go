@@ -67,6 +67,15 @@ apps:
     port: 8080
     version_url: " http://127.0.0.1:8080/version "
     version_command: " checkout --version "
+    commands:
+      - name: " Restart worker "
+        description: " Restart the worker process "
+        command: " systemctl restart checkout-worker "
+        confirm: true
+        timeout: 30s
+      - command: "echo fallback name"
+      - name: restart worker
+        command: "duplicate"
     links:
       - name: UI
         kind: ui
@@ -89,6 +98,15 @@ apps:
 	if app.VersionCommand != "checkout --version" {
 		t.Fatalf("version_command = %q", app.VersionCommand)
 	}
+	if len(app.Commands) != 2 {
+		t.Fatalf("commands = %+v", app.Commands)
+	}
+	if app.Commands[0].Name != "Restart worker" || app.Commands[0].Command != "systemctl restart checkout-worker" || !app.Commands[0].Confirm || app.Commands[0].Timeout.Get() != 30*time.Second {
+		t.Fatalf("first command = %+v", app.Commands[0])
+	}
+	if app.Commands[1].Name != "Command 2" || app.Commands[1].Command != "echo fallback name" {
+		t.Fatalf("fallback command = %+v", app.Commands[1])
+	}
 	if len(app.Links) != 3 {
 		t.Fatalf("links = %d, want 3: %+v", len(app.Links), app.Links)
 	}
@@ -107,6 +125,32 @@ apps:
 	}
 	if rendered[2].URL != "http://127.0.0.1:8080/swagger" {
 		t.Fatalf("rendered swagger = %q", rendered[2].URL)
+	}
+}
+
+func TestDecodeAppCommandsFromVisualEditor(t *testing.T) {
+	item := map[string]any{
+		"name": "checkout",
+		"commands": []any{
+			map[string]any{
+				"name":        "Restart worker",
+				"description": "Restart the worker",
+				"command":     "systemctl restart checkout-worker",
+				"confirm":     true,
+				"timeout":     "30s",
+			},
+		},
+	}
+	var app AppConfig
+	if err := DecodeOptionValues(item, &app); err != nil {
+		t.Fatal(err)
+	}
+	if len(app.Commands) != 1 {
+		t.Fatalf("commands = %+v", app.Commands)
+	}
+	command := app.Commands[0]
+	if command.Name != "Restart worker" || command.Command != "systemctl restart checkout-worker" || !command.Confirm || command.Timeout.Get() != 30*time.Second {
+		t.Fatalf("command = %+v", command)
 	}
 }
 

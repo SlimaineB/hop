@@ -1051,6 +1051,12 @@ apps: []
 #      - name: cache
 #        type: redis
 #        dsn_command: "aws secretsmanager get-secret-value --secret-id cache --query SecretString --output text"
+#    commands:                 # buttons in the web app portal
+#      - name: Restart worker
+#        description: Restart the background worker
+#        command: "systemctl restart checkout-worker"
+#        confirm: true          # ask before running
+#        timeout: 30s
 #    links:                    # shown by 'hop app' and the app portal
 #      - name: ui
 #        icon: "🛒"               # emoji or image URL

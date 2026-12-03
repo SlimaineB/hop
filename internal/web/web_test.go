@@ -689,6 +689,12 @@ func TestAppPortalEndpoints(t *testing.T) {
 			}},
 		}},
 		Kubernetes: []config.AppKubeTargetConfig{{Context: "prod-eu", Namespace: "payments"}},
+		Commands: []config.AppCommandConfig{{
+			Name:    "Greet",
+			Command: "printf hello; exit 3",
+			Confirm: true,
+			Timeout: config.Duration(30 * time.Second),
+		}},
 	}}}
 	cfg.Normalize()
 	server, err := New(backend, Options{Apps: cfg.Apps, Diagnostics: cfg.Diagnostics})
@@ -718,6 +724,9 @@ func TestAppPortalEndpoints(t *testing.T) {
 	}
 	if payload.App.Name != "checkout" || len(payload.App.Links) != 1 || len(payload.App.Links[0].Credentials) != 1 {
 		t.Fatalf("app payload = %+v", payload.App)
+	}
+	if len(payload.App.Commands) != 1 || payload.App.Commands[0].Name != "Greet" || !payload.App.Commands[0].Confirm {
+		t.Fatalf("commands = %+v", payload.App.Commands)
 	}
 	if payload.App.Links[0].Credentials[0].Name != "admin" || payload.App.Links[0].Credentials[0].Kind != "password" {
 		t.Fatalf("credential metadata = %+v", payload.App.Links[0].Credentials[0])
@@ -751,6 +760,90 @@ func TestAppPortalEndpoints(t *testing.T) {
 	server.Handler().ServeHTTP(missing, httptest.NewRequest(http.MethodGet, "/api/app?name=missing", nil))
 	if missing.Code != http.StatusNotFound {
 		t.Fatalf("missing status = %d", missing.Code)
+	}
+
+	command := httptest.NewRecorder()
+	commandRequest := httptest.NewRequest(http.MethodPost, "/api/app/command", strings.NewReader(`{"app":"checkout","index":0}`))
+	commandRequest.Header.Set("Content-Type", "application/json")
+	server.Handler().ServeHTTP(command, commandRequest)
+	if command.Code != http.StatusOK {
+		t.Fatalf("command status = %d, body=%s", command.Code, command.Body.String())
+	}
+	bodyText := command.Body.String()
+	for _, needle := range []string{`"type":"start"`, `"data":"hello"`, `"type":"exit"`, `"code":3`} {
+		if !strings.Contains(bodyText, needle) {
+			t.Fatalf("command output missing %q: %s", needle, bodyText)
+		}
+	}
+}
+
+func TestAppCommandEndpointValidation(t *testing.T) {
+	apps := []config.AppConfig{{
+		Name: "checkout",
+		Commands: []config.AppCommandConfig{{
+			Name:    "Greet",
+			Command: "printf hello",
+		}},
+	}}
+	server, err := New(&fakeBackend{}, Options{Apps: apps})
+	if err != nil {
+		t.Fatalf("new server: %v", err)
+	}
+
+	if response := httptest.NewRecorder(); true {
+		server.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/app/command", nil))
+		if response.Code != http.StatusMethodNotAllowed {
+			t.Fatalf("GET status = %d", response.Code)
+		}
+	}
+
+	crossOrigin := httptest.NewRequest(http.MethodPost, "/api/app/command", strings.NewReader(`{"app":"checkout","index":0}`))
+	crossOrigin.Header.Set("Content-Type", "application/json")
+	crossOrigin.Header.Set("Origin", "https://evil.example")
+	response := httptest.NewRecorder()
+	server.Handler().ServeHTTP(response, crossOrigin)
+	if response.Code != http.StatusForbidden {
+		t.Fatalf("cross-origin status = %d, body=%s", response.Code, response.Body.String())
+	}
+
+	for _, body := range []string{`{"app":"missing","index":0}`, `{"app":"checkout","index":9}`, `{"app":"checkout","index":0,"extra":true}`} {
+		request := httptest.NewRequest(http.MethodPost, "/api/app/command", strings.NewReader(body))
+		request.Header.Set("Content-Type", "application/json")
+		response := httptest.NewRecorder()
+		server.Handler().ServeHTTP(response, request)
+		if response.Code != http.StatusNotFound && response.Code != http.StatusBadRequest {
+			t.Fatalf("invalid request %s status = %d, body=%s", body, response.Code, response.Body.String())
+		}
+	}
+}
+
+func TestAppCommandTimeout(t *testing.T) {
+	apps := []config.AppConfig{{
+		Name: "checkout",
+		Commands: []config.AppCommandConfig{{
+			Name:    "Slow",
+			Command: "sleep 2",
+			Timeout: config.Duration(50 * time.Millisecond),
+		}},
+	}}
+	server, err := New(&fakeBackend{}, Options{Apps: apps})
+	if err != nil {
+		t.Fatalf("new server: %v", err)
+	}
+	request := httptest.NewRequest(http.MethodPost, "/api/app/command", strings.NewReader(`{"app":"checkout","index":0}`))
+	request.Header.Set("Content-Type", "application/json")
+	started := time.Now()
+	response := httptest.NewRecorder()
+	server.Handler().ServeHTTP(response, request)
+	if elapsed := time.Since(started); elapsed > time.Second {
+		t.Fatalf("timed out command took %s", elapsed)
+	}
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, body=%s", response.Code, response.Body.String())
+	}
+	body := response.Body.String()
+	if !strings.Contains(body, `"type":"exit"`) || !strings.Contains(body, `"code":-1`) || !strings.Contains(body, "timed out after 50ms") {
+		t.Fatalf("timeout output = %s", body)
 	}
 }
 

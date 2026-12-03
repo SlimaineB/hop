@@ -105,6 +105,20 @@
       ]
     },
     {
+      key: "commands",
+      label: "Custom commands",
+      addLabel: "Add command",
+      rowLabel: "command",
+      newRow: function () { return { confirm: true }; },
+      fields: [
+        { key: "name", label: "Name", placeholder: "Restart worker" },
+        { key: "description", label: "Description", placeholder: "Restart the background worker" },
+        { key: "command", label: "Command", placeholder: "systemctl restart checkout-worker" },
+        { key: "confirm", label: "Require confirmation", type: "bool" },
+        { key: "timeout", label: "Timeout", placeholder: "30s" }
+      ]
+    },
+    {
       key: "probes",
       label: "Probes",
       addLabel: "Add probe",

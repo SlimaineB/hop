@@ -51,6 +51,7 @@ type appPortalApp struct {
 	Tags         []string                     `json:"tags,omitempty"`
 	Links        []config.RenderedAppLink     `json:"links,omitempty"`
 	Dependencies []appPortalDependency        `json:"dependencies,omitempty"`
+	Commands     []appPortalCommand           `json:"commands,omitempty"`
 	LogPaths     []string                     `json:"log_paths,omitempty"`
 	Kubernetes   []config.AppKubeTargetConfig `json:"kubernetes,omitempty"`
 	ServerNames  []string                     `json:"servers,omitempty"`
@@ -60,6 +61,14 @@ type appPortalDependency struct {
 	Index int    `json:"index"`
 	Name  string `json:"name"`
 	Type  string `json:"type,omitempty"`
+}
+
+type appPortalCommand struct {
+	Index       int    `json:"index"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	Command     string `json:"command"`
+	Confirm     bool   `json:"confirm,omitempty"`
 }
 
 type appPortalStats struct {
@@ -226,6 +235,15 @@ func (s *Server) buildAppPortal(ctx context.Context, appConfig config.AppConfig)
 	}
 	for index, dep := range appConfig.Dependencies {
 		portal.App.Dependencies = append(portal.App.Dependencies, appPortalDependency{Index: index, Name: dep.Name, Type: dep.Type})
+	}
+	for index, command := range appConfig.Commands {
+		portal.App.Commands = append(portal.App.Commands, appPortalCommand{
+			Index:       index,
+			Name:        command.Name,
+			Description: command.Description,
+			Command:     command.Command,
+			Confirm:     command.Confirm,
+		})
 	}
 	if s.diagEngine != nil {
 		portal.Report = s.diagEngine.DiagnoseApp(ctx, appConfig)

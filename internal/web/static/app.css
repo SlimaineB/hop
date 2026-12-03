@@ -5219,6 +5219,171 @@ body.palette-open {
   gap: 6px;
 }
 
+.ap-commands {
+  display: grid;
+  gap: 8px;
+}
+
+.ap-command-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel-2);
+}
+
+.ap-command-copy {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+
+.ap-command-copy h3 {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 650;
+}
+
+.ap-command-copy p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.ap-command-copy code {
+  overflow: hidden;
+  color: var(--muted-2);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ap-command-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.ap-command-actions .button {
+  padding: 6px 12px;
+  border-radius: 9px;
+  font-size: 12px;
+}
+
+.ap-command-dialog {
+  width: min(820px, calc(100vw - 32px));
+  max-height: min(720px, calc(100vh - 32px));
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--panel-solid);
+  color: var(--text);
+  box-shadow: 0 30px 90px rgba(0, 0, 0, 0.55);
+}
+
+.ap-command-dialog::backdrop {
+  background: rgba(4, 7, 13, 0.72);
+  backdrop-filter: blur(4px);
+}
+
+.ap-command-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 20px 0;
+}
+
+.ap-command-head h2 {
+  margin: 3px 0 0;
+  font-size: 21px;
+  letter-spacing: -0.03em;
+}
+
+.ap-command-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 12px 20px 0;
+}
+
+.ap-command-meta code {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ap-command-status {
+  padding: 3px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.ap-command-status.ok { border-color: rgba(52, 211, 153, 0.35); color: var(--ok); }
+.ap-command-status.warn { border-color: rgba(251, 191, 36, 0.35); color: var(--warn); }
+.ap-command-status.err { border-color: rgba(251, 113, 133, 0.35); color: var(--err); }
+
+.ap-command-output {
+  min-height: 220px;
+  max-height: min(480px, calc(100vh - 260px));
+  margin: 12px 20px 0;
+  overflow: auto;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: #05080e;
+  color: #d7e3f1;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.ap-command-output:empty::before {
+  content: "Waiting for output…";
+  color: var(--muted-2);
+}
+
+.ap-command-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 20px 18px;
+}
+
+.ap-command-buttons {
+  display: flex;
+  gap: 8px;
+}
+
+@media (max-width: 640px) {
+  .ap-command-card,
+  .ap-command-foot {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .ap-command-actions,
+  .ap-command-buttons {
+    justify-content: flex-end;
+  }
+}
+
+
 .ap-cred-btn,
 .ap-cred-copy,
 .ap-cred-show {
