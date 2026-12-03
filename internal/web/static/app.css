@@ -6552,3 +6552,1051 @@ body.page-standard #config-yaml {
     border-top: 1px solid var(--border);
   }
 }
+
+/* Strong density pass for standard pages */
+body.page-standard {
+  font-size: 13.5px;
+  line-height: 1.42;
+}
+
+body.page-standard .shell {
+  padding-bottom: 28px;
+}
+
+body.page-standard .page-head,
+body.page-standard .dash-topline {
+  padding: 9px 0 7px;
+}
+
+body.page-standard .page-head h1,
+body.page-standard .dash-heading h1,
+body.page-standard .config-heading h1 {
+  font-size: clamp(21px, 1.8vw, 26px);
+  letter-spacing: -0.035em;
+}
+
+body.page-standard .eyebrow {
+  margin-bottom: 4px;
+  font-size: 9px;
+  letter-spacing: 0.16em;
+}
+
+body.page-standard .lede,
+body.page-standard .page-lede,
+body.page-standard .config-lede {
+  font-size: 12px;
+}
+
+body.page-standard .primary,
+body.page-standard .button,
+body.page-standard .ghost {
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+}
+
+body.page-standard .primary .dock-ic,
+body.page-standard .ghost .dock-ic {
+  width: 13px;
+  height: 13px;
+}
+
+body.page-standard .dash-search {
+  padding: 5px 8px 5px 10px;
+  border-radius: 9px;
+}
+
+body.page-standard .dash-search input,
+body.page-standard .tag-input,
+body.page-standard .search-input {
+  font-size: 12.5px;
+}
+
+body.page-standard .tag-input {
+  min-height: 40px;
+  padding: 6px 8px 6px 11px;
+  border-radius: 10px;
+}
+
+body.page-standard .search-panel {
+  padding: 4px 0;
+}
+
+body.page-standard .search-hints {
+  padding-top: 3px;
+  font-size: 10.5px;
+}
+
+body.page-standard .kpi-grid {
+  gap: 5px;
+}
+
+body.page-standard .kpi {
+  min-height: 52px;
+  padding: 6px 8px;
+  gap: 1px;
+  border-radius: 8px;
+}
+
+body.page-standard .kpi-value {
+  font-size: 16px;
+}
+
+body.page-standard .kpi-label {
+  font-size: 8px;
+}
+
+body.page-standard .kpi-sub {
+  font-size: 9.5px;
+}
+
+body.page-standard .kpi-bar {
+  height: 2px;
+  margin: 1px 0;
+}
+
+body.page-standard .dash-toolbar {
+  margin: 8px 0 1px;
+}
+
+body.page-standard .dash-toolbar-label,
+body.page-standard .section-kicker {
+  margin-bottom: 3px;
+  font-size: 8.5px;
+}
+
+body.page-standard .segmented {
+  padding: 2px;
+  border-radius: 8px;
+}
+
+body.page-standard .segmented button {
+  padding: 4px 9px;
+  border-radius: 6px;
+  font-size: 11px;
+}
+
+body.page-standard .dash-updated,
+body.page-standard .result-count {
+  font-size: 10.5px;
+}
+
+body.page-standard .dash-section,
+body.page-standard .results {
+  margin-top: 9px;
+}
+
+body.page-standard .dash-section-head,
+body.page-standard .results-head {
+  margin-bottom: 6px;
+}
+
+body.page-standard .dash-section-head h2,
+body.page-standard .results-head h2 {
+  font-size: 15px;
+}
+
+body.page-standard .dash-main {
+  gap: 8px;
+  margin-top: 6px;
+}
+
+body.page-standard .dash-panel,
+body.page-standard .dash-main .dash-panel,
+body.page-standard .table-wrap,
+body.page-standard .diag-list-panel,
+body.page-standard .git-remote {
+  border-radius: 10px;
+}
+
+body.page-standard .dash-panel {
+  padding: 9px;
+}
+
+body.page-standard .dash-main .dash-panel {
+  padding: 8px;
+}
+
+body.page-standard .dash-section-head {
+  gap: 8px;
+}
+
+body.page-standard .section-count {
+  font-size: 10px;
+}
+
+body.page-standard .stat-strip {
+  gap: 4px;
+  padding: 6px 0 3px;
+}
+
+body.page-standard .stat-strip-item {
+  gap: 4px;
+  padding: 3px 7px;
+  border-radius: 6px;
+}
+
+body.page-standard .stat-strip-item .stat-value {
+  font-size: 12px;
+}
+
+body.page-standard .stat-strip-item .stat-label {
+  font-size: 8.5px;
+}
+
+body.page-standard .context-pills {
+  gap: 5px;
+  padding: 6px 2px 2px;
+}
+
+body.page-standard .context-pill {
+  gap: 5px;
+  padding: 4px 8px;
+  font-size: 10.5px;
+}
+
+body.page-standard .meta-bar {
+  margin: 5px 0 2px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  font-size: 11px;
+}
+
+body.page-standard .shortcut-bar {
+  gap: 5px;
+  margin-top: 7px;
+}
+
+body.page-standard .shortcut-chip {
+  gap: 5px;
+  padding: 5px 8px;
+  font-size: 10.5px;
+}
+
+body.page-standard .shortcut-chip small {
+  font-size: 9px;
+}
+
+body.page-standard .badge,
+body.page-standard .pill,
+body.page-standard .status-pill {
+  padding: 2px 6px;
+  font-size: 8.5px;
+}
+
+body.page-standard .table {
+  font-size: 12px;
+}
+
+body.page-standard .table thead th {
+  padding: 7px 10px;
+}
+
+body.page-standard .table tbody td {
+  padding: 7px 10px;
+}
+
+body.page-standard .fleet-table {
+  max-height: min(50vh, 520px);
+}
+
+body.page-standard .fleet-table-head,
+body.page-standard .fleet-row {
+  gap: 8px;
+}
+
+body.page-standard .fleet-table-head {
+  padding: 6px 9px;
+}
+
+body.page-standard .fleet-row {
+  padding: 6px 9px;
+}
+
+body.page-standard .server-table {
+  max-height: min(58vh, 620px);
+  min-height: 140px;
+}
+
+body.page-standard .server-table-head,
+body.page-standard .server-row {
+  gap: 8px;
+}
+
+body.page-standard .server-table-head {
+  padding: 6px 8px 5px;
+  font-size: 8px;
+}
+
+body.page-standard .server-row {
+  padding: 5px 8px;
+}
+
+body.page-standard .server-row-name b {
+  font-size: 11.5px;
+}
+
+body.page-standard .server-row-name small {
+  font-size: 8.5px;
+}
+
+body.page-standard .server-host,
+body.page-standard .server-metric b,
+body.page-standard .server-metric small,
+body.page-standard .server-open {
+  font-size: 9.5px;
+}
+
+body.page-standard .server-metric small,
+body.page-standard .server-metric i {
+  display: none;
+}
+
+body.page-standard .diag-controls {
+  gap: 8px;
+  padding: 6px 0;
+}
+
+body.page-standard .diag-search {
+  height: 34px;
+}
+
+body.page-standard .diag-filter {
+  padding: 5px 8px;
+  font-size: 9.5px;
+}
+
+body.page-standard .diag-list-head,
+body.page-standard .diag-row {
+  grid-template-columns: minmax(160px, 1.1fr) minmax(0, 1.4fr) 88px 54px 48px 74px 12px;
+  gap: 9px;
+}
+
+body.page-standard .diag-list-head {
+  padding: 6px 10px;
+  font-size: 8px;
+}
+
+body.page-standard .diag-row {
+  min-height: 38px;
+  padding: 3px 10px;
+}
+
+body.page-standard .diag-row-name b {
+  font-size: 11.5px;
+}
+
+body.page-standard .diag-row-name small,
+body.page-standard .diag-row-signal small {
+  font-size: 9px;
+}
+
+body.page-standard .diag-row-signal > span {
+  font-size: 11px;
+}
+
+body.page-standard .diag-row-probes small,
+body.page-standard .diag-row-count,
+body.page-standard .diag-row-time,
+body.page-standard .diag-health {
+  font-size: 9px;
+}
+
+body.page-standard .diag-health-dot {
+  width: 7px;
+  height: 7px;
+}
+
+body.page-standard .diag-row-icon {
+  width: 20px;
+  height: 20px;
+  font-size: 15px;
+}
+
+body.page-standard .connection-card {
+  padding: 10px 12px;
+}
+
+body.page-standard .connection-card-title strong {
+  font-size: 13.5px;
+}
+
+body.page-standard .connection-target,
+body.page-standard .connection-auth,
+body.page-standard .connection-card-meta {
+  font-size: 11px;
+}
+
+body.page-standard .connection-card-meta code {
+  font-size: 10px;
+}
+
+body.page-standard .config-hero {
+  margin-bottom: 9px;
+}
+
+body.page-standard .config-grid {
+  grid-template-columns: minmax(200px, 250px) minmax(0, 1fr);
+  gap: 10px;
+}
+
+body.page-standard .config-side {
+  gap: 8px;
+}
+
+body.page-standard .config-card {
+  padding: 11px;
+  border-radius: 12px;
+}
+
+body.page-standard .config-editor {
+  min-height: min(500px, calc(100vh - 160px));
+  border-radius: 12px;
+}
+
+body.page-standard #config-yaml {
+  min-height: 320px;
+  padding: 11px 13px;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+body.page-standard .config-editor-head {
+  padding: 9px 11px 8px;
+}
+
+body.page-standard .config-editor-foot {
+  min-height: 30px;
+  padding: 5px 11px;
+}
+
+body.page-standard .footer {
+  padding-top: 10px;
+  padding-bottom: 14px;
+  font-size: 10.5px;
+}
+
+@media (min-width: 1100px) {
+  body.page-standard .connection-list {
+    gap: 8px;
+    padding: 8px;
+  }
+
+  body.page-standard .connection-card {
+    padding: 10px 12px;
+  }
+}
+
+/* Dense shared frame for standard pages */
+body.page-standard {
+  --sidebar-w: 200px;
+  --sidebar-w-min: 56px;
+  --topbar-h: 48px;
+}
+
+body.page-standard .sidebar {
+  gap: 8px;
+  padding: 10px 8px 8px;
+}
+
+body.page-standard .sidebar-head {
+  padding: 0 6px 5px;
+}
+
+body.page-standard .brand {
+  gap: 9px;
+}
+
+body.page-standard .brand-mark {
+  width: 29px;
+  height: 29px;
+  border-radius: 8px;
+  font-size: 17px;
+}
+
+body.page-standard .brand-name {
+  font-size: 15px;
+}
+
+body.page-standard .brand-tag {
+  font-size: 8.5px;
+  letter-spacing: 0.12em;
+}
+
+body.page-standard .side-nav {
+  gap: 1px;
+}
+
+body.page-standard .side-label {
+  padding: 6px 8px 2px;
+  font-size: 8px;
+  letter-spacing: 0.12em;
+}
+
+body.page-standard .side-label-gap {
+  padding-top: 9px;
+}
+
+body.page-standard .side-link,
+body.page-standard .side-command {
+  gap: 8px;
+  min-height: 29px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  font-size: 11.5px;
+}
+
+body.page-standard .side-link svg,
+body.page-standard .side-command svg {
+  width: 15px;
+  height: 15px;
+}
+
+body.page-standard .side-kbd {
+  padding: 0 4px;
+  font-size: 8.5px;
+}
+
+body.page-standard .sidebar-foot {
+  gap: 5px;
+  padding-top: 7px;
+}
+
+body.page-standard .side-version {
+  padding: 0 8px;
+  font-size: 9px;
+}
+
+body.page-standard .topbar {
+  gap: 8px;
+  padding: 0 clamp(10px, 1.5vw, 20px);
+}
+
+body.page-standard .topbar-left,
+body.page-standard .topbar-right {
+  gap: 7px;
+}
+
+body.page-standard .topbar-kicker {
+  font-size: 9px;
+}
+
+body.page-standard .topbar-title {
+  font-size: 12px;
+}
+
+body.page-standard .topbar .icon-btn,
+body.page-standard .sidebar-toggle,
+body.page-standard .theme-toggle {
+  width: 27px;
+  height: 27px;
+  border-radius: 7px;
+}
+
+body.page-standard .topbar-search {
+  height: 27px;
+  padding: 0 7px;
+  font-size: 11px;
+}
+
+body.page-standard .context-switch,
+body.page-standard .context-add {
+  height: 27px;
+  padding: 0 7px;
+  font-size: 9px;
+}
+
+body.page-standard .context-add {
+  width: 27px;
+  padding: 0;
+  font-size: 14px;
+}
+
+html:not(.embed-mode) body.page-standard .shell {
+  width: min(1720px, 100%);
+  padding-left: clamp(12px, 1.8vw, 28px);
+  padding-right: clamp(12px, 1.8vw, 28px);
+}
+
+body.page-standard .footer {
+  padding-left: clamp(12px, 1.8vw, 28px);
+  padding-right: clamp(12px, 1.8vw, 28px);
+  font-size: 10px;
+}
+
+/* Applications-list density for every standard page */
+@media (min-width: 1100px) {
+  body.page-standard .dash-topline {
+    align-items: center;
+  }
+
+  body.page-standard .dash-topline .dash-hero-actions {
+    flex: 1 1 auto;
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  body.page-standard .dash-topline .dash-search {
+    flex: 0 1 320px;
+    width: min(320px, 32vw);
+    min-width: 200px;
+  }
+
+  body.page-standard .page-head {
+    align-items: center;
+  }
+
+  body.page-standard .page-head-side {
+    flex-direction: row;
+    align-items: center;
+    gap: 10px;
+  }
+}
+
+body.page-standard .page-head {
+  padding: 6px 0 4px;
+}
+
+body.page-standard .page-head h1 {
+  font-size: 22px;
+}
+
+body.page-standard .page-lede {
+  font-size: 11px;
+}
+
+body.page-standard .kpi {
+  min-height: 44px;
+  padding: 4px 7px;
+  gap: 0;
+}
+
+body.page-standard .kpi-value {
+  font-size: 15px;
+}
+
+body.page-standard .kpi-label {
+  font-size: 7.5px;
+}
+
+body.page-standard .kpi-sub {
+  font-size: 9px;
+  line-height: 1.2;
+}
+
+body.page-standard .kpi-bar {
+  height: 2px;
+  margin: 0;
+}
+
+body.page-standard .dash-toolbar {
+  margin: 5px 0 2px;
+}
+
+body.page-standard .dash-main {
+  gap: 6px;
+  margin-top: 4px;
+}
+
+body.page-standard .dash-main .dash-panel {
+  padding: 7px;
+  border-radius: 9px;
+}
+
+body.page-standard .dash-main .dash-section-head {
+  margin-bottom: 4px;
+}
+
+body.page-standard .dash-main .dash-section-head h2 {
+  font-size: 14px;
+}
+
+body.page-standard .dash-lower {
+  gap: 6px;
+  margin-top: 6px;
+}
+
+body.page-standard .dash-lower .dash-panel {
+  min-height: 150px;
+  padding: 7px;
+}
+
+body.page-standard .issue,
+body.page-standard .node-row {
+  padding: 5px 6px;
+}
+
+body.page-standard .dash-section {
+  margin-top: 6px;
+}
+
+body.page-standard .dash-section-head {
+  align-items: center;
+  margin-bottom: 4px;
+}
+
+body.page-standard .dash-section-head h2 {
+  font-size: 14px;
+}
+
+body.page-standard .section-kicker {
+  margin-bottom: 2px;
+  font-size: 8px;
+}
+
+body.page-standard .server-section {
+  margin-top: 6px;
+}
+
+body.page-standard .server-section-meta {
+  gap: 6px;
+}
+
+body.page-standard .server-table {
+  max-height: calc(100vh - 230px);
+  min-height: 0;
+}
+
+body.page-standard .server-table-head,
+body.page-standard .server-row {
+  grid-template-columns: minmax(160px, 1.4fr) 74px 60px minmax(80px, 0.75fr) minmax(80px, 0.75fr) minmax(70px, 0.65fr) 220px 36px;
+  gap: 6px;
+}
+
+body.page-standard .server-table-head {
+  padding: 4px 8px;
+  font-size: 7.5px;
+}
+
+body.page-standard .server-row {
+  min-height: 36px;
+  padding: 4px 8px;
+}
+
+body.page-standard .server-row-name {
+  gap: 6px;
+}
+
+body.page-standard .server-row-name b {
+  font-size: 11px;
+}
+
+body.page-standard .server-row-name small {
+  font-size: 8px;
+}
+
+body.page-standard .server-metric {
+  gap: 1px;
+}
+
+body.page-standard .server-metric i {
+  height: 2px;
+}
+
+body.page-standard .server-checks {
+  flex-wrap: nowrap;
+  gap: 3px;
+  overflow: hidden;
+}
+
+body.page-standard .check {
+  padding: 1px 4px;
+  font-size: 7.5px;
+}
+
+body.page-standard .connection-card {
+  gap: 4px 10px;
+  padding: 7px 10px;
+}
+
+body.page-standard .connection-card-main {
+  gap: 2px;
+}
+
+body.page-standard .connection-card-title strong {
+  font-size: 12.5px;
+}
+
+body.page-standard .connection-kind,
+body.page-standard .connection-env,
+body.page-standard .connection-refs span {
+  padding: 1px 5px;
+  font-size: 8px;
+}
+
+body.page-standard .connection-target {
+  font-size: 10.5px;
+}
+
+body.page-standard .connection-auth {
+  gap: 4px;
+  font-size: 10px;
+}
+
+body.page-standard .connection-card-meta {
+  gap: 2px;
+  font-size: 10px;
+}
+
+body.page-standard .connection-card-meta code {
+  font-size: 9.5px;
+}
+
+body.page-standard .connection-refs {
+  gap: 4px;
+  padding-top: 0;
+}
+
+body.page-standard .config-hero {
+  margin-bottom: 6px;
+}
+
+body.page-standard .config-heading h1 {
+  margin: 0 0 3px;
+  font-size: 22px;
+}
+
+body.page-standard .config-lede {
+  font-size: 11px;
+}
+
+body.page-standard .config-side {
+  gap: 6px;
+}
+
+body.page-standard .config-card {
+  padding: 8px;
+  border-radius: 10px;
+}
+
+body.page-standard .config-kicker {
+  margin-bottom: 5px;
+  font-size: 8px;
+}
+
+body.page-standard .config-path {
+  font-size: 10px;
+}
+
+body.page-standard .config-note {
+  margin-top: 5px;
+  font-size: 10px;
+}
+
+body.page-standard .config-warning {
+  margin-top: 5px;
+  padding: 5px 7px;
+  font-size: 10px;
+}
+
+body.page-standard .config-summary {
+  gap: 4px;
+}
+
+body.page-standard .config-summary-item {
+  gap: 0;
+  padding: 5px 6px;
+  border-radius: 7px;
+}
+
+body.page-standard .config-summary-item b {
+  font-size: 14px;
+}
+
+body.page-standard .config-summary-item em {
+  font-size: 7.5px;
+  line-height: 1.15;
+}
+
+body.page-standard .config-tips p {
+  margin-bottom: 4px;
+  font-size: 10px;
+  line-height: 1.35;
+}
+
+body.page-standard .config-editor {
+  min-height: min(460px, calc(100vh - 170px));
+}
+
+@media (min-width: 1100px) {
+  body.page-standard .config-grid {
+    grid-template-columns: minmax(210px, 240px) minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  body.page-standard .config-summary {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+body.page-standard .results {
+  margin-top: 5px;
+}
+
+body.page-standard .results-head {
+  align-items: center;
+  margin-bottom: 3px;
+}
+
+body.page-standard .results-head h2 {
+  font-size: 14px;
+}
+
+body.page-standard .result-count {
+  margin-top: 0;
+  font-size: 9px;
+}
+
+body.page-standard .results-actions {
+  gap: 5px;
+}
+
+body.page-standard .view-btn {
+  padding: 3px 7px;
+  font-size: 10px;
+}
+
+body.page-standard .result-section {
+  margin-top: 8px;
+}
+
+body.page-standard .section-head {
+  margin-bottom: 4px;
+  padding-bottom: 3px;
+}
+
+body.page-standard .table {
+  font-size: 11.5px;
+}
+
+body.page-standard .table thead th {
+  padding: 5px 8px;
+  font-size: 8px;
+}
+
+body.page-standard .table tbody td {
+  padding: 4px 8px;
+}
+
+body.page-standard .pod-name {
+  font-size: 11.5px;
+}
+
+body.page-standard .pod-owner {
+  margin-top: 0;
+  font-size: 9.5px;
+}
+
+body.page-standard .page-tab {
+  padding: 5px 9px 6px;
+  font-size: 11px;
+}
+
+body.page-standard .provider-tabs {
+  margin-bottom: 6px;
+}
+
+body.page-standard .git-remote {
+  margin: 8px 0 5px;
+}
+
+body.page-standard .git-remote .results-head {
+  margin-bottom: 4px;
+}
+
+body.page-standard .git-table th,
+body.page-standard .git-table td {
+  padding: 4px 8px;
+}
+
+body.page-standard .git-table th {
+  font-size: 8px;
+}
+
+body.page-standard .git-project-name {
+  gap: 0;
+}
+
+body.page-standard .git-project-name b {
+  font-size: 11.5px;
+}
+
+body.page-standard .git-project-name span,
+body.page-standard .git-project-path,
+body.page-standard .git-clone-path {
+  font-size: 9.5px;
+}
+
+body.page-standard .git-status {
+  padding: 1px 5px;
+  font-size: 8px;
+}
+
+body.page-standard .git-row-actions .primary,
+body.page-standard .git-row-actions .ghost {
+  padding: 2px 7px;
+  font-size: 10px;
+}
+
+/* Final density tuning: fit list pages without page scroll */
+body.page-standard .search-hints {
+  padding-top: 2px;
+  font-size: 9px;
+}
+
+body.page-standard .search-hints kbd {
+  padding: 0 3px;
+  font-size: 8px;
+}
+
+body.page-standard .meta-bar {
+  margin: 3px 0 1px;
+  padding: 4px 8px;
+}
+
+body.page-standard .table tbody td {
+  padding: 3px 8px;
+  line-height: 1.25;
+}
+
+body.page-standard .pod-name {
+  line-height: 1.15;
+}
+
+body.page-standard .pod-owner {
+  line-height: 1.1;
+}
+
+body.page-standard .git-table th,
+body.page-standard .git-table td {
+  padding: 2px 8px;
+}
+
+body.page-standard .git-project-name b {
+  line-height: 1.1;
+}
+
+body.page-standard .git-project-name span,
+body.page-standard .git-project-path,
+body.page-standard .git-clone-path {
+  line-height: 1.1;
+}
+
+@media (min-width: 1100px) {
+  body.page-standard .connection-card-meta {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 3px 10px;
+    padding-top: 3px;
+  }
+
+  body.page-standard .connection-card-meta > div {
+    flex: 0 1 auto;
+    gap: 4px;
+  }
+}
