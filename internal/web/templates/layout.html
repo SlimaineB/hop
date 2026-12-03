@@ -32,7 +32,7 @@
   {{if eq .Script "files.js"}}<link rel="stylesheet" href="/static/files.css">{{end}}
   {{if eq .Script "index.js"}}<link rel="stylesheet" href="/static/packages.css">{{end}}
 </head>
-<body>
+<body class="{{if eq .Script "app.js"}}page-app{{else}}page-standard{{end}}">
   <div class="ambient" aria-hidden="true"></div>
   <div class="app">
     <aside class="sidebar" id="sidebar" aria-label="Primary navigation">

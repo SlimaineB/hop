@@ -6381,3 +6381,174 @@ body.palette-open {
     justify-self: start;
   }
 }
+
+/* Dense standard pages (the app portal keeps its own rhythm) */
+body.page-standard .page-head,
+body.page-standard .dash-topline {
+  padding: 13px 0 9px;
+}
+
+body.page-standard .page-head h1,
+body.page-standard .dash-heading h1 {
+  font-size: clamp(23px, 2.1vw, 31px);
+}
+
+body.page-standard .eyebrow {
+  margin-bottom: 6px;
+  font-size: 10px;
+  letter-spacing: 0.18em;
+}
+
+body.page-standard .dash-hero-actions {
+  gap: 8px;
+}
+
+body.page-standard .dash-search {
+  padding: 7px 10px 7px 12px;
+}
+
+body.page-standard .kpi-grid {
+  gap: 6px;
+}
+
+body.page-standard .kpi {
+  min-height: 64px;
+  padding: 8px 10px;
+  border-radius: 10px;
+}
+
+body.page-standard .kpi-value {
+  font-size: 18px;
+}
+
+body.page-standard .kpi-label {
+  font-size: 8.5px;
+}
+
+body.page-standard .dash-toolbar {
+  margin: 12px 0 2px;
+}
+
+body.page-standard .dash-section {
+  margin-top: 14px;
+}
+
+body.page-standard .dash-section-head {
+  margin-bottom: 8px;
+}
+
+body.page-standard .dash-section-head h2 {
+  font-size: 17px;
+}
+
+body.page-standard .dash-main {
+  gap: 10px;
+  margin-top: 8px;
+}
+
+body.page-standard .dash-main .dash-panel {
+  padding: 10px;
+}
+
+body.page-standard .search-panel {
+  padding: 6px 0;
+}
+
+body.page-standard .tag-input {
+  min-height: 46px;
+  border-radius: 12px;
+}
+
+body.page-standard .search-hints {
+  padding-top: 5px;
+  font-size: 11px;
+}
+
+body.page-standard .results {
+  margin-top: 10px;
+}
+
+body.page-standard .results-head {
+  margin-bottom: 8px;
+}
+
+body.page-standard .results-head h2 {
+  font-size: 17px;
+}
+
+body.page-standard .stat-strip {
+  padding: 8px 0 4px;
+}
+
+body.page-standard .shortcut-bar {
+  margin-top: 10px;
+}
+
+body.page-standard .footer {
+  padding-top: 12px;
+  padding-bottom: 18px;
+}
+
+body.page-standard .config-heading h1 {
+  margin: 0 0 5px;
+  font-size: clamp(23px, 2.1vw, 31px);
+}
+
+body.page-standard .config-hero {
+  margin-bottom: 12px;
+}
+
+body.page-standard .config-lede {
+  font-size: 12.5px;
+}
+
+body.page-standard .config-editor {
+  min-height: min(560px, calc(100vh - 190px));
+}
+
+body.page-standard #config-yaml {
+  min-height: 360px;
+}
+
+@media (min-width: 1100px) {
+  html:not(.embed-mode) body.page-standard .shell {
+    width: min(1680px, 100%);
+    padding-left: clamp(14px, 2.4vw, 32px);
+    padding-right: clamp(14px, 2.4vw, 32px);
+  }
+
+  body.page-standard .connection-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(380px, 1fr));
+    gap: 10px;
+    padding: 10px;
+  }
+
+  body.page-standard .connection-card {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 9px 14px;
+    padding: 13px 15px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: rgba(148, 163, 184, 0.02);
+  }
+
+  body.page-standard .connection-card-main {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  body.page-standard .connection-edit {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: start;
+    justify-self: end;
+  }
+
+  body.page-standard .connection-card-meta {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    padding-top: 8px;
+    border-top: 1px solid var(--border);
+  }
+}

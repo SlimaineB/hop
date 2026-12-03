@@ -4,7 +4,7 @@
   const DEV_ENV = /(^|[-_/ ])(dev|development|local|sandbox|test|testing|qa|uat|review|preview|branch)([-_/ ]|$)/i;
   const OPS_ENV = /(^|[-_/ ])(prod|production|prd|live|ops|operate|preprod|pre-prod|stage|staging|perf|load)([-_/ ]|$)/i;
   const WORLD_W = 1400;
-  const WORLD_H = 960;
+  const WORLD_H = 820;
   const LIVE_MS = 30000;
   const GOLDEN = 2.399963229728653;
 
@@ -203,6 +203,13 @@
     return app.status;
   }
 
+  function healthFor(status) {
+    if (status === "critical") return { key: "down", label: "Down" };
+    if (status === "warning") return { key: "degraded", label: "Degraded" };
+    if (status === "ok") return { key: "healthy", label: "Healthy" };
+    return { key: "unknown", label: "Unknown" };
+  }
+
   function sideLabel(side) {
     if (side === "dev") return "develop";
     if (side === "ops") return "operate";
@@ -295,29 +302,29 @@
   function layoutMenus(apps) {
     const count = apps.length;
     if (!count) return;
-    const radius = 118;
+    const radius = 152;
     apps.forEach(function (app, index) {
       const angle = -Math.PI / 2 + (index * Math.PI * 2) / count;
-      app.x = 700 + Math.cos(angle) * radius;
-      app.y = 480 + Math.sin(angle) * radius;
+      app.x = 700 + Math.cos(angle) * radius * 1.16;
+      app.y = 410 + Math.sin(angle) * radius * 0.9;
     });
   }
 
   function layoutApps(apps) {
     const count = apps.length;
     if (!count) return;
-    const spacing = Math.min(52, 310 / Math.sqrt(Math.max(1, count)));
+    const spacing = Math.min(58, 340 / Math.sqrt(Math.max(1, count)));
     apps.forEach(function (app, index) {
       const angle = index * GOLDEN;
-      const radius = 190 + spacing * Math.sqrt(index + 0.5);
-      app.x = 700 + Math.cos(angle) * radius;
-      app.y = 480 + Math.sin(angle) * radius;
+      const radius = 286 + spacing * Math.sqrt(index + 0.5);
+      app.x = 700 + Math.cos(angle) * Math.min(560, radius * 1.16);
+      app.y = 410 + Math.sin(angle) * Math.min(320, radius * 0.82);
     });
   }
 
   function nodeSize(app) {
-    if (app.menu) return 56;
-    const base = 38 + Math.min(18, Math.sqrt(Math.max(1, app.pods)) * 7);
+    if (app.menu) return 64;
+    const base = 50 + Math.min(22, Math.sqrt(Math.max(1, app.pods)) * 8);
     const penalty = state.apps.length > 80 ? 0.9 : 1;
     return Math.round(base * penalty);
   }
@@ -377,8 +384,10 @@
     button.style.setProperty("--node-scale", (0.9 + Math.min(0.18, app.pods * 0.018)).toFixed(3));
     button.style.setProperty("--node-hue", String(app.hue));
     button.style.setProperty("--node-delay", Math.min(900, hash(app.key) % 700) + "ms");
-    button.setAttribute("aria-label", app.title + " · " + app.summary);
-    button.title = app.title + "\n" + app.summary;
+    const health = healthFor(status);
+    button.dataset.status = health.key;
+    button.setAttribute("aria-label", app.title + " · " + health.label + " · " + app.summary);
+    button.title = app.title + "\n" + health.label + " · " + app.summary;
     button.classList.toggle("is-critical", status === "critical");
     button.classList.toggle("is-warning", status === "warning");
     button.classList.toggle("is-ok", status === "ok");
@@ -446,7 +455,7 @@
     const name = document.createElement("b");
     name.textContent = app.title;
     const meta = document.createElement("span");
-    meta.textContent = app.menu ? sideLabel(app.side) + " · " + app.summary : sideLabel(app.side) + " · " + effectiveStatus(app) + " · " + (diag ? diag.summary : app.summary);
+    meta.textContent = app.menu ? sideLabel(app.side) + " · " + app.summary : sideLabel(app.side) + " · " + healthFor(effectiveStatus(app)).label + " · " + (diag ? diag.summary : app.summary);
     tooltip.appendChild(name);
     tooltip.appendChild(meta);
     tooltip.hidden = false;
@@ -467,7 +476,7 @@
     const name = document.createElement("b");
     name.textContent = app.title;
     const meta = document.createElement("span");
-    meta.textContent = app.menu ? sideLabel(app.side) + " · " + app.summary : sideLabel(app.side) + " · " + effectiveStatus(app) + " · " + (diag ? diag.summary : app.summary);
+    meta.textContent = app.menu ? sideLabel(app.side) + " · " + app.summary : sideLabel(app.side) + " · " + healthFor(effectiveStatus(app)).label + " · " + (diag ? diag.summary : app.summary);
     tooltip.appendChild(name);
     tooltip.appendChild(meta);
     tooltip.hidden = false;
@@ -499,6 +508,13 @@
     fillSigil(el("inspect-sigil"), app);
     el("inspect-name").textContent = app.title;
     el("inspect-side").textContent = sideLabel(app.side) + (app.menu ? " menu" : " application");
+    const status = effectiveStatus(app);
+    const health = healthFor(status);
+    const healthBadge = el("inspect-health");
+    healthBadge.hidden = Boolean(app.menu);
+    healthBadge.className = "cx-inspector-health health-" + health.key;
+    healthBadge.textContent = health.label;
+    box.dataset.status = health.key;
     el("inspect-summary").textContent = app.menu ? app.summary : (diag ? diag.summary + " · " + app.summary : app.summary);
     el("inspect-pods").textContent = app.menu ? "—" : fmtNum(app.pods);
     el("inspect-ready").textContent = app.menu ? "—" : fmtNum(app.ready);
@@ -658,6 +674,14 @@
     el("stat-servers-sub").textContent = fmtNum(totals.servers_down || 0) + " down · " + fmtNum(totals.servers_warn || 0) + " warn";
     el("dev-meta").textContent = dev + " dev";
     el("ops-meta").textContent = ops + " ops";
+    const health = { down: 0, degraded: 0, healthy: 0 };
+    apps.forEach(function (app) {
+      const key = healthFor(effectiveStatus(app)).key;
+      if (health[key] !== undefined) health[key] += 1;
+    });
+    el("orbit-healthy").textContent = fmtNum(health.healthy);
+    el("orbit-degraded").textContent = fmtNum(health.degraded);
+    el("orbit-down").textContent = fmtNum(health.down);
     renderPulse();
   }
 

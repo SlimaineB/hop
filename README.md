@@ -1228,8 +1228,10 @@ The UI is split by domain instead of forcing every object type into one search:
   right (monitoring, servers, files, Kubernetes, containers, diagnostics).
   Unconfigured workloads stay out of the orbit and remain available in the
   Kubernetes views. The sidebars mirror that split and the embedded views open
-  in the center. The live pill keeps the orbit current; `r` refreshes the
-  current view;
+  in the center. Nodes carry a `Healthy`/`Degraded`/`Down` ring and status dot,
+  the legend counts each state, clicking a node shows the same health badge in
+  the inspector, and apps that are down keep their red label visible. The live
+  pill keeps the orbit current; `r` refreshes the current view;
 - `/dashboard` is the Kubernetes dashboard: pod readiness, restarts, CPU and
   memory from metrics-server, grouping by
   environment/application/cluster/namespace, per-group health, node capacity,
