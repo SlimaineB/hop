@@ -4,10 +4,13 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/SlimaineB/hop/internal/app"
 	"github.com/SlimaineB/hop/internal/config"
+	"github.com/SlimaineB/hop/internal/deps"
 	"github.com/SlimaineB/hop/internal/plugin"
 	"github.com/SlimaineB/hop/internal/repos"
 )
@@ -85,7 +88,7 @@ func TestRepoSourceSearchesRemoteProjects(t *testing.T) {
 func TestCatalogMatchesBuiltinIDs(t *testing.T) {
 	want := map[string]bool{
 		"pods": true, "servers": true, "containers": true, "files": true,
-		"s3": true, "repos": true, "packages": true, "tickets": true,
+		"s3": true, "repos": true, "packages": true, "deps": true, "tickets": true,
 		"shortcuts": true,
 	}
 	for _, info := range Catalog() {
@@ -96,5 +99,24 @@ func TestCatalogMatchesBuiltinIDs(t *testing.T) {
 	}
 	if len(want) != 0 {
 		t.Fatalf("missing catalog entries: %v", want)
+	}
+}
+func TestDependencySource(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "requirements.txt"), []byte("flask==3.0.3\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg := &config.Config{Git: config.Git{Roots: []string{root}}}
+	registry := Build(cfg, Deps{Dependencies: deps.New(cfg)})
+	result := registry.Search(context.Background(), plugin.Query{Raw: "flask", Limit: 10})
+	if len(result.Sections) != 1 || result.Sections[0].ID != "deps" {
+		t.Fatalf("sections = %+v", result.Sections)
+	}
+	items := result.Sections[0].Items
+	if len(items) != 1 || items[0].Title != "flask" || items[0].Copy != "flask==3.0.3" {
+		t.Fatalf("items = %+v", items)
+	}
+	if items[0].Badge != "PyPI" || items[0].Meta["version"] != "3.0.3" {
+		t.Fatalf("item = %+v", items[0])
 	}
 }

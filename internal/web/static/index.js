@@ -424,6 +424,9 @@
       case "packages":
         provider = payload.image && payload.image.provider;
         break;
+      case "deps":
+        provider = payload.dependency && payload.dependency.ecosystem;
+        break;
       case "tickets":
         provider = payload.provider;
         break;
@@ -729,6 +732,9 @@
       case "packages":
         body = state.view === "cards" ? packageGrid(slice) : packageList(slice);
         break;
+      case "deps":
+        body = state.view === "cards" ? dependencyGrid(slice) : dependencyList(slice);
+        break;
       case "registries":
         body = state.view === "cards" ? genericGrid(slice) : genericTable(slice);
         break;
@@ -812,6 +818,47 @@
         '<td><div class="row-actions">' + packageCopyButton(image) + copyButton(image.pull, "Copy docker pull") + "</div></td></tr>";
     });
     return html + "</tbody></table></div>";
+  }
+
+  function dependencyList(items) {
+    if (!items.length) return "";
+    let html = '<div class="table-wrap"><table class="table"><thead><tr>' +
+      "<th>Package</th><th>Version</th><th>Ecosystem</th><th class=\"hide-sm\">Scope</th>" +
+      "<th class=\"hide-sm\">Manifest</th><th></th></tr></thead><tbody>";
+    items.forEach(function (item) {
+      const hit = item.payload || {};
+      const dependency = hit.dependency || {};
+      const manifest = dependency.manifest || "";
+      html += "<tr><td class=\"cell-pod\"><span class=\"pod-name\">" + h(dependency.name || item.title) + "</span>" +
+        (dependency.language ? '<div class="pod-owner">' + h(dependency.language) + "</div>" : "") + "</td>" +
+        "<td>" + (dependency.version ? '<span class="badge mono">' + h(dependency.version) + "</span>" : '<span class="muted">—</span>') + "</td>" +
+        "<td>" + (dependency.ecosystem ? '<span class="badge">' + h(dependency.ecosystem) + "</span>" : '<span class="muted">—</span>') + "</td>" +
+        '<td class="hide-sm">' + (dependency.scope ? h(dependency.scope) : '<span class="muted">—</span>') + "</td>" +
+        '<td class="hide-sm"><span class="badge mono">' + h(dependency.project || "—") + "</span>" +
+        '<div class="pod-owner mono">' + h(manifest) + "</div></td>" +
+        '<td><div class="row-actions">' + copyButton(item.copy, "Copy package") + "</div></td></tr>";
+    });
+    return html + "</tbody></table></div>";
+  }
+
+  function dependencyGrid(items) {
+    let html = '<div class="card-grid">';
+    items.forEach(function (item) {
+      const hit = item.payload || {};
+      const dependency = hit.dependency || {};
+      html += '<article class="card">' +
+        '<div class="card-head"><span class="card-title">' + h(dependency.name || item.title) + "</span>" +
+        (dependency.ecosystem ? '<span class="badge">' + h(dependency.ecosystem) + "</span>" : "") + "</div>" +
+        '<div class="card-sub">' +
+        (dependency.version ? '<span class="badge mono">' + h(dependency.version) + "</span>" : "") +
+        (dependency.scope ? '<span class="badge">' + h(dependency.scope) + "</span>" : "") +
+        (dependency.language ? '<span class="badge">' + h(dependency.language) + "</span>" : "") + "</div>" +
+        '<p class="card-desc mono">' + h(dependency.manifest || "") + "</p>" +
+        '<div class="card-meta"><span>' + h(dependency.project || "—") + "</span></div>" +
+        '<div class="card-actions">' + copyButton(item.copy, "Copy package") + "</div>" +
+        "</article>";
+    });
+    return html + "</div>";
   }
 
   function ticketList(items) {
@@ -1528,7 +1575,8 @@
       : "No sources returned data. Check your kubeconfigs, SSH config, Git roots, and registries.");
     const tips = query
       ? '<span class="badge mono">remove a filter</span><span class="badge mono">git api</span>' +
-        '<span class="badge mono">vm myapp</span><span class="badge mono">pkg ghcr</span>'
+        '<span class="badge mono">vm myapp</span><span class="badge mono">pkg ghcr</span>' +
+        '<span class="badge mono">deps react</span>'
       : '<span class="badge mono">check your config</span><span class="badge mono">hop config git add</span>';
     resultsBody.innerHTML =
       '<div class="empty"><div class="empty-mark">?</div>' +

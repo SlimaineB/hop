@@ -312,7 +312,8 @@
       case "servers": return "/servers";
       case "containers": return "/containers";
       case "repos": return "/git";
-      case "packages": return "/packages";
+      case "packages": return "/images";
+      case "deps": return "/packages";
       case "tickets": return "/tickets";
       default: return "/search";
     }

@@ -98,7 +98,7 @@ func NewRootCommand() *cobra.Command {
 	root := &cobra.Command{
 		Use:   "hop [terms...]",
 		Short: "Find a pod or VM, then open logs, metrics or SSH",
-		Long: `hop searches pods, VMs, Git repositories, packages and tickets in one cockpit.
+		Long: `hop searches pods, VMs, Git repositories, images, packages and tickets in one cockpit.
 
 With no arguments in a terminal, it opens the general menu (VMs, pods, apps,
 links, files, S3, logins and more). Without a terminal, it serves the unified
@@ -224,6 +224,7 @@ Examples:
 		a.newAllCommand(),
 		a.newGitCommand(),
 		a.newPkgCommand(),
+		a.newDepsCommand(),
 		a.newPodCommand(),
 		a.newDiagCommand(),
 		a.newAppCommand(),

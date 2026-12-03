@@ -184,6 +184,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/kubernetes", s.handleDomain)
 	s.mux.HandleFunc("/containers", s.handleDomain)
 	s.mux.HandleFunc("/git", s.handleDomain)
+	s.mux.HandleFunc("/images", s.handleDomain)
 	s.mux.HandleFunc("/packages", s.handleDomain)
 	s.mux.HandleFunc("/tickets", s.handleDomain)
 	s.mux.HandleFunc("/search", s.handleIndex)

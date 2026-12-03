@@ -18,6 +18,7 @@ import (
 	"github.com/SlimaineB/hop/internal/config"
 	"github.com/SlimaineB/hop/internal/containers"
 	"github.com/SlimaineB/hop/internal/dashboard"
+	"github.com/SlimaineB/hop/internal/deps"
 	"github.com/SlimaineB/hop/internal/files"
 	"github.com/SlimaineB/hop/internal/kube"
 	"github.com/SlimaineB/hop/internal/plugin"
@@ -37,6 +38,7 @@ type webLauncher struct {
 	containers *containers.Service
 	files      *files.Service
 	packages   *containerregistry.Service
+	deps       *deps.Service
 	providers  *providers.Set
 	plugins    *plugin.Registry
 	dashboard  *dashboard.Service
@@ -73,6 +75,7 @@ func newWebLauncher(service *app.Service, cfg *config.Config, configPath string)
 	reposService := repos.New(cfg)
 	registryService := containerregistry.New(cfg)
 	launcher.packages = registryService
+	launcher.deps = deps.New(cfg)
 	var pods plugins.PodSearcher
 	if service != nil {
 		pods = service
@@ -83,6 +86,7 @@ func newWebLauncher(service *app.Service, cfg *config.Config, configPath string)
 		Containers:       launcher.containers,
 		Repos:            reposService,
 		Registry:         registryService,
+		Dependencies:     launcher.deps,
 		Providers:        launcher.providers,
 		Shortcuts:        shortcuts,
 		OnImagesDetected: func(refs []string) { registryService.SetImages(refs...) },

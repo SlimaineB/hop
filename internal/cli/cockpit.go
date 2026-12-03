@@ -31,8 +31,8 @@ func (a *App) newAllCommand() *cobra.Command {
 		Use:     "all [terms...]",
 		Aliases: []string{"cockpit", "everything"},
 		Short:   "Search every configured source in one cockpit",
-		Long: `Search pods, VMs, repositories, packages, tickets, shortcuts and external
-plugins at once. Use selectors to focus one source: vm, git, pkg, ticket, link.
+		Long: `Search pods, VMs, repositories, images, packages, tickets, shortcuts and external
+plugins at once. Use selectors to focus one source: vm, git, pkg, deps, ticket, link.
 
 In a terminal this opens the unified cockpit TUI with live watch. Otherwise it
 prints grouped results.`,

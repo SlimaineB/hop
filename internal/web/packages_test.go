@@ -87,7 +87,7 @@ func TestPackagesPageHasCopyModal(t *testing.T) {
 		t.Fatal(err)
 	}
 	recorder := httptest.NewRecorder()
-	server.Handler().ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/packages", nil))
+	server.Handler().ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/images", nil))
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d, body=%s", recorder.Code, recorder.Body.String())
 	}
@@ -95,5 +95,26 @@ func TestPackagesPageHasCopyModal(t *testing.T) {
 		if !strings.Contains(recorder.Body.String(), needle) {
 			t.Fatalf("body missing %q", needle)
 		}
+	}
+}
+
+func TestPackagesPageUsesDependenciesSource(t *testing.T) {
+	server, err := New(&fakeBackend{}, Options{Config: &config.Config{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	recorder := httptest.NewRecorder()
+	server.Handler().ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/packages", nil))
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, body=%s", recorder.Code, recorder.Body.String())
+	}
+	body := recorder.Body.String()
+	for _, needle := range []string{`data-sources="deps"`, "Project packages", `data-page-config-add="git_roots"`} {
+		if !strings.Contains(body, needle) {
+			t.Fatalf("body missing %q", needle)
+		}
+	}
+	if strings.Contains(body, "package-copy-modal") {
+		t.Fatal("packages page should not expose the image copy modal")
 	}
 }

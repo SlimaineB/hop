@@ -12,7 +12,8 @@
     { match: /^\/dashboard$|^\/$/, view: "overview", label: "Monitoring" },
     { match: /^\/kubernetes$|^\/pod$|^\/pods$/, view: "kubernetes", label: "Kubernetes" },
     { match: /^\/git$/, view: "repos", label: "Git" },
-    { match: /^\/packages$/, view: "packages", label: "Images" },
+    { match: /^\/images$/, view: "packages", label: "Images" },
+    { match: /^\/packages$/, view: "deps", label: "Packages" },
     { match: /^\/tickets$/, view: "tickets", label: "Tickets" },
     { match: /^\/servers$|^\/server$/, view: "servers", label: "Servers" },
     { match: /^\/connections$/, view: "connections", label: "Connections" },
@@ -25,7 +26,8 @@
 
   const MENU_ITEMS = [
     { key: "repos", title: "Git", short: "RE", side: "dev", view: "repos", href: "/git?embed=1", description: "Browse and manage Git repos" },
-    { key: "packages", title: "Images", short: "IM", side: "dev", view: "packages", href: "/packages?embed=1", description: "Search and manage container images" },
+    { key: "images", title: "Images", short: "IM", side: "dev", view: "packages", href: "/images?embed=1", description: "Search and manage container images" },
+    { key: "packages", title: "Packages", short: "PK", side: "dev", view: "deps", href: "/packages?embed=1", description: "Search Python, npm, Maven and Gradle dependencies" },
     { key: "tickets", title: "Tickets", short: "TI", side: "dev", view: "tickets", href: "/tickets?embed=1", description: "Search, open and create tickets" },
     { key: "config", title: "Config", short: "CF", side: "dev", view: "config", href: "/config?embed=1", description: "Edit contexts, providers and sources" },
     { key: "overview", title: "Monitoring", short: "MO", side: "ops", view: "overview", href: "/dashboard?embed=1", description: "Fleet health, activity and attention" },

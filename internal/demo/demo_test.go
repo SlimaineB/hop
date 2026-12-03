@@ -24,7 +24,7 @@ func TestRuntimeContainsEverySource(t *testing.T) {
 	for _, source := range runtime.Registry.Sources() {
 		got[source.ID()] = true
 	}
-	for _, id := range []string{"pods", "servers", "containers", "repos", "packages", "tickets", "shortcuts"} {
+	for _, id := range []string{"pods", "servers", "containers", "repos", "packages", "deps", "tickets", "shortcuts"} {
 		if !got[id] {
 			t.Fatalf("source %s missing: %+v", id, got)
 		}

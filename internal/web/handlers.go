@@ -153,7 +153,7 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 		Shortcuts:    shortcuts,
 		Eyebrow:      "Universal search",
 		Heading:      "Search everything",
-		Lede:         "One query across pods, VMs, containers, repositories, packages and tickets.",
+		Lede:         "One query across pods, VMs, containers, repositories, packages, dependencies and tickets.",
 		Placeholder:  "Search anything…",
 		EmptyHint:    "No source matches this query. Try fewer constraints or a partial name.",
 		ShowStats:    true,
@@ -212,7 +212,7 @@ var domainPages = map[string]struct {
 			{Label: "Add root", Sections: "git_roots", Add: "git_roots", Primary: true},
 		},
 	},
-	"/packages": {
+	"/images": {
 		Source:      "packages",
 		Title:       "Images",
 		Eyebrow:     "Container",
@@ -223,6 +223,19 @@ var domainPages = map[string]struct {
 		ConfigActions: []ConfigAction{
 			{Label: "Configure", Sections: "packages_images"},
 			{Label: "Add image", Sections: "packages_images", Add: "packages_images", Primary: true},
+		},
+	},
+	"/packages": {
+		Source:      "deps",
+		Title:       "Packages",
+		Eyebrow:     "Dependencies",
+		Heading:     "Project packages",
+		Lede:        "Python, npm, Maven and Gradle dependencies discovered in local projects under git roots.",
+		Placeholder: "Filter packages, versions, ecosystems or manifests…",
+		EmptyHint:   "No dependency matches this filter. Add a Git root to scan more projects.",
+		ConfigActions: []ConfigAction{
+			{Label: "Configure", Sections: "git_roots,git_repos"},
+			{Label: "Add root", Sections: "git_roots", Add: "git_roots", Primary: true},
 		},
 	},
 	"/tickets": {

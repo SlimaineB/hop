@@ -50,13 +50,14 @@ No daemon, no fzf, no copy-pasting pod names, SSH hosts, or ticket keys.
 | Local files | List local and SSH sources in parallel, copy files, serve directories over HTTP |
 | S3 buckets | List buckets and objects via the AWS SDK (no CLI needed), copy objects, browse buckets over HTTP |
 | Demo mode | Full synthetic cockpit without Kubernetes, Jira, GitLab, Docker or SSH |
-| Feature toggles | Disable pods, servers, files, S3, containers, repos, packages, tickets or shortcuts |
+| Feature toggles | Disable pods, servers, files, S3, containers, repos, images, packages, tickets or shortcuts |
 | Cockpit search | Global palette plus dedicated pod, VM, files/S3, container, repo, package and ticket pages |
 | Git repositories | Discovers repos, branches, commits, dirty state, ahead/behind |
 | Remote repos | Search GitLab, GitHub and Bitbucket projects/groups in `hop git` and `/git`, show `cloned`/`not cloned` plus the local or planned clone path, clone from the UI or TUI |
 | Code stats | Count code, comment and blank lines by language for each local checkout |
 | Git links | GitHub / GitLab / Bitbucket repo, branch, commit, PR/MR and new-PR/MR links |
-| Packages | GHCR, GitLab and Docker registry images with live tags |
+| Images | GHCR, GitLab and Docker registry images with live tags |
+| Packages | Python, npm, Maven and Gradle dependencies in local projects |
 | Live watch | Polls local snapshots while the TUI is open |
 | Plugins | External command sources with a JSON contract, toggleable per source |
 | Cache | In-memory and on-disk snapshots for repeated searches |
@@ -151,10 +152,11 @@ hop pod api ns:apps 12h 14h --plain
 hop search api ns:apps 12h 14h --plain
 hop vm myapp uat --table
 
-# Repositories and packages
+# Repositories, images and packages
 hop git hop
 hop git --links
 hop pkg nginx
+hop deps react
 
 # Local Docker/Podman containers
 hop ctr
@@ -219,8 +221,8 @@ on the next request.
 The demo includes 12 pods across prod/staging, dashboard metrics, pod details,
 logs, stats, 7 VMs (including a reachable `localhost` entry), 13 sample
 applications with links, icons, VMs, Kubernetes targets, credentials and
-dependencies, 5 containers, 5 repositories, 5 packages, 5 tickets and 5
-shortcuts. It never connects to Kubernetes, Jira, GitLab, Docker,
+dependencies, 5 containers, 5 repositories, 5 images, 8 package dependencies,
+5 tickets and 5 shortcuts. It never connects to Kubernetes, Jira, GitLab, Docker,
 Podman or SSH; loopback machine checks only run local shell commands.
 
 `--tui` opens the unified cockpit TUI instead of the web UI, and `--tui=vm`
@@ -681,6 +683,7 @@ prints grouped results. `--json` and `--plain` are available for scripting.
 hop all api prod
 hop all git hop
 hop all pkg nginx
+hop all deps react
 hop all ticket "checkout timeout"
 hop all --json api | jq '.sections[].id'
 hop all --plain "vm myapp"
@@ -691,7 +694,8 @@ hop all --plain "vm myapp"
 | Pods | `pods` | none | Kubernetes contexts |
 | VMs / SSH | `servers` | `vm`, `vms` | `~/.ssh/config`, `servers` and live cloud providers |
 | Git repositories | `repos` | `git`, `repos` | Local discovery, GitHub/GitLab/Bitbucket links |
-| Packages | `packages` | `pkg`, `packages` | GHCR, GitLab, Docker registry v2 and custom types |
+| Images | `packages` | `pkg`, `packages` | GHCR, GitLab, Docker registry v2 and custom types |
+| Packages | `deps` | `dep`, `deps`, `dependency`, `dependencies`, `pip`, `python`, `npm`, `node`, `maven`, `gradle`, `java` | Python, npm, Maven and Gradle manifests under `git.roots` / `git.repos` |
 | Containers | `containers` | `container`, `ctr`, `docker`, `podman` | Local Docker and Podman engines |
 | Tickets | `tickets` | `ticket`, `issue` | Network calls only when requested |
 | Shortcuts | `shortcuts` | `link`, `links` | Configured browser links |
@@ -726,7 +730,7 @@ This writes only `sources.disabled` in the YAML config, preserving comments:
 
 ```yaml
 sources:
-  disabled: [packages, tickets]
+  disabled: [packages, deps, tickets]
 ```
 
 External command plugins are configured under `plugins` and implement the same
@@ -826,7 +830,8 @@ breakdown under `repo.code_stats`.
 
 ## Image search
 
-`hop pkg [terms...]` searches container image references. Images referenced by
+`hop pkg [terms...]` searches container image references. The web page is
+`/images`. Images referenced by
 pods are discovered automatically; add more under `packages.images`.
 GHCR and GitLab container registries are configured by default.
 
@@ -876,9 +881,29 @@ container_registries:
 `username_env` / `token_env` enable bearer-token auth for private registries.
 Tag fetching caches results; `search` never writes credentials to disk.
 
-Registry copy (`Packages` → **Copy**) copies an image or multi-platform index from
+Registry copy (`Images` → **Copy**) copies an image or multi-platform index from
 one configured registry to another. The destination registry comes from
 `container_registries`; its credentials need push access.
+
+## Package search
+
+`hop deps [terms...]` searches dependencies declared in local projects under
+`git.roots` and `git.repos`. Supported manifests are `requirements*.txt`,
+`pyproject.toml` (PEP 621 and Poetry), `package.json`, `pom.xml`,
+`build.gradle` and `build.gradle.kts`. The web page is `/packages`.
+
+```bash
+hop deps                      # list every discovered package
+hop deps react                # filter by package name
+hop deps python --json
+hop deps --refresh            # rescan manifests before searching
+```
+
+The **Packages** page is separate from **Images**: it shows package name,
+version, ecosystem, scope, project and manifest path, and copies the native
+install reference (`name==version`, `name@version` or `group:artifact:version`).
+Vendored and generated folders (`node_modules`, `vendor`, `.venv`, `target`,
+`build`, `dist`) are skipped.
 
 ## Containers
 
@@ -1254,7 +1279,7 @@ The UI is split by domain instead of forcing every object type into one search:
   target panes for drag-and-drop or **Copy here** transfers;
 - `/diagnostics` runs configured application probes in parallel and shows a
   severity-ordered summary with HTTP, TCP, log and command probes;
-- `/packages` lists container images and tags; registry endpoints in
+- `/images` lists container images and tags; registry endpoints in
   `container_registries` are edited from Config. Git, images and tickets show
   provider tabs (for example GitHub/GitLab/Bitbucket, GHCR/GitLab/Artifactory,
   Jira/GitLab) that filter the current results; the tabs combine configured
@@ -1315,6 +1340,7 @@ PVC, Node); click any node for facts and a copyable `kubectl` command.
 | `hop all [terms...]` | Unified cockpit TUI, aliases `cockpit`, `everything` |
 | `hop git [terms...]` | Git manager TUI with local + remote entries (GitLab/GitHub/Bitbucket); `--table`, `--json`; aliases `repos`, `repo`, `repository`, `repositories` |
 | `hop pkg [terms...]` | Image manager TUI for container images and tags; `--table`, `--json`; aliases `packages`, `package` |
+| `hop deps [terms...]` | Search Python, npm, Maven and Gradle dependencies in local projects; `--json`; aliases `dependencies`, `dependency` |
 | `hop containers [terms...]` | Container manager TUI; `--table`, `--json`; aliases `container`, `ctr`, `docker`, `podman` |
 | `hop files [SOURCE[:PATH]]` | Browse local, SSH and S3 sources (TUI in a terminal); aliases `file`, `fs`; `--json` |
 | `hop files ls [TARGET]` | List local, SSH and S3 sources or directories |
@@ -1659,7 +1685,7 @@ search:
   live_limit: 200
 
 sources:
-  disabled: []   # e.g. [tickets, packages]
+  disabled: []   # e.g. [tickets, packages, deps]
 
 git:
   roots: [~/dev, ~/src]

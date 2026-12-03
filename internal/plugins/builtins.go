@@ -12,6 +12,7 @@ import (
 	"github.com/SlimaineB/hop/internal/app"
 	"github.com/SlimaineB/hop/internal/config"
 	"github.com/SlimaineB/hop/internal/containers"
+	"github.com/SlimaineB/hop/internal/deps"
 	"github.com/SlimaineB/hop/internal/kube"
 	"github.com/SlimaineB/hop/internal/plugin"
 	"github.com/SlimaineB/hop/internal/providers"
@@ -33,6 +34,7 @@ type Deps struct {
 	Containers       *containers.Service
 	Repos            *repos.Service
 	Registry         *registry.Service
+	Dependencies     *deps.Service
 	Providers        *providers.Set
 	Shortcuts        []config.ShortcutConfig
 	OnImagesDetected func([]string)
@@ -58,7 +60,7 @@ func Build(cfg *config.Config, deps Deps) *plugin.Registry {
 }
 
 func Builtins(deps Deps) []plugin.Source {
-	sources := make([]plugin.Source, 0, 7)
+	sources := make([]plugin.Source, 0, 8)
 	if deps.Pods != nil {
 		sources = append(sources, &podSource{pods: deps.Pods, onImages: deps.OnImagesDetected})
 	}
@@ -73,6 +75,9 @@ func Builtins(deps Deps) []plugin.Source {
 	}
 	if deps.Registry != nil {
 		sources = append(sources, &packageSource{registry: deps.Registry})
+	}
+	if deps.Dependencies != nil && deps.Dependencies.Enabled() {
+		sources = append(sources, &dependenciesSource{dependencies: deps.Dependencies})
 	}
 	if deps.Providers != nil {
 		sources = append(sources, &ticketSource{providers: deps.Providers})
@@ -534,6 +539,88 @@ func (s *packageSource) search(ctx context.Context, query plugin.Query, local bo
 		})
 	}
 	return plugin.Result{ID: s.ID(), Title: s.Title(), Kind: s.Kind(), Items: items, Total: len(items), Errors: warnings}, nil
+}
+
+type dependenciesSource struct {
+	dependencies *deps.Service
+}
+
+func (s *dependenciesSource) ID() string    { return "deps" }
+func (s *dependenciesSource) Title() string { return "Packages" }
+func (s *dependenciesSource) Kind() string  { return "deps" }
+func (s *dependenciesSource) Selectors() []string {
+	return []string{"dep", "deps", "dependency", "dependencies", "pip", "pypi", "python", "npm", "node", "maven", "gradle", "java"}
+}
+
+func (s *dependenciesSource) Search(ctx context.Context, query plugin.Query) (plugin.Result, error) {
+	return s.search(ctx, query, false)
+}
+
+func (s *dependenciesSource) SearchLocal(query plugin.Query) (plugin.Result, error) {
+	return s.search(context.Background(), query, true)
+}
+
+func (s *dependenciesSource) search(ctx context.Context, query plugin.Query, local bool) (plugin.Result, error) {
+	raw := plugin.StripSelectors(query.Raw, s.Selectors()...)
+	var hits []deps.Hit
+	var err error
+	if local {
+		hits, err = s.dependencies.SearchLocal(raw, query.Limit)
+	} else {
+		hits, err = s.dependencies.Search(ctx, raw, query.Limit)
+	}
+	if err != nil {
+		return plugin.Result{}, err
+	}
+	items := make([]plugin.Item, 0, len(hits))
+	for _, hit := range hits {
+		item := hit.Dependency
+		subtitle := item.Ecosystem
+		if item.Version != "" {
+			subtitle = item.Version + " · " + subtitle
+		}
+		if item.Scope != "" {
+			subtitle += " · " + item.Scope
+		}
+		description := item.Manifest
+		if item.Project != "" {
+			description = item.Project + " · " + description
+		}
+		items = append(items, plugin.Item{
+			ID:          item.Ecosystem + ":" + item.Name + "@" + item.Version + "@" + item.Manifest,
+			Title:       item.Name,
+			Subtitle:    subtitle,
+			Description: description,
+			Badge:       item.Ecosystem,
+			Copy:        dependencyCopy(item),
+			Score:       hit.Score,
+			Percent:     hit.Percent,
+			Meta: map[string]string{
+				"version":   item.Version,
+				"ecosystem": item.Ecosystem,
+				"language":  item.Language,
+				"scope":     item.Scope,
+				"manifest":  item.Manifest,
+				"project":   item.Project,
+			},
+			Payload: hit,
+		})
+	}
+	return plugin.Result{ID: s.ID(), Title: s.Title(), Kind: s.Kind(), Items: items, Total: len(items)}, nil
+}
+
+func dependencyCopy(item deps.Dependency) string {
+	if item.Version == "" {
+		return item.Name
+	}
+	switch item.Ecosystem {
+	case "PyPI":
+		return item.Name + "==" + item.Version
+	case "npm":
+		return item.Name + "@" + item.Version
+	default:
+		return item.Name + ":" + item.Version
+	}
 }
 
 type ticketSource struct {

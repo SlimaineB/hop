@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/SlimaineB/hop/internal/codecount"
+	"github.com/SlimaineB/hop/internal/deps"
 	"github.com/SlimaineB/hop/internal/plugin"
 	"github.com/SlimaineB/hop/internal/providers"
 	containerregistry "github.com/SlimaineB/hop/internal/registry"
@@ -116,6 +117,20 @@ func demoSources() []plugin.Source {
 			},
 		},
 		&staticSource{
+			id: "deps", title: "Packages", kind: "deps",
+			selectors: []string{"dep", "deps", "dependency", "dependencies", "pip", "python", "npm", "maven", "gradle", "java"},
+			items: []plugin.Item{
+				dependencyItem("PyPI", "Python", "runtime", "fastapi", "0.115.0", "/home/dev/acme/checkout-api/requirements.txt", "checkout-api"),
+				dependencyItem("PyPI", "Python", "runtime", "pydantic", "2.8.2", "/home/dev/acme/checkout-api/requirements.txt", "checkout-api"),
+				dependencyItem("PyPI", "Python", "runtime", "requests", "2.32.3", "/home/dev/acme/payments-api/requirements.txt", "payments-api"),
+				dependencyItem("PyPI", "Python", "dev", "pytest", "8.3.2", "/home/dev/acme/payments-api/pyproject.toml", "payments-api"),
+				dependencyItem("npm", "JavaScript", "runtime", "react", "18.3.1", "/home/dev/acme/checkout-web/package.json", "checkout-web"),
+				dependencyItem("npm", "TypeScript", "dev", "typescript", "5.5.4", "/home/dev/acme/checkout-web/package.json", "checkout-web"),
+				dependencyItem("Maven", "Java", "runtime", "org.springframework:spring-core", "6.1.11", "/home/dev/acme/auth-api/pom.xml", "auth-api"),
+				dependencyItem("Gradle", "Java", "implementation", "com.google.guava:guava", "33.2.1-jre", "/home/dev/acme/platform-infra/build.gradle", "platform-infra"),
+			},
+		},
+		&staticSource{
 			id: "tickets", title: "Tickets", kind: "tickets",
 			selectors: []string{"ticket", "tickets", "issue", "issues"},
 			items: []plugin.Item{
@@ -126,6 +141,28 @@ func demoSources() []plugin.Source {
 				ticketItem("gitlab", "acme/payments-api!88", "Guard nil provider configuration", "Merged", "https://gitlab.example.com/acme/payments-api/-/merge_requests/88", "3h ago"),
 			},
 		},
+	}
+}
+
+func dependencyItem(ecosystem, language, scope, name, version, manifest, project string) plugin.Item {
+	item := deps.Dependency{Name: name, Version: version, Ecosystem: ecosystem, Language: language, Scope: scope, Manifest: manifest, Project: project}
+	copyValue := name
+	if version != "" {
+		switch ecosystem {
+		case "PyPI":
+			copyValue = name + "==" + version
+		case "npm":
+			copyValue = name + "@" + version
+		default:
+			copyValue = name + ":" + version
+		}
+	}
+	return plugin.Item{
+		ID: ecosystem + ":" + name + "@" + version + "@" + manifest, Title: name,
+		Subtitle: version + " · " + ecosystem + " · " + scope, Description: project + " · " + manifest,
+		Badge: ecosystem, Copy: copyValue,
+		Meta:    map[string]string{"version": version, "ecosystem": ecosystem, "language": language, "scope": scope, "manifest": manifest, "project": project},
+		Payload: deps.Hit{Dependency: item, Score: 70, Percent: 70},
 	}
 }
 

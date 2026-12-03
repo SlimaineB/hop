@@ -95,7 +95,7 @@ func TestDomainPagesExposeProviders(t *testing.T) {
 		want string
 	}{
 		{"/tickets", `["gitlab-lab","jira-lab"]`},
-		{"/packages", `["artifactory","ghcr","gitlab"]`},
+		{"/images", `["artifactory","ghcr","gitlab"]`},
 		{"/git", `["bitbucket","github","gitlab"]`},
 	}
 	for _, tc := range cases {
@@ -118,7 +118,7 @@ func TestDomainPagesExposeProviders(t *testing.T) {
 	}{
 		{"/kubernetes", `data-page-config="kubeconfigs,kube_contexts"`},
 		{"/git", `data-page-config-add="git_repos"`},
-		{"/packages", `data-page-config-add="packages_images"`},
+		{"/images", `data-page-config-add="packages_images"`},
 		{"/tickets", `data-page-config-add="providers"`},
 	}
 	for _, tc := range actionCases {
@@ -132,7 +132,7 @@ func TestDomainPagesExposeProviders(t *testing.T) {
 		}
 	}
 
-	for _, path := range []string{"/kubernetes", "/containers", "/search"} {
+	for _, path := range []string{"/kubernetes", "/containers", "/packages", "/search"} {
 		recorder := httptest.NewRecorder()
 		server.Handler().ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, path, nil))
 		if recorder.Code != http.StatusOK {
