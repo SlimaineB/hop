@@ -200,6 +200,7 @@ func (a *App) newConfigCommand() *cobra.Command {
 		Short: "Manage the hop configuration",
 	}
 	cmd.AddCommand(
+		a.newConfigGitCommand(),
 		a.newConfigContextCommand(),
 		a.newConfigAppCommand(),
 		a.newConfigLoginCommand(),

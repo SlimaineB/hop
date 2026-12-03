@@ -1288,6 +1288,11 @@ PVC, Node); click any node for facts and a copyable `kubectl` command.
 | `hop config shortcut remove NAME` | Remove a browser shortcut |
 | `hop contexts` | Manage hop contexts (TUI in a terminal), aliases `ctx`, `context` |
 | `hop config init` | Create an example configuration |
+| `hop config git clone URL` | Clone a Git-backed config directory (alias `set`) |
+| `hop config git sync [-m MSG]` | Commit YAML changes, pull with rebase and push |
+| `hop config git pull` | Fetch and rebase the config from its remote |
+| `hop config git push` | Push local config commits |
+| `hop config git status` | Show remote, branch, dirty/ahead/behind state |
 | `hop config path` | Print the effective config file or directory path |
 | `hop config show` | Print the resolved config |
 | `hop config check` | Validate config and kubeconfigs |
@@ -1389,6 +1394,26 @@ bar. In the TUI press `c` to open the context panel: choose another hop context
 context scans. Unchecked contexts are written to `kube.exclude_contexts` in that
 hop context YAML. The same Kubernetes context picker is available on
 `/kubernetes` via **Configure**.
+
+### Git-backed config
+
+Keep a hop config directory in a Git repository so the same inventory is
+available on every machine. The repository must keep its YAML files at the root
+of the worktree. Clone it into the current context (or the directory passed with
+`--config`), then sync after local changes:
+
+```bash
+hop config git clone git@github.com:acme/hop-config.git
+hop config git status
+hop config git sync -m "update production inventory"
+hop config git pull
+```
+
+`sync` commits changed top-level YAML files, rebases on the remote and pushes;
+without changes it simply pulls and pushes. Untracked context directories and
+hop runtime state are not committed. Use `pull` when the repository is read-only
+or another machine owns the changes. If the config directory already contains
+YAML files, clone refuses to overwrite them; move them aside first.
 
 ### Import SSH and AWS config
 
