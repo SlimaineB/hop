@@ -201,7 +201,7 @@ func OptionSections() []OptionSection {
 		{
 			ID:          "container_registries",
 			Title:       "Container registries",
-			Description: "Container registries used by hop packages for image tags. Types include ghcr, gitlab, docker and any Docker Registry v2 provider.",
+			Description: "Container registries used by hop pkg for image tags. Types include ghcr, gitlab, docker and any Docker Registry v2 provider.",
 			Presets: []OptionPreset{
 				{
 					Label:       "GitHub Container Registry",

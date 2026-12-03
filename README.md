@@ -783,7 +783,7 @@ Press `a` to add an image to `packages.images`, `d` to remove a configured image
 scriptable output.
 
 ```bash
-hop pkg                       # package manager TUI
+hop pkg                       # image manager TUI
 hop pkg nginx                 # TUI pre-filtered on "nginx"
 hop pkg --table nginx
 hop pkg --json api

@@ -577,7 +577,7 @@ endpoints and credentials live in container_registries.`,
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "JSON output")
 	cmd.Flags().BoolVar(&asTable, "table", false, "print a table instead of the TUI")
-	cmd.Flags().BoolVar(&asTUI, "tui", false, "open the interactive package manager")
+	cmd.Flags().BoolVar(&asTUI, "tui", false, "open the interactive image manager")
 	return cmd
 }
 

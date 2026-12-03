@@ -9,7 +9,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
-// PackageItem is one container image shown by the package manager.
+// PackageItem is one container image shown by the image manager.
 type PackageItem struct {
 	Image      string
 	Registry   string
@@ -22,7 +22,7 @@ type PackageItem struct {
 	Explicit   bool
 }
 
-// PackageOptions wires the package manager to the CLI.
+// PackageOptions wires the image manager to the CLI.
 type PackageOptions struct {
 	Items    []PackageItem
 	Initial  string
@@ -52,7 +52,7 @@ func (f *packageForm) resize(width int) {
 	f.input.Width = max(24, min(90, width-24))
 }
 
-// PackagesModel is the interactive package manager.
+// PackagesModel is the interactive image manager.
 type PackagesModel struct {
 	opts PackageOptions
 
