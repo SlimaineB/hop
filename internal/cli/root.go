@@ -151,7 +151,11 @@ Examples:
 		SilenceErrors: true,
 		Args:          cobra.ArbitraryArgs,
 		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
-			return a.prepareHopContext(cmd)
+			if err := a.prepareHopContext(cmd); err != nil {
+				return err
+			}
+			a.autoSyncStartup(cmd)
+			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) == 0 && terminalInteractive() {

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/SlimaineB/hop/internal/config"
+	"github.com/SlimaineB/hop/internal/configrepo"
 	"gopkg.in/yaml.v3"
 )
 
@@ -23,6 +24,7 @@ type configPageData struct {
 	Script     string
 	ConfigPath string
 	ReadOnly   bool
+	GitEnabled bool
 }
 
 type configSummary struct {
@@ -64,11 +66,19 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	path := strings.TrimSpace(s.options.ConfigPath)
+	gitEnabled := false
+	if path != "" {
+		if _, err := configrepo.Dir(path); err == nil {
+			gitEnabled = true
+		}
+	}
 	s.render(w, http.StatusOK, "config.html", configPageData{
 		Title:      "Config",
 		Script:     "config.js",
 		ConfigPath: s.options.ConfigPath,
-		ReadOnly:   strings.TrimSpace(s.options.ConfigPath) == "",
+		ReadOnly:   path == "",
+		GitEnabled: gitEnabled,
 	})
 }
 

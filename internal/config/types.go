@@ -100,6 +100,11 @@ type Git struct {
 	Providers map[string]string `yaml:"providers,omitempty"`
 	MaxDepth  int               `yaml:"max_depth,omitempty"`
 	CacheTTL  Duration          `yaml:"cache_ttl,omitempty"`
+	AutoSync  *bool             `yaml:"auto_sync,omitempty"`
+}
+
+func (g Git) AutoSyncEnabled() bool {
+	return g.AutoSync == nil || *g.AutoSync
 }
 
 type IssuesConfig struct {

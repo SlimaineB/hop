@@ -76,13 +76,14 @@ type Options struct {
 }
 
 type Server struct {
-	backend    Backend
-	options    Options
-	registry   *plugin.Registry
-	dashboard  *dashboard.Service
-	diagEngine *diag.Engine
-	tmpl       *template.Template
-	mux        *http.ServeMux
+	backend      Backend
+	options      Options
+	registry     *plugin.Registry
+	dashboard    *dashboard.Service
+	diagEngine   *diag.Engine
+	tmpl         *template.Template
+	mux          *http.ServeMux
+	configSource configSourceInfo
 
 	mu      sync.Mutex
 	http    *http.Server
@@ -97,7 +98,14 @@ func New(backend Backend, options Options) (*Server, error) {
 	if options.Theme == "" {
 		options.Theme = "dark"
 	}
+	var server *Server
 	funcs := template.FuncMap{
+		"configSource": func() configSourceInfo {
+			if server == nil {
+				return configSourceInfo{}
+			}
+			return server.configSourceView()
+		},
 		"age":              humanAge,
 		"pct":              func(score float64) int { return int(score*100 + 0.5) },
 		"statusClass":      statusClass,
@@ -144,14 +152,15 @@ func New(backend Backend, options Options) (*Server, error) {
 	if err != nil {
 		return nil, fmt.Errorf("diagnostics config: %w", err)
 	}
-	server := &Server{
-		backend:    backend,
-		options:    options,
-		registry:   registry,
-		dashboard:  options.Dashboard,
-		diagEngine: diagEngine,
-		tmpl:       tmpl,
-		mux:        http.NewServeMux(),
+	server = &Server{
+		backend:      backend,
+		options:      options,
+		registry:     registry,
+		dashboard:    options.Dashboard,
+		diagEngine:   diagEngine,
+		tmpl:         tmpl,
+		mux:          http.NewServeMux(),
+		configSource: inspectConfigSource(options.ConfigPath),
 	}
 	server.routes()
 	return server, nil
@@ -186,6 +195,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/app", s.handleApp)
 	s.mux.Handle("/static/", http.StripPrefix("/static/", staticHandler))
 	s.mux.HandleFunc("/api/config", s.handleAPIConfig)
+	s.mux.HandleFunc("/api/config/git", s.handleAPIConfigGit)
 	s.mux.HandleFunc("/api/config/logins", s.handleAPIConfigLogins)
 	s.mux.HandleFunc("/api/config/visual", s.handleAPIConfigVisual)
 	s.mux.HandleFunc("/api/config/test", s.handleAPIConfigTest)

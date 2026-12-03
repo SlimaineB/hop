@@ -120,6 +120,12 @@
           </div>
         </div>
         <div class="topbar-right">
+          {{with configSource}}
+          <div class="context-switch config-source{{if .Git}} git{{end}}" id="config-source-badge" title="{{.Title}}">
+            <span class="context-switch-label">config</span>
+            <strong>{{.Label}}</strong>
+          </div>
+          {{end}}
           {{template "context-switch" contextMenu}}
           <button class="topbar-search" type="button" data-palette-open aria-label="Open global search">
             <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.2-3.2"></path></svg>

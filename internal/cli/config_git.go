@@ -1,12 +1,15 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/SlimaineB/hop/internal/config"
 	"github.com/SlimaineB/hop/internal/configrepo"
 )
 
@@ -143,4 +146,29 @@ func firstNonEmptyString(values ...string) string {
 		}
 	}
 	return ""
+}
+
+const configGitAutoSyncTimeout = 15 * time.Second
+
+func (a *App) autoSyncStartup(cmd *cobra.Command) {
+	if cmd.Parent() != nil && cmd.Name() != "web" && cmd.Name() != "all" {
+		return
+	}
+	cfg, _, err := config.Load(a.resolvedConfigPath())
+	if err != nil || !cfg.Git.AutoSyncEnabled() {
+		return
+	}
+	base := cmd.Context()
+	if base == nil {
+		base = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(base, configGitAutoSyncTimeout)
+	defer cancel()
+	status, err := configrepo.Inspect(ctx, a.resolvedConfigPath())
+	if err != nil || !status.IsRepo || status.Dirty || status.Remote == "" {
+		return
+	}
+	if _, err := configrepo.Sync(ctx, a.resolvedConfigPath(), ""); err != nil {
+		fmt.Fprintf(cmd.ErrOrStderr(), "hop: warning: config Git auto-sync: %v\n", err)
+	}
 }

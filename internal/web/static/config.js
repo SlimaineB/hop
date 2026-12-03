@@ -27,6 +27,20 @@
   const visualPane = el("config-visual-pane");
   const yamlPane = el("config-yaml-pane");
   const visualSections = el("config-visual-sections");
+  const gitCard = el("config-git-card");
+  const gitSource = el("config-git-source");
+  const gitStatus = el("config-git-status");
+  const gitWarning = el("config-git-warning");
+  const gitClone = el("config-git-clone");
+  const gitActions = el("config-git-actions");
+  const gitURL = el("config-git-url");
+  const gitBranch = el("config-git-branch");
+  const gitMessage = el("config-git-message");
+  const gitCloneButton = el("config-git-clone-button");
+  const gitPull = el("config-git-pull");
+  const gitPush = el("config-git-push");
+  const gitSync = el("config-git-sync");
+  const sourceBadge = el("config-source-badge");
   const tabButtons = Array.prototype.slice.call(document.querySelectorAll(".config-tab"));
   const VISUAL_PAGE_SIZE = 12;
   const CONTEXT_PAGE_SIZE = 24;
@@ -68,7 +82,9 @@
     importSelected: {},
     importQueries: {},
     importPages: {},
-    deepLinkApplied: false
+    deepLinkApplied: false,
+    git: null,
+    gitBusy: false
   };
 
   function setStatus(text, tone) {
@@ -677,6 +693,121 @@
       });
   }
 
+  function setGitBusy(value) {
+    state.gitBusy = value;
+    [gitCloneButton, gitPull, gitPush, gitSync].forEach(function (button) {
+      if (button) button.disabled = value;
+    });
+  }
+
+  function showGitError(message) {
+    if (!gitWarning) return;
+    gitWarning.hidden = !message;
+    gitWarning.textContent = message || "";
+  }
+
+  function updateSourceBadge(isGit, title) {
+    if (!sourceBadge) return;
+    sourceBadge.classList.toggle("git", isGit);
+    const label = sourceBadge.querySelector("strong");
+    if (label) label.textContent = isGit ? "git" : "local";
+    sourceBadge.title = title;
+  }
+
+  function renderGit(view) {
+    if (!gitCard) return;
+    state.git = view || null;
+    const isGit = Boolean(view && view.is_repo);
+    gitCard.hidden = false;
+    gitCard.classList.toggle("is-git", isGit);
+    showGitError("");
+    if (gitSource) gitSource.textContent = isGit ? "Git-backed config" : "Local config";
+    if (!isGit) {
+      const path = (view && view.path) || "";
+      if (gitStatus) gitStatus.textContent = "path: " + path + "\nNo Git repository yet. Clone one to sync this config.";
+      if (gitClone) gitClone.hidden = false;
+      if (gitActions) gitActions.hidden = true;
+      updateSourceBadge(false, "Config source: local\nPath: " + path);
+      return;
+    }
+    const stateParts = [];
+    stateParts.push(view.dirty ? view.changes + " changed YAML file" + (view.changes === 1 ? "" : "s") : "clean");
+    if (view.ahead) stateParts.push(view.ahead + " ahead");
+    if (view.behind) stateParts.push(view.behind + " behind");
+    if (gitStatus) {
+      gitStatus.textContent = "path: " + (view.path || "") +
+        "\nremote: " + (view.remote || "none") +
+        "\nbranch: " + (view.branch || "unknown") +
+        "\nstate: " + stateParts.join(" · ");
+    }
+    if (gitMessage) gitMessage.placeholder = view.dirty ? "required to commit local changes" : "update hop config";
+    if (gitClone) gitClone.hidden = true;
+    if (gitActions) gitActions.hidden = false;
+    updateSourceBadge(true, "Config source: Git\nPath: " + (view.path || "") +
+      (view.remote ? "\nRemote: " + view.remote : "") +
+      (view.branch ? "\nBranch: " + view.branch : ""));
+  }
+
+  function loadGit() {
+    if (!gitCard) return;
+    fetch("/api/config/git", { headers: { Accept: "application/json" } })
+      .then(function (response) {
+        return response.json().catch(function () { return {}; }).then(function (body) {
+          if (!response.ok) throw new Error(body.error || "config Git request failed");
+          return body;
+        });
+      })
+      .then(renderGit)
+      .catch(function (error) {
+        if (gitSource) gitSource.textContent = "Config source unavailable";
+        if (gitStatus) gitStatus.textContent = "";
+        showGitError(error.message);
+      });
+  }
+
+  function runGitAction(action) {
+    if (state.gitBusy) return;
+    const payload = { action: action };
+    if (action === "clone") {
+      const url = gitURL ? gitURL.value.trim() : "";
+      if (!url) {
+        showGitError("Repository URL is required.");
+        if (gitURL) gitURL.focus();
+        return;
+      }
+      payload.url = url;
+      payload.branch = gitBranch ? gitBranch.value.trim() : "";
+    }
+    if (action === "sync") {
+      payload.message = gitMessage ? gitMessage.value.trim() : "";
+    }
+    showGitError("");
+    setGitBusy(true);
+    if (gitStatus) gitStatus.textContent = (action === "clone" ? "Cloning config…" : "Running " + action + "…");
+    fetch("/api/config/git", {
+      method: "POST",
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    })
+      .then(function (response) {
+        return response.json().catch(function () { return {}; }).then(function (body) {
+          if (!response.ok) throw new Error(body.error || action + " failed");
+          return body;
+        });
+      })
+      .then(function (view) {
+        setGitBusy(false);
+        renderGit(view);
+        setMessage(action === "clone" ? "Config cloned from Git." : "Git " + action + " complete.", "ok");
+        load();
+      })
+      .catch(function (error) {
+        setGitBusy(false);
+        showGitError(error.message);
+        setMessage(error.message, "err");
+      });
+  }
+
   function importKey(group, name) {
     return group + ":" + name;
   }
@@ -971,6 +1102,7 @@
     updateDirty();
     loadKubeContexts();
     loadVisual();
+    loadGit();
   }
 
   function load() {
@@ -1038,6 +1170,7 @@
         setStatus("saved", "ok");
         loadKubeContexts();
         loadVisual();
+        loadGit();
       })
       .catch(function (error) {
         setStatus(error.status === 409 ? "stale" : "error", "err");
@@ -1064,6 +1197,10 @@
   });
   saveButton.addEventListener("click", save);
   reloadButton.addEventListener("click", reload);
+  if (gitCloneButton) gitCloneButton.addEventListener("click", function () { runGitAction("clone"); });
+  if (gitPull) gitPull.addEventListener("click", function () { runGitAction("pull"); });
+  if (gitPush) gitPush.addEventListener("click", function () { runGitAction("push"); });
+  if (gitSync) gitSync.addEventListener("click", function () { runGitAction("sync"); });
   if (contextsSave) contextsSave.addEventListener("click", saveKubeContexts);
   if (importButton) importButton.addEventListener("click", openImports);
   if (importApply) importApply.addEventListener("click", saveImports);

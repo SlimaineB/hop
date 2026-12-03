@@ -4937,6 +4937,25 @@ body.palette-open {
   cursor: default;
 }
 
+.config-source {
+  cursor: default;
+}
+
+.config-source.git {
+  border-color: rgba(103, 232, 249, 0.32);
+  background: rgba(103, 232, 249, 0.06);
+}
+
+.config-source.git strong {
+  color: var(--accent);
+}
+
+@media (max-width: 640px) {
+  .config-source .context-switch-label {
+    display: none;
+  }
+}
+
 /* Application portal */
 .app-portal {
   display: grid;

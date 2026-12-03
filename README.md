@@ -1415,6 +1415,20 @@ hop runtime state are not committed. Use `pull` when the repository is read-only
 or another machine owns the changes. If the config directory already contains
 YAML files, clone refuses to overwrite them; move them aside first.
 
+The `/config` page shows whether the active config is local or Git-backed, with
+the repository path, remote, branch and dirty/ahead/behind state. It can clone a
+repository and run pull, push or sync from the same card. The top bar also shows
+a `config` badge (`local` or `git`) on every page.
+
+At startup, `hop`, `hop web` and `hop all` automatically sync a clean Git-backed
+config before loading it. Uncommitted YAML changes are left alone and skip the
+automatic sync. Disable this behavior with `git.auto_sync: false` in the config:
+
+```yaml
+git:
+  auto_sync: false
+```
+
 ### Import SSH and AWS config
 
 The general `/config` page has an **Import config** button. It discovers SSH host

@@ -30,6 +30,37 @@
       <p class="config-warning" id="config-warning" hidden></p>
     </section>
 
+    {{if .GitEnabled}}
+    <section class="config-card config-git-card" id="config-git-card">
+      <span class="config-kicker">config source</span>
+      <p class="config-git-source" id="config-git-source">checking…</p>
+      <p class="config-note config-git-status" id="config-git-status">loading Git state…</p>
+      <p class="config-warning" id="config-git-warning" hidden></p>
+      <div class="config-git-form" id="config-git-clone" hidden>
+        <label class="config-git-field">
+          <span>Repository URL</span>
+          <input id="config-git-url" type="text" placeholder="git@github.com:acme/hop-config.git" autocomplete="off" spellcheck="false">
+        </label>
+        <label class="config-git-field">
+          <span>Branch</span>
+          <input id="config-git-branch" type="text" placeholder="default branch" autocomplete="off" spellcheck="false">
+        </label>
+        <button class="ghost" id="config-git-clone-button" type="button">Clone config</button>
+      </div>
+      <div class="config-git-form" id="config-git-actions" hidden>
+        <label class="config-git-field">
+          <span>Commit message</span>
+          <input id="config-git-message" type="text" placeholder="update hop config" autocomplete="off">
+        </label>
+        <div class="config-git-buttons">
+          <button class="ghost" id="config-git-pull" type="button">Pull</button>
+          <button class="ghost" id="config-git-push" type="button">Push</button>
+          <button class="primary" id="config-git-sync" type="button">Sync</button>
+        </div>
+      </div>
+    </section>
+    {{end}}
+
     <section class="config-card">
       <span class="config-kicker">inventory</span>
       <div class="config-summary" id="config-summary">

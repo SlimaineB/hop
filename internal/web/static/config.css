@@ -91,6 +91,81 @@
   font-size: 11.5px;
 }
 
+.config-git-source {
+  margin: 0;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.config-git-card.is-git .config-git-source {
+  color: var(--accent);
+}
+
+.config-git-status {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.config-git-form {
+  display: grid;
+  gap: 8px;
+  margin-top: 11px;
+}
+
+.config-git-field {
+  display: grid;
+  gap: 4px;
+}
+
+.config-git-field span {
+  color: var(--muted-2);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.config-git-field input {
+  width: 100%;
+  height: 32px;
+  padding: 0 9px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: rgba(6, 9, 16, 0.45);
+  color: var(--text);
+  font: inherit;
+  font-size: 11.5px;
+}
+
+.config-git-field input:focus {
+  border-color: rgba(103, 232, 249, 0.48);
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(103, 232, 249, 0.08);
+}
+
+.config-git-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.config-git-buttons button,
+.config-git-form > button {
+  flex: 1 1 auto;
+  min-height: 32px;
+  padding: 0 10px;
+  font-size: 11.5px;
+}
+
+.config-git-form button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .config-warning {
   margin: 10px 0 0;
   padding: 9px 10px;
