@@ -7600,3 +7600,279 @@ body.page-standard .git-clone-path {
     gap: 4px;
   }
 }
+
+body.page-detail .breadcrumb {
+  gap: 5px;
+  padding: 6px 0 2px;
+  font-size: 11px;
+}
+
+body.page-detail .pod-header {
+  gap: 14px;
+  padding: 4px 0 12px;
+}
+
+body.page-detail .pod-title h1 {
+  margin: 3px 0 6px;
+  font-size: clamp(1.35rem, 2vw, 1.9rem);
+  line-height: 1.08;
+  letter-spacing: -0.025em;
+}
+
+body.page-detail .pod-status {
+  gap: 6px;
+  padding: 2px 8px;
+  font-size: 10.5px;
+}
+
+body.page-detail .pod-badges,
+body.page-detail .pod-quick {
+  gap: 4px;
+}
+
+body.page-detail .pod-grid,
+body.page-detail .col-main,
+body.page-detail .col-side {
+  gap: 10px;
+}
+
+@media (min-width: 1081px) {
+  body.page-detail .pod-grid {
+    grid-template-columns: minmax(0, 1fr) 340px;
+    gap: 12px;
+  }
+
+  body.page-detail .col-side {
+    top: 60px;
+  }
+}
+
+body.page-detail .col-main > .tab-panel {
+  gap: 10px;
+}
+
+body.page-detail .card {
+  padding: 12px 14px;
+  border-radius: 12px;
+}
+
+body.page-detail .card-head {
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+body.page-detail .card h2 {
+  font-size: 13.5px;
+}
+
+body.page-detail .card h3,
+body.page-detail .subhead {
+  margin: 10px 0 5px;
+  font-size: 9.5px;
+}
+
+body.page-detail .kv {
+  gap: 7px 14px;
+}
+
+body.page-detail .kv dt {
+  font-size: 9px;
+  letter-spacing: 0.06em;
+}
+
+body.page-detail .kv dd {
+  margin-top: 1px;
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+body.page-detail .chips {
+  gap: 4px;
+}
+
+body.page-detail .chip {
+  padding: 3px 7px;
+  font-size: 10.5px;
+}
+
+body.page-detail .live-grid {
+  gap: 7px;
+}
+
+body.page-detail .live-grid.live-grid-node {
+  margin-top: 7px;
+}
+
+body.page-detail .live-metric {
+  padding: 8px 9px 7px;
+  border-radius: 9px;
+}
+
+body.page-detail .live-label {
+  font-size: 8.5px;
+}
+
+body.page-detail .live-value {
+  margin-top: 1px;
+  font-size: 18px;
+}
+
+body.page-detail .live-network .live-value {
+  font-size: 13px;
+}
+
+body.page-detail .live-sub {
+  font-size: 10px;
+}
+
+body.page-detail .live-bar {
+  height: 3px;
+  margin: 6px 0 3px;
+}
+
+body.page-detail .live-section {
+  margin-top: 9px;
+  padding-top: 8px;
+}
+
+body.page-detail .live-detail {
+  margin-top: 6px;
+  font-size: 10px;
+}
+
+body.page-detail .server-summary {
+  gap: 7px;
+  margin-bottom: 10px;
+}
+
+body.page-detail .server-check-list {
+  gap: 5px;
+}
+
+body.page-detail .server-check-row {
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+}
+
+body.page-detail .server-check-row b {
+  font-size: 11px;
+}
+
+body.page-detail .server-check-row small {
+  margin-top: 1px;
+  font-size: 9.5px;
+}
+
+body.page-detail .server-check-state {
+  margin-top: 3px;
+}
+
+body.page-detail .server-error {
+  padding: 4px 6px;
+  font-size: 10px;
+}
+
+body.page-detail .diag-card {
+  margin-bottom: 8px;
+}
+
+body.page-detail .diag-list {
+  gap: 6px;
+}
+
+body.page-detail .diag-finding {
+  padding: 8px 10px;
+  border-radius: 8px;
+}
+
+body.page-detail .diag-finding-head {
+  gap: 7px;
+}
+
+body.page-detail .diag-finding h3 {
+  font-size: 12.5px;
+}
+
+body.page-detail .diag-finding p {
+  margin-top: 3px;
+  font-size: 11.5px;
+}
+
+body.page-detail .diag-evidence {
+  margin-top: 4px;
+  padding-left: 15px;
+  font-size: 10.5px;
+  line-height: 1.4;
+}
+
+body.page-detail .diag-remedy {
+  padding-top: 4px;
+}
+
+body.page-detail .links-card .link-row {
+  gap: 8px;
+  margin-bottom: 4px;
+  padding: 7px 8px;
+  font-size: 12px;
+}
+
+body.page-detail .query-block {
+  margin-top: 7px;
+  padding: 7px;
+  border-radius: 8px;
+}
+
+body.page-detail .query-head {
+  margin-bottom: 4px;
+  font-size: 9.5px;
+}
+
+body.page-detail .query {
+  font-size: 10.5px;
+  line-height: 1.4;
+}
+
+body.page-detail .command-row {
+  gap: 3px 8px;
+  padding: 7px 0;
+}
+
+body.page-detail .cmd-label {
+  font-size: 11.5px;
+}
+
+body.page-detail .cmd-desc {
+  font-size: 10px;
+}
+
+body.page-detail .command {
+  padding: 6px 8px;
+  font-size: 10.5px;
+}
+
+body.page-detail .node-labels {
+  margin-top: 10px;
+  padding-top: 8px;
+}
+
+body.page-detail .pre {
+  margin-top: 8px;
+  padding: 10px;
+  max-height: 420px;
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+body.page-detail .log-lines {
+  max-height: min(52vh, 520px);
+  font-size: 11px;
+}
+
+body.page-detail summary {
+  font-size: 12.5px;
+}
+
+body.page-detail .card-head .muted {
+  font-size: 10.5px;
+}
