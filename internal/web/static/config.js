@@ -44,12 +44,13 @@
   const tabButtons = Array.prototype.slice.call(document.querySelectorAll(".config-tab"));
   const VISUAL_PAGE_SIZE = 12;
   const CONTEXT_PAGE_SIZE = 24;
-  const GENERAL_SECTIONS = ["shortcuts", "login", "plugins"];
+  const GENERAL_SECTIONS = ["shortcuts", "aliases", "login", "plugins"];
   const fields = [
     ["connections", "Connections"],
     ["apps", "Apps"],
     ["servers", "Servers"],
     ["shortcuts", "Shortcuts"],
+    ["aliases", "Aliases"],
     ["providers", "Providers"],
     ["login", "Login providers"],
     ["kubeconfigs", "Kubeconfigs"],

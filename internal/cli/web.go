@@ -122,6 +122,7 @@ func (l *webLauncher) newServer(contextName string, contexts []web.ContextInfo) 
 		Files:       l.files,
 		Packages:    l.packages,
 		Shortcuts:   shortcutsOrNil(l.cfg),
+		Aliases:     l.cfg.Aliases,
 		LiveLimit:   l.cfg.Search.LiveLimit,
 		Registry:    l.plugins,
 		Stats:       l.stats,

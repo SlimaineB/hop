@@ -4360,8 +4360,15 @@ body.palette-open {
   border-radius: 6px;
   color: var(--accent);
   font-family: var(--font-mono);
+  overflow: hidden;
   font-size: 10px;
   text-transform: uppercase;
+}
+
+.palette-item-icon img {
+  width: 16px;
+  height: 16px;
+  object-fit: contain;
 }
 
 .palette-item-copy {

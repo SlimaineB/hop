@@ -712,13 +712,13 @@ func (l RenderedAppLink) DisplayName() string {
 		name = "link"
 	}
 	icon := strings.TrimSpace(l.Icon)
-	if icon != "" && !isIconURL(icon) {
+	if icon != "" && !IsIconURL(icon) {
 		name = icon + " " + name
 	}
 	return name
 }
 
-func isIconURL(icon string) bool {
+func IsIconURL(icon string) bool {
 	lower := strings.ToLower(icon)
 	return strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") || strings.HasPrefix(lower, "//") || strings.HasPrefix(lower, "/") || strings.HasPrefix(lower, "data:image/")
 }

@@ -117,7 +117,7 @@ func loadConfigDir(dir string) (*yaml.Node, error) {
 func isConfigFragmentFile(name string) bool {
 	switch strings.ToLower(name) {
 	case "config.yaml", "kubernetes.yaml", "workspaces.yaml", "vm.yaml",
-		"apps.yaml", "shortcuts.yaml", "providers.yaml", "containers.yaml",
+		"apps.yaml", "shortcuts.yaml", "aliases.yaml", "providers.yaml", "containers.yaml",
 		"files.yaml", "s3.yaml", "cloud.yaml", "login.yaml", "git.yaml",
 		"packages.yaml", "container_registries.yaml", "plugins.yaml", "links.yaml", "sources.yaml",
 		"diagnostics.yaml", "imports.yaml":
@@ -141,6 +141,8 @@ func configFragmentName(key string) string {
 		return "apps.yaml"
 	case "shortcuts":
 		return "shortcuts.yaml"
+	case "aliases":
+		return "aliases.yaml"
 	case "issues", "providers":
 		return "providers.yaml"
 	case "containers":

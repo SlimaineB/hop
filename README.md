@@ -45,6 +45,7 @@ No daemon, no fzf, no copy-pasting pod names, SSH hosts, or ticket keys.
 | SSH | Copy the SSH command or open an interactive session |
 | Pod topology | Ingress, Service, EndpointSlice, Pod, owner chain, PVC, Node |
 | Browser shortcuts | `hop link jira` opens configured links by keyword |
+| Aliases | `hop alias restart-api` runs a configured command or opens a link; icons, copy and direct execution in the TUI/web palette |
 | Issue providers | Open/search/create Jira, GitLab, GitHub and Bitbucket tickets, extensible providers |
 | Local containers | Search Docker/Podman containers, logs, shell, inspect, stats |
 | Local files | List local and SSH sources in parallel, copy files, serve directories over HTTP |
@@ -1264,8 +1265,8 @@ The UI is split by domain instead of forcing every object type into one search:
 - `/config` is the general config studio: inspect/edit the hop YAML config
   directory (one file per domain), see a section inventory, validate before
   writing, reject stale saves, and create a missing config safely. Its Visual
-  tab only keeps settings that do not belong to one inventory (shortcuts, login
-  providers, plugins); servers, apps, Git, images, tickets,
+  tab only keeps settings that do not belong to one inventory (shortcuts, aliases,
+  login providers, plugins); servers, apps, Git, images, tickets,
   Kubernetes, files, S3 and cloud providers are edited from their own page.
   **Import config** opens a checklist for SSH hosts and AWS profiles so each hop
   context only exposes the entries you choose;
@@ -1287,6 +1288,8 @@ The UI is split by domain instead of forcing every object type into one search:
   tickets render as a paginated list by
   default (25 per page); the List/Cards toggle in the results header switches to
   the card grid and remembers the choice in `localStorage`;
+- `/aliases` lists configured command and link aliases, with inline run/open
+  actions and the same CRUD available from Config;
 - `/search` remains the cross-domain result page, but the primary global entry
   point is the command palette.
 
@@ -1303,6 +1306,8 @@ The main APIs are:
 - `/api/config` (`GET`/`POST`) for reading and safely saving the local config YAML;
 - `/api/config/visual` for the per-page and general visual config sections;
 - `/api/config/imports` for the SSH/AWS import filters;
+- `/api/aliases` and `/api/alias/command` for the alias list and streamed
+  command execution;
 - `/api/kube-contexts` for the Kubernetes context picker;
 - `/api/servers` and `/api/server` (`?check=1`) for VM inventory and checks.
 
@@ -1367,6 +1372,7 @@ PVC, Node); click any node for facts and a copyable `kubectl` command.
 | `hop diag app NAME` | Diagnose one app; `--tui` opens the live TUI |
 | `hop app [NAME]` | App status and live probe TUI; `--table`, `--json`, `--link NAME [--open]`, alias `apps` |
 | `hop link [keywords...]` | Open a browser shortcut; TUI with no terms, alias `links` |
+| `hop alias [terms...]` | Run or open the best configured alias; `--list`, `--print`, `--json` |
 | `hop issue [key\|terms...]` | Ticket manager TUI, or open/search; aliases `ticket`, `tickets`, `issues`; `--table` |
 | `hop issue new [title...]` | Create a ticket, optional `--from-pod` / `--from-vm` |
 | `hop issue providers` | List configured issue providers |
@@ -1387,6 +1393,9 @@ PVC, Node); click any node for facts and a copyable `kubectl` command.
 | `hop config shortcut add NAME URL ...` | Add or update a browser shortcut |
 | `hop config shortcut list` | List browser shortcuts |
 | `hop config shortcut remove NAME` | Remove a browser shortcut |
+| `hop config alias add NAME --url URL\|--command CMD` | Add or update an alias, with `--icon`, `--keywords`, `--server`, `--confirm`, `--timeout` |
+| `hop config alias list` | List aliases |
+| `hop config alias remove NAME` | Remove an alias |
 | `hop contexts` | Manage hop contexts (TUI in a terminal), aliases `ctx`, `context` |
 | `hop config init` | Create an example configuration |
 | `hop config git clone URL` | Clone a Git-backed config directory (alias `set`) |
@@ -1441,8 +1450,9 @@ A path can be a config directory (split per domain) or a single legacy YAML
 file. With no config at the default location, built-in defaults are enough; an
 explicit `--config` / `$HOP_CONFIG` path must exist. On the first write inside
 a config directory, top-level keys are redistributed into canonical files such
-as `kubernetes.yaml`, `vm.yaml`, `providers.yaml`, `files.yaml`, `cloud.yaml`
-and `s3.yaml`; reading keeps working without rewriting.
+as `kubernetes.yaml`, `vm.yaml`, `shortcuts.yaml`, `aliases.yaml`,
+`providers.yaml`, `files.yaml`, `cloud.yaml` and `s3.yaml`; reading keeps
+working without rewriting.
 
 ### Hop contexts
 
@@ -1653,6 +1663,19 @@ shortcuts:
   - name: jira
     keywords: [jira, ticket, bug]
     url: "https://jira.example.com"
+
+aliases:
+  - name: grafana
+    icon: "📊"
+    keywords: [grafana, metrics]
+    url: "https://grafana.example.com"
+  - name: restart-api
+    icon: "🛠"
+    keywords: [restart, api]
+    command: "systemctl restart checkout-api"
+    server: prod-api-01
+    confirm: true
+    timeout: 30s
 
 issues:
   default_provider: jira
@@ -1955,6 +1978,33 @@ for the URL, `--json` for machine output, `--list` to inspect candidates, or
 `--tui` to force the interactive list. Shortcuts also appear in the unified web
 UI for one-click access.
 
+## Aliases
+
+Aliases are quick actions that sit next to shortcuts but can also run commands.
+Each alias defines exactly one of `url` or `command`, plus an optional `icon`
+(emoji, short text or image URL). Link aliases open in the browser and command
+aliases run locally, or over SSH when `server` names a configured VM/connection.
+The web page and palette can copy the target or run/open it directly.
+`confirm: true` asks before execution in the web UI, and `timeout` defaults to
+`5m`.
+
+```bash
+hop alias                  # list configured aliases
+hop alias restart-api      # run the best matching command alias
+hop alias grafana          # open the best matching link alias
+hop alias --list
+hop alias --print grafana
+hop alias --copy restart-api
+hop config alias add grafana https://grafana.example.com --icon "📊" --keywords grafana,metrics
+hop config alias add restart-api --command "systemctl restart checkout-api" --icon "🛠" --server prod-api-01 --confirm --timeout 30s
+hop config alias list
+hop config alias remove restart-api
+```
+
+Aliases appear at the top of the general TUI menu, in the web `/aliases` page,
+and in the global palette. Matching uses the alias name, keywords, description,
+URL/command and target server.
+
 ## Cache
 
 - An in-memory snapshot avoids re-running a search during `cache_ttl`.
@@ -2114,7 +2164,8 @@ interface without authentication or a reverse proxy.
 uses your kubeconfigs, SSH agent/config and the standard AWS credential chain
 directly. The config created by `config init` is `0600`. The cache contains pod
 metadata, not Kubernetes secrets. Machine checks only run read-only inspection
-commands. Browser shortcuts only accept `http` and `https` URLs and open them
+commands. Alias commands run only after an explicit user action and are bounded
+by their configured timeout. Browser shortcuts only accept `http` and `https` URLs and open them
 with the default browser. Issue tokens can be configured inline or read from
 `*_env` variables. Prefer environment variables: inline tokens are stored in
 the config and visible in the YAML editor (`hop config show` masks them).

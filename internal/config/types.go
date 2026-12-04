@@ -80,6 +80,7 @@ type Config struct {
 	Apps                []AppConfig               `yaml:"apps,omitempty"`
 	Containers          Containers                `yaml:"containers,omitempty"`
 	Shortcuts           []ShortcutConfig          `yaml:"shortcuts,omitempty"`
+	Aliases             []AliasConfig             `yaml:"aliases,omitempty"`
 	Issues              IssuesConfig              `yaml:"issues,omitempty"`
 	Providers           map[string]ProviderConfig `yaml:"providers,omitempty"`
 	Git                 Git                       `yaml:"git,omitempty"`
@@ -171,6 +172,35 @@ type ShortcutConfig struct {
 	URL         string   `yaml:"url"`
 	Keywords    []string `yaml:"keywords,omitempty"`
 	Description string   `yaml:"description,omitempty"`
+}
+
+type AliasConfig struct {
+	Name        string   `yaml:"name" json:"name"`
+	Icon        string   `yaml:"icon,omitempty" json:"icon,omitempty"`
+	URL         string   `yaml:"url,omitempty" json:"url,omitempty"`
+	Command     string   `yaml:"command,omitempty" json:"command,omitempty"`
+	Description string   `yaml:"description,omitempty" json:"description,omitempty"`
+	Keywords    []string `yaml:"keywords,omitempty" json:"keywords,omitempty"`
+	Server      string   `yaml:"server,omitempty" json:"server,omitempty"`
+	Confirm     bool     `yaml:"confirm,omitempty" json:"confirm,omitempty"`
+	Timeout     Duration `yaml:"timeout,omitempty" json:"timeout,omitempty"`
+}
+
+func (a AliasConfig) Kind() string {
+	rawURL := strings.TrimSpace(a.URL)
+	command := strings.TrimSpace(a.Command)
+	switch {
+	case rawURL != "" && command != "":
+		return ""
+	case ValidShortcutURL(rawURL):
+		return "link"
+	case rawURL != "":
+		return ""
+	case command != "":
+		return "command"
+	default:
+		return ""
+	}
 }
 
 type Containers struct {

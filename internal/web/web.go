@@ -67,6 +67,7 @@ type Options struct {
 	Files          *files.Service
 	Packages       *containerregistry.Service
 	Shortcuts      []config.ShortcutConfig
+	Aliases        []config.AliasConfig
 	LiveLimit      int
 	Registry       *plugin.Registry
 	Stats          func() app.Stats
@@ -179,6 +180,7 @@ func (s *Server) routes() {
 
 	s.mux.HandleFunc("/", s.handleCockpit)
 	s.mux.HandleFunc("/dashboard", s.handleDashboard)
+	s.mux.HandleFunc("/aliases", s.handleAliases)
 	s.mux.HandleFunc("/cockpit", s.handleCockpit)
 	s.mux.HandleFunc("/config", s.handleConfig)
 	s.mux.HandleFunc("/kubernetes", s.handleDomain)
@@ -213,6 +215,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/app", s.handleAPIApp)
 	s.mux.HandleFunc("/api/app/credential", s.handleAPIAppCredential)
 	s.mux.HandleFunc("/api/app/command", s.handleAPIAppCommand)
+	s.mux.HandleFunc("/api/aliases", s.handleAPIAliases)
+	s.mux.HandleFunc("/api/alias/command", s.handleAPIAliasCommand)
 	s.mux.HandleFunc("/api/search", s.handleAPISearch)
 	s.mux.HandleFunc("/api/unified", s.handleAPIUnified)
 	s.mux.HandleFunc("/api/pod", s.handleAPIPod)

@@ -94,7 +94,10 @@ func (s *Server) handleAPIAppCommand(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	timeout := command.Timeout.Get()
+	s.streamCommand(w, r, command.Name, command.Command, command.Server, command.Timeout.Get())
+}
+
+func (s *Server) streamCommand(w http.ResponseWriter, r *http.Request, name, command, server string, timeout time.Duration) {
 	if timeout <= 0 {
 		timeout = defaultAppCommandTimeout
 	}
@@ -102,14 +105,14 @@ func (s *Server) handleAPIAppCommand(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 
 	var cmd *exec.Cmd
-	if config.IsLocalServer(command.Server) {
-		cmd = exec.CommandContext(ctx, "sh", "-c", command.Command)
+	if config.IsLocalServer(server) {
+		cmd = exec.CommandContext(ctx, "sh", "-c", command)
 	} else {
 		if s.options.Servers == nil {
 			writeError(w, http.StatusBadGateway, errText("server SSH runner is not available"))
 			return
 		}
-		invocation, err := s.options.Servers.SSHInvocation(ctx, command.Server, command.Command)
+		invocation, err := s.options.Servers.SSHInvocation(ctx, server, command)
 		if err != nil {
 			writeError(w, http.StatusBadGateway, err)
 			return
@@ -129,9 +132,9 @@ func (s *Server) handleAPIAppCommand(w http.ResponseWriter, r *http.Request) {
 	}
 	stream.event(map[string]any{
 		"type":    "start",
-		"name":    command.Name,
-		"command": command.Command,
-		"server":  command.Server,
+		"name":    name,
+		"command": command,
+		"server":  server,
 		"timeout": timeout.String(),
 	})
 	configureAppCommand(cmd)

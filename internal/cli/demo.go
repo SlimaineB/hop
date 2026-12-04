@@ -132,7 +132,7 @@ func (a *App) runSingleDemo(cmd *cobra.Command) error {
 	}
 	target := server.BaseURL()
 	fmt.Fprintf(cmd.OutOrStdout(), "hop demo: %s\n", target)
-	fmt.Fprintln(cmd.OutOrStdout(), "synthetic data: 12 pods, 7 VMs, 13 apps, 5 containers, 5 repos, 5 images, 8 dependencies, 5 tickets, 5 shortcuts")
+	fmt.Fprintln(cmd.OutOrStdout(), "synthetic data: 12 pods, 7 VMs, 13 apps, 5 containers, 5 repos, 5 images, 8 dependencies, 5 tickets, 5 shortcuts, 2-3 aliases")
 	if !a.flags.noOpen && cfg.UI.BrowserEnabled() {
 		if err := actions.OpenBrowser(target); err != nil {
 			fmt.Fprintf(cmd.ErrOrStderr(), "hop: browser unavailable: %v\n", err)
@@ -178,7 +178,7 @@ func (a *App) runMultiDemo(cmd *cobra.Command, contextCount int) error {
 		}, nil
 	}
 
-	fmt.Fprintln(cmd.OutOrStdout(), "synthetic data: 12 pods, 7 VMs, 13 apps, 5 containers, 5 repos, 5 images, 8 dependencies, 5 tickets, 5 shortcuts")
+	fmt.Fprintln(cmd.OutOrStdout(), "synthetic data: 12 pods, 7 VMs, 13 apps, 5 containers, 5 repos, 5 images, 8 dependencies, 5 tickets, 5 shortcuts, 2-3 aliases")
 	return a.serveContextSet(cmd, set, "", cfg, builder, "hop demo")
 }
 
@@ -200,6 +200,7 @@ func newDemoWebServer(runtime *demo.Runtime, configPath, contextName string, con
 		Contexts:       infos,
 		Servers:        runtime.Servers,
 		Shortcuts:      cfg.Shortcuts,
+		Aliases:        cfg.Aliases,
 		LiveLimit:      cfg.Search.LiveLimit,
 		Registry:       runtime.Registry,
 		Stats:          runtime.App.Stats,

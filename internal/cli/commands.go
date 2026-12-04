@@ -205,6 +205,7 @@ func (a *App) newConfigCommand() *cobra.Command {
 		a.newConfigAppCommand(),
 		a.newConfigLoginCommand(),
 		a.newConfigShortcutCommand(),
+		a.newConfigAliasCommand(),
 		a.newConfigSourcesCommand(),
 		a.newConfigToggleCommand(true),
 		a.newConfigToggleCommand(false),
@@ -311,6 +312,17 @@ func (a *App) newConfigCommand() *cobra.Command {
 					}
 					if !config.ValidShortcutURL(shortcut.URL) {
 						fmt.Fprintf(cmd.ErrOrStderr(), "warning: shortcut %s has an invalid URL: %s\n", shortcut.Name, shortcut.URL)
+						warnings++
+					}
+				}
+				for _, alias := range cfg.Aliases {
+					if strings.TrimSpace(alias.Name) == "" {
+						fmt.Fprintln(cmd.ErrOrStderr(), "warning: alias without a name")
+						warnings++
+						continue
+					}
+					if alias.Kind() == "" {
+						fmt.Fprintf(cmd.ErrOrStderr(), "warning: alias %s must define exactly one valid url or command\n", alias.Name)
 						warnings++
 					}
 				}

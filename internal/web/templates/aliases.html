@@ -1,0 +1,94 @@
+{{define "aliases.html"}}
+{{template "head" .}}
+<section class="page-head alias-head">
+  <div class="page-head-main">
+    <p class="eyebrow">quick actions</p>
+    <h1>Command and link <span>aliases</span></h1>
+  </div>
+  <div class="page-head-side">
+    <p class="page-lede">User-defined shortcuts from <code>aliases:</code>, available here, in the global palette and at the top of the terminal menu.</p>
+    <div class="page-head-actions">
+      <button class="ghost config-action" type="button" data-page-config="aliases">Configure</button>
+      <button class="primary config-action" type="button" data-page-config="aliases" data-page-config-add="aliases">Add alias</button>
+    </div>
+  </div>
+</section>
+
+{{if .Aliases}}
+<section class="alias-grid" aria-label="Configured aliases">
+  {{range .Aliases}}
+  <article class="alias-card" id="alias-{{.Name}}" data-alias-name="{{.Name}}" data-alias-timeout="{{.Timeout}}">
+    <header class="alias-card-head">
+      {{if .Icon}}{{if .IconIsURL}}<img class="alias-icon" src="{{.Icon}}" alt="" loading="lazy">{{else}}<span class="alias-icon" aria-hidden="true">{{.Icon}}</span>{{end}}{{end}}
+      <span class="alias-kind {{.Kind}}">{{.Kind}}</span>
+      <h2>{{.Name}}</h2>
+    </header>
+    {{if .Description}}<p class="alias-description">{{.Description}}</p>{{end}}
+    {{if .Keywords}}
+    <div class="alias-keywords">{{range .Keywords}}<span>{{.}}</span>{{end}}</div>
+    {{end}}
+    <div class="alias-target">
+      {{if eq .Kind "link"}}
+      <a href="{{.URL}}" target="_blank" rel="noopener">{{.URL}}</a>
+      {{else}}
+      <code>{{.Command}}</code>
+      {{if .Server}}<small>on {{.Server}}</small>{{else}}<small>local</small>{{end}}
+      {{end}}
+    </div>
+    <div class="alias-actions">
+      {{if eq .Kind "link"}}
+      <a class="primary button" href="{{.URL}}" target="_blank" rel="noopener">Open</a>
+      <button class="ghost" type="button" data-copy="{{.URL}}">Copy URL</button>
+      {{else}}
+      <button class="primary" type="button" data-alias-run="{{.Name}}"{{if .Confirm}} data-alias-confirm="1"{{end}}>Run</button>
+      <button class="ghost" type="button" data-copy="{{.Command}}">Copy command</button>
+      {{end}}
+    </div>
+  </article>
+  {{end}}
+</section>
+{{else}}
+<section class="alias-empty">
+  <span class="section-kicker">no aliases yet</span>
+  <h2>Add a command or link once, then launch it everywhere.</h2>
+  <p>Aliases live in the hop config and are exposed in the web palette, this page and the general TUI menu.</p>
+  <pre><code>aliases:
+  - name: grafana
+    icon: "📊"
+    url: https://grafana.example.com
+    keywords: [metrics, dashboards]
+  - name: restart-api
+    icon: "🛠"
+    command: systemctl restart checkout-api
+    keywords: [restart, checkout]
+    confirm: true</code></pre>
+  <div class="alias-actions">
+    <button class="primary config-action" type="button" data-page-config="aliases" data-page-config-add="aliases">Add alias</button>
+    <a class="ghost button" href="/config">Open config</a>
+  </div>
+</section>
+{{end}}
+
+<dialog class="ap-command-dialog" id="alias-command-dialog">
+  <div class="ap-command-head">
+    <div>
+      <span class="section-kicker">alias command</span>
+      <h2 id="alias-command-title">Command</h2>
+    </div>
+    <button class="ghost" type="button" data-alias-command-close>Close</button>
+  </div>
+  <div class="ap-command-meta">
+    <code id="alias-command-line"></code>
+    <span class="ap-command-status" id="alias-command-status">starting</span>
+  </div>
+  <pre class="ap-command-output" id="alias-command-output" tabindex="0"></pre>
+  <div class="ap-command-foot">
+    <span class="muted small" id="alias-command-timeout"></span>
+    <div class="ap-command-buttons">
+      <button class="ghost" type="button" id="alias-command-stop">Stop</button>
+      <button class="primary" type="button" data-alias-command-close>Done</button>
+    </div>
+  </div>
+</dialog>
+{{template "foot" .}}
+{{end}}

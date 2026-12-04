@@ -31,6 +31,7 @@ type configSummary struct {
 	Apps                int `json:"apps"`
 	Servers             int `json:"servers"`
 	Shortcuts           int `json:"shortcuts"`
+	Aliases             int `json:"aliases"`
 	Providers           int `json:"providers"`
 	Login               int `json:"login"`
 	Workspaces          int `json:"workspaces"`
@@ -105,7 +106,7 @@ func (s *Server) loadConfigView() (configView, error) {
 		view := configView{
 			ReadOnly: true,
 			YAML:     s.options.ConfigSnapshot,
-			Summary:  configSummary{Apps: len(s.options.Apps), Shortcuts: len(s.options.Shortcuts)},
+			Summary:  configSummary{Apps: len(s.options.Apps), Shortcuts: len(s.options.Shortcuts), Aliases: len(s.options.Aliases)},
 			Error:    "This UI instance uses demo or synthetic config. Start with `hop web` to edit a real config.",
 		}
 		if summary, err := summarizeConfig([]byte(view.YAML)); err == nil {
@@ -248,6 +249,7 @@ func summarizeConfig(data []byte) (configSummary, error) {
 		Apps:                len(cfg.Apps),
 		Servers:             len(cfg.Servers),
 		Shortcuts:           len(cfg.Shortcuts),
+		Aliases:             len(cfg.Aliases),
 		Providers:           len(cfg.Providers),
 		Login:               len(cfg.Login.Services),
 		Workspaces:          len(cfg.Workspaces),

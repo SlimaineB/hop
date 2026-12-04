@@ -23,6 +23,7 @@
     servers: "server",
     apps: "app",
     shortcuts: "shortcut",
+    aliases: "alias",
     providers: "provider",
     login: "login provider",
     git_roots: "root",
@@ -308,6 +309,9 @@
         break;
       case "shortcuts":
         parts.push(text("url"));
+        break;
+      case "aliases":
+        parts.push(text("url") || text("command"));
         break;
       case "providers":
         parts.push(text("type"));

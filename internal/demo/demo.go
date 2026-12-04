@@ -266,6 +266,11 @@ func Config() *config.Config {
 		{Name: "runbooks", URL: "https://wiki.example.com/runbooks", Keywords: []string{"docs", "wiki", "on-call"}, Description: "On-call runbooks"},
 		{Name: "status", URL: "https://status.example.com", Keywords: []string{"incidents", "status", "uptime"}, Description: "Service status"},
 	}
+	cfg.Aliases = []config.AliasConfig{
+		{Name: "grafana-home", Icon: "📊", URL: "https://grafana.example.com", Keywords: []string{"metrics", "dashboards"}, Description: "Open the demo Grafana home"},
+		{Name: "checkout-health", Icon: "✅", Command: "printf 'checkout api: healthy\n'", Keywords: []string{"health", "checkout"}, Description: "Check the checkout API locally"},
+		{Name: "restart-checkout", Icon: "🛠", Command: "systemctl restart checkout-api", Server: "prod-api-01", Keywords: []string{"restart", "checkout"}, Description: "Restart checkout on prod-api-01", Confirm: true, Timeout: config.Duration(30 * time.Second)},
+	}
 	cfg.Sources = config.Sources{}
 	cfg.Connections = []config.ConnectionConfig{
 		{Name: "prod-bastion", Type: "ssh", Host: "10.10.0.5", User: "ops", Env: "shared", IdentityFile: "~/.ssh/id_ed25519"},
@@ -358,6 +363,10 @@ func ConfigFor(name string, opts Options) *config.Config {
 	cfg.Shortcuts = []config.ShortcutConfig{
 		{Name: "beta-status", URL: "https://status.example.com/beta", Keywords: []string{"status", "beta"}, Description: "Beta service status"},
 		{Name: "beta-runbooks", URL: "https://wiki.example.com/beta", Keywords: []string{"docs", "beta"}, Description: "Beta on-call runbooks"},
+	}
+	cfg.Aliases = []config.AliasConfig{
+		{Name: "beta-status", Icon: "📡", URL: "https://status.example.com/beta", Keywords: []string{"status", "beta"}, Description: "Open beta service status"},
+		{Name: "beta-cache-flush", Icon: "🧹", Command: "printf 'beta cache flushed\n'", Keywords: []string{"cache", "flush", "beta"}, Description: "Flush the beta cache locally", Confirm: false},
 	}
 	cfg.Kube.ExcludeContexts = []string{"demo-prod"}
 	cfg.Connections = []config.ConnectionConfig{

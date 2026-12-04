@@ -240,6 +240,7 @@ func (c *Config) Normalize() {
 		shortcut.Description = strings.TrimSpace(shortcut.Description)
 		shortcut.Keywords = cleanList(shortcut.Keywords)
 	}
+	c.Aliases = normalizeAliases(c.Aliases)
 	c.Issues.DefaultProvider = strings.ToLower(strings.TrimSpace(c.Issues.DefaultProvider))
 	if c.Providers != nil {
 		normalizedProviders := make(map[string]ProviderConfig, len(c.Providers))
@@ -1304,6 +1305,22 @@ shortcuts:
   - name: jira
     keywords: [jira, ticket, bug]
     url: "https://jira.example.com"
+
+# Aliases are quick actions surfaced by 'hop alias', the general TUI menu and
+# the web palette. Set exactly one of url or command per alias. Commands run
+# locally unless server points at a configured VM/connection.
+aliases:
+  - name: grafana
+    icon: "📊"
+    keywords: [grafana, metrics]
+    url: "https://grafana.example.com"
+  - name: restart-api
+    icon: "🛠"
+    keywords: [restart, api]
+    command: "systemctl restart checkout-api"
+    server: "prod-api-01"
+    confirm: true
+    timeout: 30s
 
 # Issue and remote providers. 'hop issue OPS-123' opens a ticket, 'hop issue
 # new' creates one. GitLab, GitHub and Bitbucket providers also enable remote

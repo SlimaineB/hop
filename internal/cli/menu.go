@@ -16,6 +16,7 @@ func menuEntries() []tui.MenuEntry {
 		{Label: "Kubernetes pod", Desc: "search pods, logs, metrics, shell", Args: []string{"pod"}},
 		{Label: "Application", Desc: "probe apps, add or edit them", Args: []string{"app"}},
 		{Label: "Link", Desc: "open configured browser shortcuts", Args: []string{"link"}},
+		{Label: "Alias", Desc: "run command or link aliases", Args: []string{"alias", "--list"}},
 		{Label: "File", Desc: "browse local, SSH and S3 files", Args: []string{"file"}},
 		{Label: "S3 bucket", Desc: "browse buckets and objects", Args: []string{"s3"}},
 		{Label: "Login", Desc: "run cloud and provider logins", Args: []string{"login"}},
@@ -30,6 +31,26 @@ func menuEntries() []tui.MenuEntry {
 		{Label: "Settings", Desc: "add or edit every config option", Args: []string{"settings"}},
 		{Label: "Demo", Desc: "full local demo without Kubernetes", Args: []string{"demo", "--tui"}},
 	}
+}
+
+func aliasMenuEntries(aliases []config.AliasConfig) []tui.MenuEntry {
+	out := make([]tui.MenuEntry, 0, len(aliases))
+	for _, alias := range aliases {
+		kind := alias.Kind()
+		if kind == "" {
+			continue
+		}
+		desc := "alias · " + kind
+		if alias.Description != "" {
+			desc += " · " + alias.Description
+		}
+		label := alias.Name
+		if alias.Icon != "" && !config.IsIconURL(alias.Icon) {
+			label = alias.Icon + " " + label
+		}
+		out = append(out, tui.MenuEntry{Label: label, Desc: desc, Args: []string{"alias", alias.Name}})
+	}
+	return out
 }
 
 func (a *App) runMenuTUI() error {
@@ -51,9 +72,13 @@ func (a *App) runMenuTUI() error {
 	if a.configPath != "" {
 		base = append(base, "--config", a.configPath)
 	}
+	entries := menuEntries()
+	if cfg, _, err := config.Load(configPath); err == nil {
+		entries = append(aliasMenuEntries(cfg.Aliases), entries...)
+	}
 	program := tea.NewProgram(
 		tui.NewMenu(tui.MenuOptions{
-			Entries:    menuEntries(),
+			Entries:    entries,
 			Executable: executable,
 			BaseArgs:   base,
 		}),

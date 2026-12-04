@@ -132,6 +132,22 @@ func OptionSections() []OptionSection {
 			},
 		},
 		{
+			ID:          "aliases",
+			Title:       "Aliases",
+			Description: "Command and link aliases surfaced in the web UI, the general menu and hop alias. Define exactly one url or command per alias.",
+			Fields: []OptionField{
+				{Key: "name", Label: "Name", Type: "text", Placeholder: "restart-api", Required: true},
+				{Key: "icon", Label: "Icon", Type: "text", Placeholder: "🛠 or https://example.com/icon.svg"},
+				{Key: "url", Label: "URL", Type: "text", Placeholder: "https://grafana.example.com"},
+				{Key: "command", Label: "Command", Type: "text", Placeholder: "systemctl restart checkout-api"},
+				{Key: "description", Label: "Description", Type: "text", Placeholder: "Restart the checkout API"},
+				{Key: "keywords", Label: "Keywords", Type: "list", Placeholder: "restart, checkout, api"},
+				{Key: "server", Label: "Server / VM for command", Type: "text", Placeholder: "local (empty) or prod-api-01"},
+				{Key: "confirm", Label: "Ask before running", Type: "bool"},
+				{Key: "timeout", Label: "Command timeout", Type: "text", Placeholder: "5m"},
+			},
+		},
+		{
 			ID:          "providers",
 			Title:       "Issue and remote providers",
 			Description: "Jira, GitLab, GitHub and Bitbucket tickets plus remote repositories. Remote providers also enable project and group search in hop git.",
@@ -436,6 +452,10 @@ func LoadOptionSections(configPath string) ([]OptionSectionView, error) {
 			for _, item := range cfg.Shortcuts {
 				view.Items = append(view.Items, OptionItem{Name: item.Name, Values: optionMap(item)})
 			}
+		case "aliases":
+			for _, item := range cfg.Aliases {
+				view.Items = append(view.Items, OptionItem{Name: item.Name, Values: optionMap(item)})
+			}
 		case "login":
 			for _, item := range cfg.Login.Services {
 				view.Items = append(view.Items, OptionItem{Name: item.Name, Values: optionMap(item)})
@@ -538,6 +558,11 @@ func SaveOptionItem(configPath, section string, item map[string]any) (string, er
 		if err = fromOptionMap(item, &entry); err == nil {
 			_, err = UpsertShortcut(configPath, entry)
 		}
+	case "aliases":
+		var entry AliasConfig
+		if err = fromOptionMap(item, &entry); err == nil {
+			_, err = UpsertAlias(configPath, entry)
+		}
 	case "providers":
 		var entry ProviderConfig
 		if err = fromOptionMap(item, &entry); err == nil {
@@ -612,6 +637,8 @@ func DeleteOptionItem(configPath, section, name string) (string, error) {
 		_, err = RemoveApp(configPath, name)
 	case "shortcuts":
 		_, err = RemoveShortcut(configPath, name)
+	case "aliases":
+		_, err = RemoveAlias(configPath, name)
 	case "providers":
 		_, err = RemoveProvider(configPath, name)
 	case "login":

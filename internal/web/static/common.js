@@ -305,6 +305,9 @@
   let paletteController = null;
   let paletteItems = [];
   let paletteIndex = 0;
+  let paletteAliases = [];
+  let paletteAliasesLoaded = false;
+  let paletteAliasesPromise = null;
 
   function paletteKindPath(kind) {
     switch (kind) {
@@ -315,12 +318,21 @@
       case "packages": return "/images";
       case "deps": return "/packages";
       case "tickets": return "/tickets";
+      case "aliases": return "/aliases";
       default: return "/search";
     }
   }
 
   function paletteTarget(section, item) {
     const payload = item.payload || {};
+    if (section.kind === "aliases") {
+      const alias = payload.alias || {};
+      if ((alias.kind || "") === "link") {
+        const href = safeHref(alias.url);
+        if (href) return href;
+      }
+      return "/aliases#alias-" + encodeURIComponent(alias.name || item.title || "");
+    }
     if (section.kind === "pods") {
       const pod = payload.pod || {};
       if (pod.context && pod.namespace && pod.name) {
@@ -348,6 +360,56 @@
     return parts.join(" · ");
   }
 
+  function paletteAliasEntries(query) {
+    const terms = String(query || "").toLowerCase().split(/\s+/).filter(Boolean);
+    const out = [];
+    paletteAliases.forEach(function (alias) {
+      let target = alias.kind === "link" ? (alias.url || "") : (alias.command || "");
+      if (alias.server) target += " " + alias.server;
+      const text = [alias.name, alias.description, (alias.keywords || []).join(" "), target, alias.kind]
+        .join(" ").toLowerCase();
+      if (terms.length && !terms.every(function (term) { return text.indexOf(term) !== -1; })) return;
+      out.push({
+        section: { kind: "aliases", title: "Aliases" },
+        item: {
+          title: alias.name,
+          icon: alias.icon || "",
+          subtitle: alias.kind === "link" ? alias.url : alias.command,
+          description: alias.description || (alias.keywords || []).join(" · "),
+          payload: { alias: alias }
+        }
+      });
+    });
+    return out;
+  }
+
+  function loadPaletteAliases() {
+    if (paletteAliasesLoaded) return Promise.resolve(paletteAliases);
+    if (paletteAliasesPromise) return paletteAliasesPromise;
+    paletteAliasesPromise = fetch("/api/aliases", { headers: { Accept: "application/json" } })
+      .then(function (response) {
+        if (!response.ok) return {};
+        return response.json().catch(function () { return {}; });
+      })
+      .then(function (data) {
+        paletteAliases = Array.isArray(data.aliases) ? data.aliases : [];
+        paletteAliasesLoaded = true;
+        return paletteAliases;
+      })
+      .catch(function () {
+        paletteAliasesLoaded = true;
+        return paletteAliases;
+      });
+    return paletteAliasesPromise;
+  }
+
+  function renderAliasPalette(query, remoteItems) {
+    const aliases = paletteAliasEntries(query);
+    paletteItems = aliases.concat(remoteItems || []).slice(0, 12);
+    paletteIndex = 0;
+    renderPalette();
+  }
+
   function renderPalette() {
     if (!paletteResults) return;
     if (!paletteItems.length) {
@@ -360,10 +422,14 @@
     let html = "";
     paletteItems.forEach(function (entry, index) {
       const item = entry.item;
-      const icon = String(entry.section.kind || "?").slice(0, 2);
+      const iconValue = String(item.icon || "");
+      const icon = iconValue || String(entry.section.kind || "?").slice(0, 2);
+      const iconHTML = /^(?:https?:)?\/\//i.test(iconValue) || /^\/(?!\/)/.test(iconValue) || /^data:image\//i.test(iconValue)
+        ? '<span class="palette-item-icon"><img src="' + escapeHTML(iconValue) + '" alt=""></span>'
+        : '<span class="palette-item-icon">' + escapeHTML(icon) + "</span>";
       html += '<button class="palette-item' + (index === paletteIndex ? " active" : "") +
         '" type="button" data-palette-index="' + index + '">' +
-        '<span class="palette-item-icon">' + escapeHTML(icon) + "</span>" +
+        iconHTML +
         '<span class="palette-item-copy">' +
         '<span class="palette-item-title">' + escapeHTML(item.title || item.id || "—") + "</span>" +
         '<span class="palette-item-sub">' + escapeHTML(paletteSubtitle(entry.section, item)) + "</span>" +
@@ -395,6 +461,11 @@
     paletteItems = [];
     paletteIndex = 0;
     renderPalette();
+    loadPaletteAliases().then(function () {
+      if (!palette || palette.hidden) return;
+      if (paletteInput && paletteInput.value.trim() !== "") return;
+      renderAliasPalette("", []);
+    });
   }
 
   function closePalette() {
@@ -423,11 +494,19 @@
   async function searchPalette(raw) {
     const query = String(raw || "").trim();
     if (!query) {
-      paletteItems = [];
-      paletteIndex = 0;
-      renderPalette();
+      if (paletteController) {
+        paletteController.abort();
+        paletteController = null;
+      }
+      await loadPaletteAliases();
+      if (paletteInput && paletteInput.value.trim() !== "") return;
+      renderAliasPalette("", []);
       return;
     }
+    await loadPaletteAliases();
+    if (paletteInput && paletteInput.value.trim() !== query) return;
+    renderAliasPalette(query, []);
+    const aliasEntries = paletteAliasEntries(query);
     if (paletteController) paletteController.abort();
     const controller = new AbortController();
     paletteController = controller;
@@ -443,18 +522,24 @@
       const data = await response.json().catch(function () { return {}; });
       if (!response.ok) throw new Error(data.error || "HTTP " + response.status);
       if (controller !== paletteController) return;
-      paletteItems = [];
+      const remoteItems = [];
       (data.sections || []).forEach(function (section) {
         (section.items || []).forEach(function (item) {
-          paletteItems.push({ section: section, item: item });
+          remoteItems.push({ section: section, item: item });
         });
       });
-      paletteItems = paletteItems.slice(0, 12);
+      paletteItems = aliasEntries.concat(remoteItems).slice(0, 12);
       paletteIndex = 0;
       renderPalette();
     } catch (error) {
       if (error.name === "AbortError") return;
       if (!paletteResults) return;
+      if (aliasEntries.length) {
+        paletteItems = aliasEntries.slice(0, 12);
+        paletteIndex = 0;
+        renderPalette();
+        return;
+      }
       paletteItems = [];
       paletteResults.innerHTML = '<div class="palette-empty">' + escapeHTML(error.message || "Search failed") + "</div>";
     }

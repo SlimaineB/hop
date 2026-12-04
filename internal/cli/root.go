@@ -111,6 +111,7 @@ Prefer the explicit categories when possible:
   hop git <terms...>   search local and remote repositories
   hop pkg <terms...>   search container images
   hop link [terms...]  open browser shortcuts (TUI with no terms)
+  hop alias [terms...] run or open a configured command/link alias
   hop issue <key...>   open, search or create tickets
   hop diag pod <terms>  diagnose a pod and its related resources
   hop diag vm NAME      diagnose a VM/server
@@ -238,6 +239,7 @@ Examples:
 		a.newSSHCommand(),
 		a.newContainersCommand(),
 		a.newLinkCommand(),
+		a.newAliasCommand(),
 		a.newIssueCommand(),
 		a.newContextsCommand(),
 		a.newFeaturesCommand(),
