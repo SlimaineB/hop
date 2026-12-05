@@ -60,9 +60,10 @@ func TestRenderUsesRequestedTimeRange(t *testing.T) {
 func TestRenderAppUsesAppLinksAndQuery(t *testing.T) {
 	links := Links{
 		Grafana: Grafana{
-			URL:        "https://grafana.example.com",
-			LogsURL:    "{grafana}/logs?namespace={namespace}&pod={pod}",
-			AppLogsURL: "{grafana}/logs?namespace={namespace}&app={app}",
+			URL:           "https://grafana.example.com",
+			LogsURL:       "{grafana}/logs?namespace={namespace}&pod={pod}",
+			AppLogsURL:    "{grafana}/logs?namespace={namespace}&app={app}",
+			AppMetricsURL: "{grafana}/metrics?namespace={namespace}&app={app}",
 		},
 		Loki: Loki{
 			URL:           "https://loki.example.com",
@@ -88,6 +89,9 @@ func TestRenderAppUsesAppLinksAndQuery(t *testing.T) {
 
 	if rendered.GrafanaAppLogs != "https://grafana.example.com/logs?namespace=payments&app=checkout" {
 		t.Fatalf("grafana app logs = %s", rendered.GrafanaAppLogs)
+	}
+	if rendered.GrafanaAppMetrics != "https://grafana.example.com/metrics?namespace=payments&app=checkout" {
+		t.Fatalf("grafana app metrics = %s", rendered.GrafanaAppMetrics)
 	}
 	if rendered.LokiAppExplore != "https://grafana.example.com/explore?namespace=payments&app=checkout" {
 		t.Fatalf("loki app explore = %s", rendered.LokiAppExplore)

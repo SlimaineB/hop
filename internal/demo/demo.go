@@ -143,11 +143,12 @@ func Config() *config.Config {
 	}
 	cfg.Links = config.Links{
 		Grafana: config.Grafana{
-			URL:          "https://grafana.example.com",
-			DashboardURL: "https://grafana.example.com/d/k8s/pods?var-namespace={namespace}&var-pod={pod}",
-			PodURL:       "https://grafana.example.com/d/k8s/pods?from={from_ms}&to={to_ms}&var-namespace={namespace}&var-pod={pod}",
-			LogsURL:      "https://grafana.example.com/explore?from={from_ms}&to={to_ms}&var-namespace={namespace}&var-pod={pod}",
-			AppLogsURL:   "https://grafana.example.com/explore?from={from_ms}&to={to_ms}&var-namespace={namespace}&var-app={app}",
+			URL:           "https://grafana.example.com",
+			DashboardURL:  "https://grafana.example.com/d/k8s/pods?var-namespace={namespace}&var-pod={pod}",
+			PodURL:        "https://grafana.example.com/d/k8s/pods?from={from_ms}&to={to_ms}&var-namespace={namespace}&var-pod={pod}",
+			LogsURL:       "https://grafana.example.com/explore?from={from_ms}&to={to_ms}&var-namespace={namespace}&var-pod={pod}",
+			AppLogsURL:    "https://grafana.example.com/d/app-logs/overview?from={from_ms}&to={to_ms}&var-namespace={namespace}&var-app={app}",
+			AppMetricsURL: "https://grafana.example.com/d/app-metrics/overview?from={from_ms}&to={to_ms}&var-namespace={namespace}&var-app={app}",
 		},
 		Loki: config.Loki{
 			URL:           "https://grafana.example.com",

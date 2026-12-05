@@ -5723,20 +5723,24 @@ body.palette-open {
   gap: 6px;
 }
 
-.ap-log-controls {
+.ap-query-controls {
   display: flex;
   flex-wrap: wrap;
   align-items: end;
   gap: 8px;
 }
 
-.ap-log-provider {
+.ap-query-block + .ap-query-block {
+  margin-top: 10px;
+}
+
+.ap-query-provider {
   display: flex;
   flex-direction: column;
   gap: 3px;
 }
 
-.ap-log-provider span {
+.ap-query-provider span {
   color: var(--muted);
   font-size: 10px;
   font-weight: 700;
@@ -5744,18 +5748,13 @@ body.palette-open {
   text-transform: uppercase;
 }
 
-.ap-log-provider select {
-  min-width: 120px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--panel-solid);
+.ap-query-provider b {
   color: var(--text);
-  font: inherit;
   font-size: 12px;
-  padding: 6px 9px;
+  font-weight: 650;
 }
 
-.ap-log-query {
+.ap-query {
   display: block;
   margin-top: 8px;
   padding: 8px 10px;
@@ -5769,13 +5768,8 @@ body.palette-open {
   white-space: pre-wrap;
 }
 
-.ap-log-scope {
+.ap-query-scope {
   margin: 4px 0 0;
-}
-
-.ap-log-controls [hidden],
-.ap-log-query[hidden] {
-  display: none;
 }
 
 .ap-errors {
@@ -8202,17 +8196,11 @@ body.page-app .ap-subblock {
   margin-top: 9px;
 }
 
-body.page-app .ap-log-controls {
+body.page-app .ap-query-controls {
   gap: 6px;
 }
 
-body.page-app .ap-log-provider select {
-  min-width: 104px;
-  padding: 4px 7px;
-  font-size: 11px;
-}
-
-body.page-app .ap-log-query {
+body.page-app .ap-query {
   margin-top: 6px;
   padding: 6px 8px;
   font-size: 10px;

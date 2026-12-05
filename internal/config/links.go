@@ -30,27 +30,28 @@ type TemplateData struct {
 }
 
 type RenderedLinks struct {
-	GrafanaURL       string `json:"grafana_url,omitempty"`
-	GrafanaPod       string `json:"grafana_pod,omitempty"`
-	GrafanaLogs      string `json:"grafana_logs,omitempty"`
-	GrafanaDashboard string `json:"grafana_dashboard,omitempty"`
-	LokiURL          string `json:"loki_url,omitempty"`
-	LokiExplore      string `json:"loki_explore,omitempty"`
-	LokiQuery        string `json:"loki_query,omitempty"`
-	MimirURL         string `json:"mimir_url,omitempty"`
-	MimirExplore     string `json:"mimir_explore,omitempty"`
-	MimirQuery       string `json:"mimir_query,omitempty"`
-	GrafanaAppLogs   string `json:"grafana_app_logs,omitempty"`
-	LokiAppExplore   string `json:"loki_app_explore,omitempty"`
-	LokiAppQuery     string `json:"loki_app_query,omitempty"`
-	MimirAppExplore  string `json:"mimir_app_explore,omitempty"`
-	MimirAppQuery    string `json:"mimir_app_query,omitempty"`
+	GrafanaURL        string `json:"grafana_url,omitempty"`
+	GrafanaPod        string `json:"grafana_pod,omitempty"`
+	GrafanaLogs       string `json:"grafana_logs,omitempty"`
+	GrafanaDashboard  string `json:"grafana_dashboard,omitempty"`
+	LokiURL           string `json:"loki_url,omitempty"`
+	LokiExplore       string `json:"loki_explore,omitempty"`
+	LokiQuery         string `json:"loki_query,omitempty"`
+	MimirURL          string `json:"mimir_url,omitempty"`
+	MimirExplore      string `json:"mimir_explore,omitempty"`
+	MimirQuery        string `json:"mimir_query,omitempty"`
+	GrafanaAppLogs    string `json:"grafana_app_logs,omitempty"`
+	GrafanaAppMetrics string `json:"grafana_app_metrics,omitempty"`
+	LokiAppExplore    string `json:"loki_app_explore,omitempty"`
+	LokiAppQuery      string `json:"loki_app_query,omitempty"`
+	MimirAppExplore   string `json:"mimir_app_explore,omitempty"`
+	MimirAppQuery     string `json:"mimir_app_query,omitempty"`
 }
 
 func (r RenderedLinks) HasAny() bool {
 	return r.GrafanaURL != "" || r.GrafanaPod != "" || r.GrafanaLogs != "" ||
 		r.LokiURL != "" || r.LokiExplore != "" || r.MimirURL != "" || r.MimirExplore != "" ||
-		r.GrafanaAppLogs != "" || r.LokiAppExplore != "" || r.MimirAppExplore != ""
+		r.GrafanaAppLogs != "" || r.GrafanaAppMetrics != "" || r.LokiAppExplore != "" || r.MimirAppExplore != ""
 }
 
 func (l Links) Render(data TemplateData) RenderedLinks {
@@ -78,10 +79,12 @@ func (l Links) render(data TemplateData, app bool) RenderedLinks {
 	}
 	mimirQuery := l.Mimir.Query
 	grafanaLogs := l.Grafana.LogsURL
+	grafanaMetrics := ""
 	lokiExplore := l.Loki.ExploreURL
 	mimirExplore := l.Mimir.ExploreURL
 	if app {
 		grafanaLogs = firstNonEmpty(l.Grafana.AppLogsURL, l.Grafana.LogsURL)
+		grafanaMetrics = l.Grafana.AppMetricsURL
 		lokiExplore = firstNonEmpty(l.Loki.AppExploreURL, l.Loki.ExploreURL)
 		mimirExplore = firstNonEmpty(l.Mimir.AppExploreURL, l.Mimir.ExploreURL)
 		lokiQuery = l.Loki.AppQuery
@@ -94,21 +97,22 @@ func (l Links) render(data TemplateData, app bool) RenderedLinks {
 	}
 
 	return RenderedLinks{
-		GrafanaURL:       data.Grafana,
-		GrafanaPod:       render(l.Grafana.PodURL, data),
-		GrafanaLogs:      render(grafanaLogs, data),
-		GrafanaDashboard: render(l.Grafana.DashboardURL, data),
-		LokiURL:          data.Loki,
-		LokiExplore:      render(lokiExplore, data),
-		LokiQuery:        render(lokiQuery, data),
-		MimirURL:         data.Mimir,
-		MimirExplore:     render(mimirExplore, data),
-		MimirQuery:       render(mimirQuery, data),
-		GrafanaAppLogs:   render(grafanaLogs, data),
-		LokiAppExplore:   render(lokiExplore, data),
-		LokiAppQuery:     render(lokiQuery, data),
-		MimirAppExplore:  render(mimirExplore, data),
-		MimirAppQuery:    render(mimirQuery, data),
+		GrafanaURL:        data.Grafana,
+		GrafanaPod:        render(l.Grafana.PodURL, data),
+		GrafanaLogs:       render(grafanaLogs, data),
+		GrafanaDashboard:  render(l.Grafana.DashboardURL, data),
+		LokiURL:           data.Loki,
+		LokiExplore:       render(lokiExplore, data),
+		LokiQuery:         render(lokiQuery, data),
+		MimirURL:          data.Mimir,
+		MimirExplore:      render(mimirExplore, data),
+		MimirQuery:        render(mimirQuery, data),
+		GrafanaAppLogs:    render(grafanaLogs, data),
+		GrafanaAppMetrics: render(grafanaMetrics, data),
+		LokiAppExplore:    render(lokiExplore, data),
+		LokiAppQuery:      render(lokiQuery, data),
+		MimirAppExplore:   render(mimirExplore, data),
+		MimirAppQuery:     render(mimirQuery, data),
 	}
 }
 

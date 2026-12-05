@@ -6,7 +6,7 @@
   const portal = document.getElementById("app-portal");
   if (!portal) return;
   const appName = portal.getAttribute("data-app") || "";
-  const state = { live: true, timer: null, loading: false, data: null, revealed: {}, logKind: "" };
+  const state = { live: true, timer: null, loading: false, data: null, revealed: {} };
   const commandUI = { dialog: null, title: null, command: null, output: null, status: null, stop: null, controller: null };
 
   function el(id) { return document.getElementById(id); }
@@ -453,35 +453,21 @@
       '</article>';
   }
 
-  function logIndex(targets) {
-    let kind = state.logKind;
-    if (!kind) {
-      try { kind = window.localStorage.getItem("hop-app-log-backend") || ""; } catch (error) { kind = ""; }
-    }
-    const index = targets.findIndex(function (target) { return target.kind === kind; });
-    if (index >= 0) return index;
-    const loki = targets.findIndex(function (target) { return target.kind === "loki"; });
-    return loki >= 0 ? loki : 0;
-  }
-
-  function syncLogControls() {
-    const targets = (state.data && state.data.app && state.data.app.log_targets) || [];
-    const select = portal.querySelector("[data-log-provider]");
-    if (!targets.length || !select) return;
-    const target = targets[Number(select.value)] || targets[0];
-    const open = portal.querySelector("[data-log-open]");
-    const query = portal.querySelector("[data-log-query]");
-    const copy = portal.querySelector("[data-log-copy]");
-    const href = safeHref(target.url);
-    if (open) {
-      open.hidden = !href;
-      if (href) open.href = href;
-    }
-    if (query) {
-      query.hidden = !target.query;
-      query.textContent = target.query || "";
-    }
-    if (copy) copy.hidden = !target.query;
+  function queryTarget(target) {
+    const open = safeHref(target.url);
+    const grafana = safeHref(target.grafana_url);
+    const query = target.query || "";
+    const scope = [target.context, target.namespace].filter(Boolean).join(" / ");
+    return '<div class="ap-query-block">' +
+      '<div class="ap-query-controls">' +
+        '<span class="ap-query-provider"><span>Backend</span><b>' + h(target.name || target.kind || "query") + '</b></span>' +
+        (open ? '<a class="button small" href="' + h(open) + '" target="_blank" rel="noopener">Open</a>' : "") +
+        (grafana ? '<a class="ghost small" href="' + h(grafana) + '" target="_blank" rel="noopener">Open in Grafana ↗</a>' : "") +
+        (query ? '<button class="ghost small" type="button" data-copy-query>Copy query</button>' : "") +
+      '</div>' +
+      (query ? '<code class="ap-query">' + h(query) + '</code>' : "") +
+      (scope ? '<p class="ap-query-scope muted small">' + h(scope) + '</p>' : "") +
+      '</div>';
   }
 
   function logs(data) {
@@ -489,28 +475,17 @@
     const targets = app.log_targets || [];
     const paths = app.log_paths || [];
     if (!targets.length && !paths.length) return "";
-    let backends = "";
-    if (targets.length) {
-      const selected = logIndex(targets);
-      const target = targets[selected];
-      const href = safeHref(target.url);
-      backends = '<div class="ap-log-controls">' +
-        '<label class="ap-log-provider"><span>Backend</span><select data-log-provider>' +
-          targets.map(function (item, index) {
-            return '<option value="' + index + '"' + (index === selected ? " selected" : "") + '>' + h(item.name || item.kind || "logs") + '</option>';
-          }).join("") +
-        '</select></label>' +
-        '<a class="button small" data-log-open href="' + h(href) + '" target="_blank" rel="noopener"' + (href ? "" : " hidden") + '>Open</a>' +
-        '<button class="ghost small" type="button" data-log-copy' + (target.query ? "" : " hidden") + '>Copy query</button>' +
-        '</div>' +
-        '<code class="ap-log-query" data-log-query' + (target.query ? "" : " hidden") + '>' + h(target.query || "") + '</code>' +
-        (target.context || target.namespace ? '<p class="ap-log-scope muted small">' + h([target.context, target.namespace].filter(Boolean).join(" / ")) + '</p>' : "");
-    }
     const files = paths.map(function (path, index) {
       return '<a class="diag-link" href="/api/diagnostics/app/logs?app=' + encodeURIComponent(appName) + '&path=' + index + '" target="_blank" rel="noopener">logs ' + (index + 1) + '</a>';
     }).join("");
     const fileBlock = files ? '<div class="ap-subblock"><h4>Local files</h4><div class="ap-inline-links">' + files + '</div></div>' : "";
-    return section("Logs", "observability", backends + fileBlock);
+    return section("Logs", "logs", targets.map(queryTarget).join("") + fileBlock);
+  }
+
+  function metrics(data) {
+    const targets = (data.app && data.app.metric_targets) || [];
+    if (!targets.length) return "";
+    return section("Metrics", "metrics", targets.map(queryTarget).join(""));
   }
 
   function monitoring(data) {
@@ -543,9 +518,8 @@
     state.data = data;
     portal.innerHTML = header(data) + stats(data) + '<div class="ap-grid">' +
       '<div class="ap-col-main">' + commands(data) + components(data) + pods(data) + servers(data) + '</div>' +
-      '<div class="ap-col-side">' + links(data) + logs(data) + monitoring(data) + '</div>' +
+      '<div class="ap-col-side">' + links(data) + logs(data) + metrics(data) + monitoring(data) + '</div>' +
       '</div>';
-    syncLogControls();
     bind();
   }
 
@@ -629,16 +603,6 @@
     }
   }
 
-  portal.addEventListener("change", function (event) {
-    if (!event.target.matches("[data-log-provider]")) return;
-    const targets = (state.data && state.data.app && state.data.app.log_targets) || [];
-    const target = targets[Number(event.target.value)];
-    if (!target) return;
-    state.logKind = target.kind || "";
-    try { window.localStorage.setItem("hop-app-log-backend", state.logKind); } catch (error) {}
-    syncLogControls();
-  });
-
   portal.addEventListener("click", function (event) {
     const runButton = event.target.closest("[data-run-command]");
     if (runButton) {
@@ -650,12 +614,11 @@
       resolveCredential(credential);
       return;
     }
-    const logCopy = event.target.closest("[data-log-copy]");
-    if (logCopy) {
-      const select = portal.querySelector("[data-log-provider]");
-      const targets = (state.data && state.data.app && state.data.app.log_targets) || [];
-      const target = select ? targets[Number(select.value)] : null;
-      if (target && target.query) hop.copyText(target.query).then(function (ok) { hop.toast(ok ? "Query copied" : "Copy failed", !ok); });
+    const queryCopy = event.target.closest("[data-copy-query]");
+    if (queryCopy) {
+      const section = queryCopy.closest(".ap-section");
+      const query = section ? section.querySelector(".ap-query") : null;
+      if (query) hop.copyText(query.textContent || "").then(function (ok) { hop.toast(ok ? "Query copied" : "Copy failed", !ok); });
       return;
     }
     const copy = event.target.closest("[data-copy-cred]");

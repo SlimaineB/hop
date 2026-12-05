@@ -327,11 +327,12 @@ type Links struct {
 }
 
 type Grafana struct {
-	URL          string `yaml:"url"`
-	DashboardURL string `yaml:"dashboard_url"`
-	PodURL       string `yaml:"pod_url"`
-	LogsURL      string `yaml:"logs_url"`
-	AppLogsURL   string `yaml:"app_logs_url"`
+	URL           string `yaml:"url"`
+	DashboardURL  string `yaml:"dashboard_url"`
+	PodURL        string `yaml:"pod_url"`
+	LogsURL       string `yaml:"logs_url"`
+	AppLogsURL    string `yaml:"app_logs_url"`
+	AppMetricsURL string `yaml:"app_metrics_url"`
 }
 
 type Loki struct {

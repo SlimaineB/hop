@@ -463,9 +463,10 @@ and Kubernetes targets. Each component can use its own cluster and namespace.
 
 The web app portal at `/app?name=<app>` aggregates live state, probes,
 findings, pods, VMs, logs, dependencies, links, credentials and custom commands.
-When Grafana, Loki or Mimir URLs are configured, the Logs section lets you pick
-the backend, open its explore view and copy the app-level query. Credentials are
-resolved on click; `value` can be a literal, `env:NAME`, or a
+When Grafana, Loki or Mimir URLs are configured, the app portal shows Loki logs
+and Mimir metrics in separate sections, each with its own query, Open action and
+optional Open in Grafana link. Credentials are resolved on click; `value` can be
+a literal, `env:NAME`, or a
 `$(command)`. Values are never embedded in the page. `servers` and `kubernetes`
 can be set explicitly or inferred from `kind: server` and `kind: kubernetes`
 links. Custom commands run locally through `sh -c`; output is streamed into a
@@ -1776,7 +1777,8 @@ links:
   grafana:
     url: "https://grafana.example.com"
     logs_url: "{grafana}/explore?from={from_ms}&to={to_ms}&var-namespace={namespace}&var-pod={pod}"
-    app_logs_url: "{grafana}/explore?from={from_ms}&to={to_ms}&var-namespace={namespace}&var-app={app}"
+    app_logs_url: "{grafana}/d/app-logs/overview?from={from_ms}&to={to_ms}&var-namespace={namespace}&var-app={app}"
+    app_metrics_url: "{grafana}/d/app-metrics/overview?from={from_ms}&to={to_ms}&var-namespace={namespace}&var-app={app}"
     pod_url: "{grafana}/d/k8s/pods?from={from_ms}&to={to_ms}&var-pod={pod}"
   loki:
     url: "https://loki.example.com"

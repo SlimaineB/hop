@@ -573,11 +573,12 @@ func (c *Config) LinksFor(context, cluster string) Links {
 func MergeLinks(base, overlay Links) Links {
 	return Links{
 		Grafana: Grafana{
-			URL:          firstNonEmpty(overlay.Grafana.URL, base.Grafana.URL),
-			DashboardURL: firstNonEmpty(overlay.Grafana.DashboardURL, base.Grafana.DashboardURL),
-			PodURL:       firstNonEmpty(overlay.Grafana.PodURL, base.Grafana.PodURL),
-			LogsURL:      firstNonEmpty(overlay.Grafana.LogsURL, base.Grafana.LogsURL),
-			AppLogsURL:   firstNonEmpty(overlay.Grafana.AppLogsURL, base.Grafana.AppLogsURL),
+			URL:           firstNonEmpty(overlay.Grafana.URL, base.Grafana.URL),
+			DashboardURL:  firstNonEmpty(overlay.Grafana.DashboardURL, base.Grafana.DashboardURL),
+			PodURL:        firstNonEmpty(overlay.Grafana.PodURL, base.Grafana.PodURL),
+			LogsURL:       firstNonEmpty(overlay.Grafana.LogsURL, base.Grafana.LogsURL),
+			AppLogsURL:    firstNonEmpty(overlay.Grafana.AppLogsURL, base.Grafana.AppLogsURL),
+			AppMetricsURL: firstNonEmpty(overlay.Grafana.AppMetricsURL, base.Grafana.AppMetricsURL),
 		},
 		Loki: Loki{
 			URL:           firstNonEmpty(overlay.Loki.URL, base.Loki.URL),
@@ -1426,7 +1427,8 @@ links:
     url: "https://grafana.example.com"
     pod_url: "{grafana}/d/k8s/pods?from={from_ms}&to={to_ms}&var-cluster={cluster}&var-namespace={namespace}&var-pod={pod}"
     logs_url: "{grafana}/explore?from={from_ms}&to={to_ms}&left={grafana}&var-namespace={namespace}&var-pod={pod}"
-    app_logs_url: "{grafana}/explore?from={from_ms}&to={to_ms}&var-namespace={namespace}&var-app={app}"
+    app_logs_url: "{grafana}/d/app-logs/overview?from={from_ms}&to={to_ms}&var-namespace={namespace}&var-app={app}"
+    app_metrics_url: "{grafana}/d/app-metrics/overview?from={from_ms}&to={to_ms}&var-namespace={namespace}&var-app={app}"
     dashboard_url: "{grafana}/d/k8s/overview?from={from_ms}&to={to_ms}&var-cluster={cluster}&var-namespace={namespace}"
   loki:
     url: "https://loki.example.com"

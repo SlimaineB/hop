@@ -40,33 +40,35 @@ type appPortal struct {
 }
 
 type appPortalApp struct {
-	Name         string                       `json:"name"`
-	Title        string                       `json:"title,omitempty"`
-	Icon         string                       `json:"icon,omitempty"`
-	Description  string                       `json:"description,omitempty"`
-	Env          string                       `json:"env,omitempty"`
-	Host         string                       `json:"host,omitempty"`
-	Port         int                          `json:"port,omitempty"`
-	HealthURL    string                       `json:"health_url,omitempty"`
-	MetricsURL   string                       `json:"metrics_url,omitempty"`
-	Tags         []string                     `json:"tags,omitempty"`
-	Links        []config.RenderedAppLink     `json:"links,omitempty"`
-	Dependencies []appPortalDependency        `json:"dependencies,omitempty"`
-	Commands     []appPortalCommand           `json:"commands,omitempty"`
-	LogPaths     []string                     `json:"log_paths,omitempty"`
-	LogTargets   []appPortalLogTarget         `json:"log_targets,omitempty"`
-	Kubernetes   []config.AppKubeTargetConfig `json:"kubernetes,omitempty"`
-	ServerNames  []string                     `json:"servers,omitempty"`
-	Components   []appPortalComponent         `json:"components,omitempty"`
+	Name          string                       `json:"name"`
+	Title         string                       `json:"title,omitempty"`
+	Icon          string                       `json:"icon,omitempty"`
+	Description   string                       `json:"description,omitempty"`
+	Env           string                       `json:"env,omitempty"`
+	Host          string                       `json:"host,omitempty"`
+	Port          int                          `json:"port,omitempty"`
+	HealthURL     string                       `json:"health_url,omitempty"`
+	MetricsURL    string                       `json:"metrics_url,omitempty"`
+	Tags          []string                     `json:"tags,omitempty"`
+	Links         []config.RenderedAppLink     `json:"links,omitempty"`
+	Dependencies  []appPortalDependency        `json:"dependencies,omitempty"`
+	Commands      []appPortalCommand           `json:"commands,omitempty"`
+	LogPaths      []string                     `json:"log_paths,omitempty"`
+	LogTargets    []appPortalQueryTarget       `json:"log_targets,omitempty"`
+	MetricTargets []appPortalQueryTarget       `json:"metric_targets,omitempty"`
+	Kubernetes    []config.AppKubeTargetConfig `json:"kubernetes,omitempty"`
+	ServerNames   []string                     `json:"servers,omitempty"`
+	Components    []appPortalComponent         `json:"components,omitempty"`
 }
 
-type appPortalLogTarget struct {
-	Kind      string `json:"kind"`
-	Name      string `json:"name"`
-	URL       string `json:"url,omitempty"`
-	Query     string `json:"query,omitempty"`
-	Context   string `json:"context,omitempty"`
-	Namespace string `json:"namespace,omitempty"`
+type appPortalQueryTarget struct {
+	Kind       string `json:"kind"`
+	Name       string `json:"name"`
+	URL        string `json:"url,omitempty"`
+	GrafanaURL string `json:"grafana_url,omitempty"`
+	Query      string `json:"query,omitempty"`
+	Context    string `json:"context,omitempty"`
+	Namespace  string `json:"namespace,omitempty"`
 }
 
 type appPortalComponent struct {
@@ -318,7 +320,7 @@ func (s *Server) buildAppPortal(ctx context.Context, appConfig config.AppConfig)
 	}
 	portal.Version = s.fetchAppVersion(ctx, appConfig)
 	portal.Pods, portal.Errors = s.appPods(ctx, appConfig, portal.Errors)
-	portal.App.LogTargets = s.appLogTargets(appConfig, portal.Pods)
+	portal.App.LogTargets, portal.App.MetricTargets = s.appQueryTargets(appConfig, portal.Pods)
 	s.appServers(&portal)
 	for _, pod := range portal.Pods {
 		portal.Stats.Pods++
@@ -352,9 +354,9 @@ func (s *Server) buildAppPortal(ctx context.Context, appConfig config.AppConfig)
 	return portal
 }
 
-func (s *Server) appLogTargets(appConfig config.AppConfig, pods []appPortalPod) []appPortalLogTarget {
+func (s *Server) appQueryTargets(appConfig config.AppConfig, pods []appPortalPod) ([]appPortalQueryTarget, []appPortalQueryTarget) {
 	if s.options.Config == nil {
-		return nil
+		return nil, nil
 	}
 	contextName, namespace := "", ""
 	targets := append([]config.AppKubeTargetConfig(nil), appConfig.Kubernetes...)
@@ -396,20 +398,19 @@ func (s *Server) appLogTargets(appConfig config.AppConfig, pods []appPortalPod) 
 		Namespace: namespace,
 		App:       appLabel,
 	})
-	result := make([]appPortalLogTarget, 0, 3)
-	add := func(kind, name, url, query string) {
-		if strings.TrimSpace(url) == "" {
+	var logTargets, metricTargets []appPortalQueryTarget
+	add := func(list *[]appPortalQueryTarget, kind, name, url, grafanaURL, query string) {
+		if strings.TrimSpace(url) == "" && strings.TrimSpace(grafanaURL) == "" && strings.TrimSpace(query) == "" {
 			return
 		}
-		result = append(result, appPortalLogTarget{
-			Kind: kind, Name: name, URL: url, Query: query,
+		*list = append(*list, appPortalQueryTarget{
+			Kind: kind, Name: name, URL: url, GrafanaURL: grafanaURL, Query: query,
 			Context: contextName, Namespace: namespace,
 		})
 	}
-	add("grafana", "Grafana", rendered.GrafanaAppLogs, "")
-	add("loki", "Loki", rendered.LokiAppExplore, rendered.LokiAppQuery)
-	add("mimir", "Mimir", rendered.MimirAppExplore, rendered.MimirAppQuery)
-	return result
+	add(&logTargets, "loki", "Loki", rendered.LokiAppExplore, rendered.GrafanaAppLogs, rendered.LokiAppQuery)
+	add(&metricTargets, "mimir", "Mimir", rendered.MimirAppExplore, rendered.GrafanaAppMetrics, rendered.MimirAppQuery)
+	return logTargets, metricTargets
 }
 
 func (s *Server) appPods(ctx context.Context, appConfig config.AppConfig, errors []string) ([]appPortalPod, []string) {

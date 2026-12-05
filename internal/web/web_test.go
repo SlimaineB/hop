@@ -697,8 +697,9 @@ func TestAppPortalEndpoints(t *testing.T) {
 	}}}
 	cfg.Links = config.Links{
 		Grafana: config.Grafana{
-			URL:        "https://grafana.example.com",
-			AppLogsURL: "{grafana}/logs?namespace={namespace}&app={app}",
+			URL:           "https://grafana.example.com",
+			AppLogsURL:    "{grafana}/logs?namespace={namespace}&app={app}",
+			AppMetricsURL: "{grafana}/metrics?namespace={namespace}&app={app}",
 		},
 		Loki: config.Loki{
 			URL:           "https://loki.example.com",
@@ -752,12 +753,19 @@ func TestAppPortalEndpoints(t *testing.T) {
 	if payload.Stats.Pods != 1 || payload.Stats.Ready != 1 || payload.Stats.Contexts != 1 || payload.Stats.Namespaces != 1 {
 		t.Fatalf("stats = %+v", payload.Stats)
 	}
-	if len(payload.App.LogTargets) != 3 {
+	if len(payload.App.LogTargets) != 1 {
 		t.Fatalf("log targets = %+v", payload.App.LogTargets)
 	}
-	loki := payload.App.LogTargets[1]
-	if loki.Kind != "loki" || loki.Namespace != "payments" || loki.URL != "https://grafana.example.com/explore?namespace=payments&app=checkout" || loki.Query != `{namespace="payments", app=~"checkout"}` {
+	loki := payload.App.LogTargets[0]
+	if loki.Kind != "loki" || loki.Namespace != "payments" || loki.URL != "https://grafana.example.com/explore?namespace=payments&app=checkout" || loki.GrafanaURL != "https://grafana.example.com/logs?namespace=payments&app=checkout" || loki.Query != `{namespace="payments", app=~"checkout"}` {
 		t.Fatalf("loki log target = %+v", loki)
+	}
+	if len(payload.App.MetricTargets) != 1 {
+		t.Fatalf("metric targets = %+v", payload.App.MetricTargets)
+	}
+	mimir := payload.App.MetricTargets[0]
+	if mimir.Kind != "mimir" || mimir.GrafanaURL != "https://grafana.example.com/metrics?namespace=payments&app=checkout" || mimir.Query != `sum(rate(container_cpu_usage_seconds_total{namespace="payments", app=~"checkout"}[5m]))` {
+		t.Fatalf("mimir metric target = %+v", mimir)
 	}
 
 	credential := httptest.NewRecorder()
