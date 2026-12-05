@@ -6,7 +6,7 @@
   const portal = document.getElementById("app-portal");
   if (!portal) return;
   const appName = portal.getAttribute("data-app") || "";
-  const state = { live: true, timer: null, loading: false, data: null, revealed: {} };
+  const state = { live: true, timer: null, loading: false, data: null, revealed: {}, logKind: "" };
   const commandUI = { dialog: null, title: null, command: null, output: null, status: null, stop: null, controller: null };
 
   function el(id) { return document.getElementById(id); }
@@ -453,6 +453,66 @@
       '</article>';
   }
 
+  function logIndex(targets) {
+    let kind = state.logKind;
+    if (!kind) {
+      try { kind = window.localStorage.getItem("hop-app-log-backend") || ""; } catch (error) { kind = ""; }
+    }
+    const index = targets.findIndex(function (target) { return target.kind === kind; });
+    if (index >= 0) return index;
+    const loki = targets.findIndex(function (target) { return target.kind === "loki"; });
+    return loki >= 0 ? loki : 0;
+  }
+
+  function syncLogControls() {
+    const targets = (state.data && state.data.app && state.data.app.log_targets) || [];
+    const select = portal.querySelector("[data-log-provider]");
+    if (!targets.length || !select) return;
+    const target = targets[Number(select.value)] || targets[0];
+    const open = portal.querySelector("[data-log-open]");
+    const query = portal.querySelector("[data-log-query]");
+    const copy = portal.querySelector("[data-log-copy]");
+    const href = safeHref(target.url);
+    if (open) {
+      open.hidden = !href;
+      if (href) open.href = href;
+    }
+    if (query) {
+      query.hidden = !target.query;
+      query.textContent = target.query || "";
+    }
+    if (copy) copy.hidden = !target.query;
+  }
+
+  function logs(data) {
+    const app = data.app || {};
+    const targets = app.log_targets || [];
+    const paths = app.log_paths || [];
+    if (!targets.length && !paths.length) return "";
+    let backends = "";
+    if (targets.length) {
+      const selected = logIndex(targets);
+      const target = targets[selected];
+      const href = safeHref(target.url);
+      backends = '<div class="ap-log-controls">' +
+        '<label class="ap-log-provider"><span>Backend</span><select data-log-provider>' +
+          targets.map(function (item, index) {
+            return '<option value="' + index + '"' + (index === selected ? " selected" : "") + '>' + h(item.name || item.kind || "logs") + '</option>';
+          }).join("") +
+        '</select></label>' +
+        '<a class="button small" data-log-open href="' + h(href) + '" target="_blank" rel="noopener"' + (href ? "" : " hidden") + '>Open</a>' +
+        '<button class="ghost small" type="button" data-log-copy' + (target.query ? "" : " hidden") + '>Copy query</button>' +
+        '</div>' +
+        '<code class="ap-log-query" data-log-query' + (target.query ? "" : " hidden") + '>' + h(target.query || "") + '</code>' +
+        (target.context || target.namespace ? '<p class="ap-log-scope muted small">' + h([target.context, target.namespace].filter(Boolean).join(" / ")) + '</p>' : "");
+    }
+    const files = paths.map(function (path, index) {
+      return '<a class="diag-link" href="/api/diagnostics/app/logs?app=' + encodeURIComponent(appName) + '&path=' + index + '" target="_blank" rel="noopener">logs ' + (index + 1) + '</a>';
+    }).join("");
+    const fileBlock = files ? '<div class="ap-subblock"><h4>Local files</h4><div class="ap-inline-links">' + files + '</div></div>' : "";
+    return section("Logs", "observability", backends + fileBlock);
+  }
+
   function monitoring(data) {
     const report = data.report || {};
     const probes = (report.probes || []).map(probeRow).join("");
@@ -460,10 +520,6 @@
     const deps = (data.app && data.app.dependencies) || [];
     const depLinks = deps.map(function (dep) {
       return '<a class="diag-link" href="/api/diagnostics/app/dependency?app=' + encodeURIComponent(appName) + '&index=' + dep.index + '" target="_blank" rel="noopener">' + h((dep.name || dep.type || "dependency") + (dep.type && dep.type !== dep.name ? " · " + dep.type : "")) + '</a>';
-    }).join("");
-    const logs = (data.app && data.app.log_paths) || [];
-    const logLinks = logs.map(function (path, index) {
-      return '<a class="diag-link" href="/api/diagnostics/app/logs?app=' + encodeURIComponent(appName) + '&path=' + index + '" target="_blank" rel="noopener">logs ' + (index + 1) + '</a>';
     }).join("");
     let body = '<div class="ap-monitor-grid">' +
       '<div><h3>Probes</h3>' + (probes ? '<ul class="diag-probes">' + probes + '</ul>' : empty("No probes reported.")) + '</div>' +
@@ -474,7 +530,6 @@
           '<div><dt>summary</dt><dd>' + h(report.summary || "—") + '</dd></div>' +
         '</dl>' +
         (depLinks ? '<div class="ap-subblock"><h4>Dependencies</h4><div class="ap-inline-links">' + depLinks + '</div></div>' : "") +
-        (logLinks ? '<div class="ap-subblock"><h4>Logs</h4><div class="ap-inline-links">' + logLinks + '</div></div>' : "") +
       '</div>' +
       '</div>' +
       (findings ? '<div class="ap-subblock"><h4>Findings</h4><div class="diag-list">' + findings + '</div></div>' : '<p class="muted small">No finding on this app.</p>');
@@ -488,8 +543,9 @@
     state.data = data;
     portal.innerHTML = header(data) + stats(data) + '<div class="ap-grid">' +
       '<div class="ap-col-main">' + commands(data) + components(data) + pods(data) + servers(data) + '</div>' +
-      '<div class="ap-col-side">' + links(data) + monitoring(data) + '</div>' +
+      '<div class="ap-col-side">' + links(data) + logs(data) + monitoring(data) + '</div>' +
       '</div>';
+    syncLogControls();
     bind();
   }
 
@@ -573,6 +629,16 @@
     }
   }
 
+  portal.addEventListener("change", function (event) {
+    if (!event.target.matches("[data-log-provider]")) return;
+    const targets = (state.data && state.data.app && state.data.app.log_targets) || [];
+    const target = targets[Number(event.target.value)];
+    if (!target) return;
+    state.logKind = target.kind || "";
+    try { window.localStorage.setItem("hop-app-log-backend", state.logKind); } catch (error) {}
+    syncLogControls();
+  });
+
   portal.addEventListener("click", function (event) {
     const runButton = event.target.closest("[data-run-command]");
     if (runButton) {
@@ -582,6 +648,14 @@
     const credential = event.target.closest("[data-credential]");
     if (credential) {
       resolveCredential(credential);
+      return;
+    }
+    const logCopy = event.target.closest("[data-log-copy]");
+    if (logCopy) {
+      const select = portal.querySelector("[data-log-provider]");
+      const targets = (state.data && state.data.app && state.data.app.log_targets) || [];
+      const target = select ? targets[Number(select.value)] : null;
+      if (target && target.query) hop.copyText(target.query).then(function (ok) { hop.toast(ok ? "Query copied" : "Copy failed", !ok); });
       return;
     }
     const copy = event.target.closest("[data-copy-cred]");

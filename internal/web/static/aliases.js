@@ -142,4 +142,16 @@
       if (controller) controller.abort();
     });
   }
+
+  const runName = new URLSearchParams(window.location.search).get("run");
+  if (runName) {
+    const target = Array.prototype.slice.call(document.querySelectorAll("[data-alias-run]")).find(function (button) {
+      return button.getAttribute("data-alias-run") === runName;
+    });
+    if (target) {
+      const clean = window.location.pathname + window.location.hash;
+      history.replaceState(null, "", clean);
+      target.click();
+    }
+  }
 })();

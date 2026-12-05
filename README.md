@@ -463,7 +463,9 @@ and Kubernetes targets. Each component can use its own cluster and namespace.
 
 The web app portal at `/app?name=<app>` aggregates live state, probes,
 findings, pods, VMs, logs, dependencies, links, credentials and custom commands.
-Credentials are resolved on click; `value` can be a literal, `env:NAME`, or a
+When Grafana, Loki or Mimir URLs are configured, the Logs section lets you pick
+the backend, open its explore view and copy the app-level query. Credentials are
+resolved on click; `value` can be a literal, `env:NAME`, or a
 `$(command)`. Values are never embedded in the page. `servers` and `kubernetes`
 can be set explicitly or inferred from `kind: server` and `kind: kubernetes`
 links. Custom commands run locally through `sh -c`; output is streamed into a
@@ -1289,7 +1291,8 @@ The UI is split by domain instead of forcing every object type into one search:
   default (25 per page); the List/Cards toggle in the results header switches to
   the card grid and remembers the choice in `localStorage`;
 - `/aliases` lists configured command and link aliases, with inline run/open
-  actions and the same CRUD available from Config;
+  actions and the same CRUD available from Config; the first five aliases are
+  also docked in the footer with `Alt+1`..`Alt+5` shortcuts;
 - `/search` remains the cross-domain result page, but the primary global entry
   point is the command palette.
 
@@ -1773,16 +1776,25 @@ links:
   grafana:
     url: "https://grafana.example.com"
     logs_url: "{grafana}/explore?from={from_ms}&to={to_ms}&var-namespace={namespace}&var-pod={pod}"
+    app_logs_url: "{grafana}/explore?from={from_ms}&to={to_ms}&var-namespace={namespace}&var-app={app}"
     pod_url: "{grafana}/d/k8s/pods?from={from_ms}&to={to_ms}&var-pod={pod}"
   loki:
     url: "https://loki.example.com"
     query: '{namespace="{namespace}", pod="{pod}"}'
     explore_url: "{grafana}/explore?from={from_ms}&to={to_ms}&left={namespace}&var-pod={pod}"
+    app_query: '{namespace="{namespace}", app=~"{app}"}'
+    app_explore_url: "{grafana}/explore?from={from_ms}&to={to_ms}&var-namespace={namespace}&var-app={app}"
   mimir:
     url: "https://mimir.example.com"
     query: 'sum(rate(container_cpu_usage_seconds_total{namespace="{namespace}", pod="{pod}"}[5m]))'
+    app_query: 'sum(rate(container_cpu_usage_seconds_total{namespace="{namespace}", app=~"{app}"}[5m]))'
     explore_url: "{grafana}/explore?from={from_ms}&to={to_ms}&left={namespace}&var-pod={pod}"
+    app_explore_url: "{grafana}/explore?from={from_ms}&to={to_ms}&var-namespace={namespace}&var-app={app}"
 ```
+
+The `app_*` variants are used by the app portal. Without `app_query`, Loki
+defaults to `{namespace="{namespace}", app=~"{app}"}`. The app portal derives
+`{app}` from the first pod label when available, otherwise from the app name.
 
 Placeholders available in URLs and queries:
 
@@ -1796,6 +1808,7 @@ Placeholders available in URLs and queries:
 | `{pod}` | Pod name |
 | `{container}` | First pod container |
 | `{owner}` | Owner or workload |
+| `{app}` | Application label or name (app portal) |
 | `{from}` / `{to}` | RFC3339 bounds |
 | `{from_unix}` / `{to_unix}` | Unix seconds |
 | `{from_ms}` / `{to_ms}` | Unix milliseconds, useful for Grafana |
@@ -1803,7 +1816,7 @@ Placeholders available in URLs and queries:
 | `{grafana}` / `{loki}` / `{mimir}` | Base URLs |
 
 `_q` variants exist for text fields and bounds: `{context_q}`, `{namespace_q}`,
-`{pod_q}`, `{from_q}`, `{to_q}`, etc.
+`{pod_q}`, `{app_q}`, `{from_q}`, `{to_q}`, etc.
 
 Without an explicit time range, `{from}` is now − 1 hour and `{to}` is now.
 
@@ -2002,8 +2015,9 @@ hop config alias remove restart-api
 ```
 
 Aliases appear at the top of the general TUI menu, in the web `/aliases` page,
-and in the global palette. Matching uses the alias name, keywords, description,
-URL/command and target server.
+in the global palette, and as footer shortcuts (`Alt+1`..`Alt+5`) across the web
+UI. Matching uses the alias name, keywords, description, URL/command and target
+server.
 
 ## Cache
 

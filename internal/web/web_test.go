@@ -695,8 +695,24 @@ func TestAppPortalEndpoints(t *testing.T) {
 			Timeout: config.Duration(30 * time.Second),
 		}},
 	}}}
+	cfg.Links = config.Links{
+		Grafana: config.Grafana{
+			URL:        "https://grafana.example.com",
+			AppLogsURL: "{grafana}/logs?namespace={namespace}&app={app}",
+		},
+		Loki: config.Loki{
+			URL:           "https://loki.example.com",
+			AppExploreURL: "{grafana}/explore?namespace={namespace}&app={app}",
+			AppQuery:      `{namespace="{namespace}", app=~"{app}"}`,
+		},
+		Mimir: config.Mimir{
+			URL:           "https://mimir.example.com",
+			AppExploreURL: "{grafana}/explore?namespace={namespace}&app={app}",
+			AppQuery:      `sum(rate(container_cpu_usage_seconds_total{namespace="{namespace}", app=~"{app}"}[5m]))`,
+		},
+	}
 	cfg.Normalize()
-	server, err := New(backend, Options{Apps: cfg.Apps, Diagnostics: cfg.Diagnostics})
+	server, err := New(backend, Options{Apps: cfg.Apps, Diagnostics: cfg.Diagnostics, Config: &cfg})
 	if err != nil {
 		t.Fatalf("new server: %v", err)
 	}
@@ -735,6 +751,13 @@ func TestAppPortalEndpoints(t *testing.T) {
 	}
 	if payload.Stats.Pods != 1 || payload.Stats.Ready != 1 || payload.Stats.Contexts != 1 || payload.Stats.Namespaces != 1 {
 		t.Fatalf("stats = %+v", payload.Stats)
+	}
+	if len(payload.App.LogTargets) != 3 {
+		t.Fatalf("log targets = %+v", payload.App.LogTargets)
+	}
+	loki := payload.App.LogTargets[1]
+	if loki.Kind != "loki" || loki.Namespace != "payments" || loki.URL != "https://grafana.example.com/explore?namespace=payments&app=checkout" || loki.Query != `{namespace="payments", app=~"checkout"}` {
+		t.Fatalf("loki log target = %+v", loki)
 	}
 
 	credential := httptest.NewRecorder()

@@ -410,6 +410,68 @@
     renderPalette();
   }
 
+  const footerAliasesNode = document.getElementById("footer-aliases");
+  const footerAliasLimit = 5;
+  let footerAliases = [];
+  const footerAliasModifier = /Mac|iPhone|iPad/.test(navigator.platform || "") ? "⌥" : "Alt+";
+
+  function aliasIconMarkup(alias) {
+    const iconValue = String(alias.icon || "");
+    if (/^(?:https?:)?\/\//i.test(iconValue) || /^\/(?!\/)/.test(iconValue) || /^data:image\//i.test(iconValue)) {
+      return '<span class="footer-alias-icon"><img src="' + escapeHTML(iconValue) + '" alt=""></span>';
+    }
+    return '<span class="footer-alias-icon">' + escapeHTML(iconValue || (alias.kind === "link" ? "↗" : ">")) + "</span>";
+  }
+
+  function renderFooterAliases(aliases) {
+    if (!footerAliasesNode) return;
+    footerAliases = (aliases || []).slice(0, footerAliasLimit);
+    if (!footerAliases.length) {
+      footerAliasesNode.hidden = true;
+      footerAliasesNode.innerHTML = "";
+      return;
+    }
+    let html = "";
+    footerAliases.forEach(function (alias, index) {
+      const shortcut = footerAliasModifier + (index + 1);
+      const action = alias.kind === "link" ? "Open" : "Run";
+      html += '<button class="footer-alias" type="button" data-footer-alias="' + index +
+        '" aria-keyshortcuts="Alt+' + (index + 1) + '" title="' + escapeHTML(action + " " + alias.name + " (" + shortcut + ")") + '">' +
+        '<kbd>' + escapeHTML(shortcut) + '</kbd>' +
+        aliasIconMarkup(alias) +
+        '<span>' + escapeHTML(alias.name || "alias") + '</span>' +
+        '</button>';
+    });
+    if (aliases.length > footerAliasLimit) {
+      html += '<a class="footer-alias footer-alias-more" href="/aliases">+' + (aliases.length - footerAliasLimit) + '</a>';
+    }
+    footerAliasesNode.innerHTML = html;
+    footerAliasesNode.hidden = false;
+  }
+
+  function activateFooterAlias(alias) {
+    if (!alias) return;
+    if (alias.kind === "link") {
+      const href = safeHref(alias.url);
+      if (href) {
+        window.open(href, "_blank", "noopener");
+        return;
+      }
+    }
+    const name = alias.name || "";
+    window.location.assign("/aliases" + (name ? "?run=" + encodeURIComponent(name) : ""));
+  }
+
+  if (footerAliasesNode) {
+    footerAliasesNode.addEventListener("click", function (event) {
+      const button = event.target.closest("[data-footer-alias]");
+      if (!button) return;
+      event.preventDefault();
+      activateFooterAlias(footerAliases[Number(button.getAttribute("data-footer-alias"))]);
+    });
+    loadPaletteAliases().then(renderFooterAliases);
+  }
+
   function renderPalette() {
     if (!paletteResults) return;
     if (!paletteItems.length) {
@@ -588,6 +650,19 @@
     });
   }
   document.addEventListener("keydown", function (event) {
+    if (footerAliases.length && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+      const target = event.target;
+      const typing = target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName || ""));
+      const dialogOpen = document.querySelector("dialog[open]");
+      if (!typing && !dialogOpen && (!palette || palette.hidden)) {
+        const number = Number(event.key) || Number((event.code || "").replace(/^Digit/, ""));
+        if (number >= 1 && number <= footerAliases.length) {
+          event.preventDefault();
+          activateFooterAlias(footerAliases[number - 1]);
+          return;
+        }
+      }
+    }
     if ((event.metaKey || event.ctrlKey) && String(event.key).toLowerCase() === "k") {
       event.preventDefault();
       if (palette && palette.hidden) openPalette();

@@ -56,3 +56,54 @@ func TestRenderUsesRequestedTimeRange(t *testing.T) {
 		t.Fatalf("loki query = %s", rendered.LokiQuery)
 	}
 }
+
+func TestRenderAppUsesAppLinksAndQuery(t *testing.T) {
+	links := Links{
+		Grafana: Grafana{
+			URL:        "https://grafana.example.com",
+			LogsURL:    "{grafana}/logs?namespace={namespace}&pod={pod}",
+			AppLogsURL: "{grafana}/logs?namespace={namespace}&app={app}",
+		},
+		Loki: Loki{
+			URL:           "https://loki.example.com",
+			Query:         `{namespace="{namespace}", pod="{pod}"}`,
+			ExploreURL:    "{grafana}/explore?namespace={namespace}&pod={pod}",
+			AppQuery:      `{namespace="{namespace}", app=~"{app}"}`,
+			AppExploreURL: "{grafana}/explore?namespace={namespace}&app={app}",
+		},
+		Mimir: Mimir{
+			URL:           "https://mimir.example.com",
+			Query:         `sum(rate(container_cpu_usage_seconds_total{namespace="{namespace}", pod="{pod}"}[5m]))`,
+			ExploreURL:    "{grafana}/explore?namespace={namespace}&pod={pod}",
+			AppQuery:      `sum(rate(container_cpu_usage_seconds_total{namespace="{namespace}", app=~"{app}"}[5m]))`,
+			AppExploreURL: "{grafana}/explore?namespace={namespace}&app={app}",
+		},
+	}
+
+	rendered := links.RenderApp(TemplateData{
+		Namespace: "payments",
+		Pod:       "checkout-1",
+		App:       "checkout",
+	})
+
+	if rendered.GrafanaAppLogs != "https://grafana.example.com/logs?namespace=payments&app=checkout" {
+		t.Fatalf("grafana app logs = %s", rendered.GrafanaAppLogs)
+	}
+	if rendered.LokiAppExplore != "https://grafana.example.com/explore?namespace=payments&app=checkout" {
+		t.Fatalf("loki app explore = %s", rendered.LokiAppExplore)
+	}
+	if rendered.LokiAppQuery != `{namespace="payments", app=~"checkout"}` {
+		t.Fatalf("loki app query = %s", rendered.LokiAppQuery)
+	}
+	if rendered.MimirAppQuery != `sum(rate(container_cpu_usage_seconds_total{namespace="payments", app=~"checkout"}[5m]))` {
+		t.Fatalf("mimir app query = %s", rendered.MimirAppQuery)
+	}
+}
+
+func TestRenderAppFallsBackToDefaultLokiQuery(t *testing.T) {
+	links := Links{Loki: Loki{URL: "https://loki.example.com", ExploreURL: "{loki}/explore"}}
+	rendered := links.RenderApp(TemplateData{Namespace: "apps", App: "api"})
+	if rendered.LokiAppQuery != `{namespace="apps", app=~"api"}` {
+		t.Fatalf("loki app query = %s", rendered.LokiAppQuery)
+	}
+}

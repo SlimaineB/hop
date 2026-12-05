@@ -331,18 +331,23 @@ type Grafana struct {
 	DashboardURL string `yaml:"dashboard_url"`
 	PodURL       string `yaml:"pod_url"`
 	LogsURL      string `yaml:"logs_url"`
+	AppLogsURL   string `yaml:"app_logs_url"`
 }
 
 type Loki struct {
-	URL        string `yaml:"url"`
-	ExploreURL string `yaml:"explore_url"`
-	Query      string `yaml:"query"`
+	URL           string `yaml:"url"`
+	ExploreURL    string `yaml:"explore_url"`
+	Query         string `yaml:"query"`
+	AppExploreURL string `yaml:"app_explore_url"`
+	AppQuery      string `yaml:"app_query"`
 }
 
 type Mimir struct {
-	URL        string `yaml:"url"`
-	ExploreURL string `yaml:"explore_url"`
-	Query      string `yaml:"query"`
+	URL           string `yaml:"url"`
+	ExploreURL    string `yaml:"explore_url"`
+	Query         string `yaml:"query"`
+	AppExploreURL string `yaml:"app_explore_url"`
+	AppQuery      string `yaml:"app_query"`
 }
 
 type Workspace struct {

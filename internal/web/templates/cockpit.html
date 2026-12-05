@@ -174,7 +174,10 @@
         <div class="cx-stat"><span>apps</span><b id="stat-apps">—</b><em id="stat-apps-sub">—</em></div>
         <div class="cx-stat cx-stat-ops"><span>servers</span><b id="stat-servers">—</b><em id="stat-servers-sub">—</em></div>
       </section>
-      <span class="cx-footer-note">{{version}} · menus overlay · orbit stays live</span>
+      <div class="cx-footer-right">
+        <span class="cx-footer-note">{{version}} · menus overlay · orbit stays live</span>
+        <div class="footer-aliases" id="footer-aliases" aria-label="Alias shortcuts" hidden></div>
+      </div>
     </footer>
 
     {{template "page-config" .}}
@@ -197,6 +200,7 @@
       </div>
     </div>
   </div>
+  <script src="/static/common.js" defer></script>
   <script src="/static/context.js" defer></script>
   <script src="/static/page-config.js" defer></script>
   <script src="/static/cockpit.js" defer></script>

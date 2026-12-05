@@ -147,16 +147,21 @@ func Config() *config.Config {
 			DashboardURL: "https://grafana.example.com/d/k8s/pods?var-namespace={namespace}&var-pod={pod}",
 			PodURL:       "https://grafana.example.com/d/k8s/pods?from={from_ms}&to={to_ms}&var-namespace={namespace}&var-pod={pod}",
 			LogsURL:      "https://grafana.example.com/explore?from={from_ms}&to={to_ms}&var-namespace={namespace}&var-pod={pod}",
+			AppLogsURL:   "https://grafana.example.com/explore?from={from_ms}&to={to_ms}&var-namespace={namespace}&var-app={app}",
 		},
 		Loki: config.Loki{
-			URL:        "https://grafana.example.com",
-			ExploreURL: "https://grafana.example.com/explore?from={from_ms}&to={to_ms}&var-namespace={namespace}&var-pod={pod}",
-			Query:      `{namespace="{namespace}", pod="{pod}"}`,
+			URL:           "https://grafana.example.com",
+			ExploreURL:    "https://grafana.example.com/explore?from={from_ms}&to={to_ms}&var-namespace={namespace}&var-pod={pod}",
+			Query:         `{namespace="{namespace}", pod="{pod}"}`,
+			AppExploreURL: "https://grafana.example.com/explore?from={from_ms}&to={to_ms}&var-namespace={namespace}&var-app={app}",
+			AppQuery:      `{namespace="{namespace}", app=~"{app}"}`,
 		},
 		Mimir: config.Mimir{
-			URL:        "https://grafana.example.com",
-			ExploreURL: "https://grafana.example.com/explore?from={from_ms}&to={to_ms}&var-namespace={namespace}&var-pod={pod}",
-			Query:      `sum(rate(container_cpu_usage_seconds_total{namespace="{namespace}", pod="{pod}"}[5m]))`,
+			URL:           "https://grafana.example.com",
+			ExploreURL:    "https://grafana.example.com/explore?from={from_ms}&to={to_ms}&var-namespace={namespace}&var-pod={pod}",
+			Query:         `sum(rate(container_cpu_usage_seconds_total{namespace="{namespace}", pod="{pod}"}[5m]))`,
+			AppExploreURL: "https://grafana.example.com/explore?from={from_ms}&to={to_ms}&var-namespace={namespace}&var-app={app}",
+			AppQuery:      `sum(rate(container_cpu_usage_seconds_total{namespace="{namespace}", app=~"{app}"}[5m]))`,
 		},
 	}
 	off := false

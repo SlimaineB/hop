@@ -2255,3 +2255,22 @@
     max-width: 78px;
   }
 }
+
+
+.cx-footer-right {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  min-width: 0;
+}
+
+.cx-footer-right .footer-aliases {
+  flex-wrap: nowrap;
+}
+
+@media (max-width: 940px) {
+  .cx-footer-right {
+    flex: 1 1 auto;
+  }
+}

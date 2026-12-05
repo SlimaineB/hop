@@ -54,9 +54,19 @@ type appPortalApp struct {
 	Dependencies []appPortalDependency        `json:"dependencies,omitempty"`
 	Commands     []appPortalCommand           `json:"commands,omitempty"`
 	LogPaths     []string                     `json:"log_paths,omitempty"`
+	LogTargets   []appPortalLogTarget         `json:"log_targets,omitempty"`
 	Kubernetes   []config.AppKubeTargetConfig `json:"kubernetes,omitempty"`
 	ServerNames  []string                     `json:"servers,omitempty"`
 	Components   []appPortalComponent         `json:"components,omitempty"`
+}
+
+type appPortalLogTarget struct {
+	Kind      string `json:"kind"`
+	Name      string `json:"name"`
+	URL       string `json:"url,omitempty"`
+	Query     string `json:"query,omitempty"`
+	Context   string `json:"context,omitempty"`
+	Namespace string `json:"namespace,omitempty"`
 }
 
 type appPortalComponent struct {
@@ -308,6 +318,7 @@ func (s *Server) buildAppPortal(ctx context.Context, appConfig config.AppConfig)
 	}
 	portal.Version = s.fetchAppVersion(ctx, appConfig)
 	portal.Pods, portal.Errors = s.appPods(ctx, appConfig, portal.Errors)
+	portal.App.LogTargets = s.appLogTargets(appConfig, portal.Pods)
 	s.appServers(&portal)
 	for _, pod := range portal.Pods {
 		portal.Stats.Pods++
@@ -339,6 +350,66 @@ func (s *Server) buildAppPortal(ctx context.Context, appConfig config.AppConfig)
 		return portal.Pods[i].Name < portal.Pods[j].Name
 	})
 	return portal
+}
+
+func (s *Server) appLogTargets(appConfig config.AppConfig, pods []appPortalPod) []appPortalLogTarget {
+	if s.options.Config == nil {
+		return nil
+	}
+	contextName, namespace := "", ""
+	targets := append([]config.AppKubeTargetConfig(nil), appConfig.Kubernetes...)
+	for _, component := range appConfig.Components {
+		targets = append(targets, component.Kubernetes...)
+	}
+	for _, target := range targets {
+		if contextName == "" {
+			contextName = target.Context
+		}
+		if namespace == "" {
+			namespace = target.Namespace
+		}
+		if contextName != "" && namespace != "" {
+			break
+		}
+	}
+	if len(pods) > 0 {
+		if contextName == "" {
+			contextName = pods[0].Context
+		}
+		if namespace == "" {
+			namespace = pods[0].Namespace
+		}
+	}
+	appLabel := appConfig.Name
+	for _, pod := range pods {
+		if pod.Component == "" && strings.TrimSpace(pod.App) != "" {
+			appLabel = pod.App
+			break
+		}
+	}
+	resolved := s.options.Config.Resolve(contextName, contextName)
+	rendered := resolved.Links.RenderApp(config.TemplateData{
+		Context:   contextName,
+		Cluster:   contextName,
+		Env:       firstNonEmpty(appConfig.Env, resolved.Env),
+		OrgID:     resolved.OrgID,
+		Namespace: namespace,
+		App:       appLabel,
+	})
+	result := make([]appPortalLogTarget, 0, 3)
+	add := func(kind, name, url, query string) {
+		if strings.TrimSpace(url) == "" {
+			return
+		}
+		result = append(result, appPortalLogTarget{
+			Kind: kind, Name: name, URL: url, Query: query,
+			Context: contextName, Namespace: namespace,
+		})
+	}
+	add("grafana", "Grafana", rendered.GrafanaAppLogs, "")
+	add("loki", "Loki", rendered.LokiAppExplore, rendered.LokiAppQuery)
+	add("mimir", "Mimir", rendered.MimirAppExplore, rendered.MimirAppQuery)
+	return result
 }
 
 func (s *Server) appPods(ctx context.Context, appConfig config.AppConfig, errors []string) ([]appPortalPod, []string) {

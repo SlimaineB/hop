@@ -33,7 +33,7 @@
   {{if eq .Script "aliases.js"}}<link rel="stylesheet" href="/static/aliases.css">{{end}}
   {{if eq .Script "index.js"}}<link rel="stylesheet" href="/static/packages.css">{{end}}
 </head>
-<body class="{{if eq .Script "app.js"}}page-app{{else}}page-standard{{end}}{{if or (eq .Script "pod.js") (eq .Script "server.js")}} page-detail{{end}}">
+<body class="{{if eq .Script "app.js"}}page-app{{else}}page-standard{{end}}{{if or (eq .Script "pod.js") (eq .Script "server.js") (eq .Script "app.js")}} page-detail{{end}}">
   <div class="ambient" aria-hidden="true"></div>
   <div class="app">
     <aside class="sidebar" id="sidebar" aria-label="Primary navigation">
@@ -155,7 +155,10 @@
       </main>
       <footer class="footer">
         <span>hop · pods, VMs, repos, images, packages, tickets &amp; aliases</span>
-        <span class="footer-hint">Ctrl+C to stop the local server</span>
+        <div class="footer-right">
+          <span class="footer-hint">Ctrl+C to stop the local server</span>
+          <div class="footer-aliases" id="footer-aliases" aria-label="Alias shortcuts" hidden></div>
+        </div>
       </footer>
     </div>
   </div>

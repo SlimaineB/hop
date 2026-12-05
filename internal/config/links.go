@@ -7,7 +7,10 @@ import (
 	"time"
 )
 
-const defaultLokiQuery = `{namespace="{namespace}", pod="{pod}"}`
+const (
+	defaultLokiQuery    = `{namespace="{namespace}", pod="{pod}"}`
+	defaultAppLokiQuery = `{namespace="{namespace}", app=~"{app}"}`
+)
 
 type TemplateData struct {
 	Context   string
@@ -18,6 +21,7 @@ type TemplateData struct {
 	Pod       string
 	Container string
 	Owner     string
+	App       string
 	From      time.Time
 	To        time.Time
 	Grafana   string
@@ -36,14 +40,28 @@ type RenderedLinks struct {
 	MimirURL         string `json:"mimir_url,omitempty"`
 	MimirExplore     string `json:"mimir_explore,omitempty"`
 	MimirQuery       string `json:"mimir_query,omitempty"`
+	GrafanaAppLogs   string `json:"grafana_app_logs,omitempty"`
+	LokiAppExplore   string `json:"loki_app_explore,omitempty"`
+	LokiAppQuery     string `json:"loki_app_query,omitempty"`
+	MimirAppExplore  string `json:"mimir_app_explore,omitempty"`
+	MimirAppQuery    string `json:"mimir_app_query,omitempty"`
 }
 
 func (r RenderedLinks) HasAny() bool {
 	return r.GrafanaURL != "" || r.GrafanaPod != "" || r.GrafanaLogs != "" ||
-		r.LokiURL != "" || r.LokiExplore != "" || r.MimirURL != "" || r.MimirExplore != ""
+		r.LokiURL != "" || r.LokiExplore != "" || r.MimirURL != "" || r.MimirExplore != "" ||
+		r.GrafanaAppLogs != "" || r.LokiAppExplore != "" || r.MimirAppExplore != ""
 }
 
 func (l Links) Render(data TemplateData) RenderedLinks {
+	return l.render(data, false)
+}
+
+func (l Links) RenderApp(data TemplateData) RenderedLinks {
+	return l.render(data, true)
+}
+
+func (l Links) render(data TemplateData, app bool) RenderedLinks {
 	if data.From.IsZero() {
 		data.From = time.Now().Add(-time.Hour)
 	}
@@ -59,18 +77,38 @@ func (l Links) Render(data TemplateData) RenderedLinks {
 		lokiQuery = defaultLokiQuery
 	}
 	mimirQuery := l.Mimir.Query
+	grafanaLogs := l.Grafana.LogsURL
+	lokiExplore := l.Loki.ExploreURL
+	mimirExplore := l.Mimir.ExploreURL
+	if app {
+		grafanaLogs = firstNonEmpty(l.Grafana.AppLogsURL, l.Grafana.LogsURL)
+		lokiExplore = firstNonEmpty(l.Loki.AppExploreURL, l.Loki.ExploreURL)
+		mimirExplore = firstNonEmpty(l.Mimir.AppExploreURL, l.Mimir.ExploreURL)
+		lokiQuery = l.Loki.AppQuery
+		if lokiQuery == "" && l.Loki.URL != "" {
+			lokiQuery = defaultAppLokiQuery
+		}
+		if l.Mimir.AppQuery != "" {
+			mimirQuery = l.Mimir.AppQuery
+		}
+	}
 
 	return RenderedLinks{
 		GrafanaURL:       data.Grafana,
 		GrafanaPod:       render(l.Grafana.PodURL, data),
-		GrafanaLogs:      render(l.Grafana.LogsURL, data),
+		GrafanaLogs:      render(grafanaLogs, data),
 		GrafanaDashboard: render(l.Grafana.DashboardURL, data),
 		LokiURL:          data.Loki,
-		LokiExplore:      render(l.Loki.ExploreURL, data),
+		LokiExplore:      render(lokiExplore, data),
 		LokiQuery:        render(lokiQuery, data),
 		MimirURL:         data.Mimir,
-		MimirExplore:     render(l.Mimir.ExploreURL, data),
+		MimirExplore:     render(mimirExplore, data),
 		MimirQuery:       render(mimirQuery, data),
+		GrafanaAppLogs:   render(grafanaLogs, data),
+		LokiAppExplore:   render(lokiExplore, data),
+		LokiAppQuery:     render(lokiQuery, data),
+		MimirAppExplore:  render(mimirExplore, data),
+		MimirAppQuery:    render(mimirQuery, data),
 	}
 }
 
@@ -89,6 +127,7 @@ func render(template string, data TemplateData) string {
 		"{pod_q}", url.QueryEscape(data.Pod),
 		"{container_q}", url.QueryEscape(data.Container),
 		"{owner_q}", url.QueryEscape(data.Owner),
+		"{app_q}", url.QueryEscape(data.App),
 		"{from_q}", url.QueryEscape(from),
 		"{to_q}", url.QueryEscape(to),
 		"{context}", data.Context,
@@ -99,6 +138,7 @@ func render(template string, data TemplateData) string {
 		"{pod}", data.Pod,
 		"{container}", data.Container,
 		"{owner}", data.Owner,
+		"{app}", data.App,
 		"{from}", from,
 		"{to}", to,
 		"{from_unix}", strconv.FormatInt(data.From.Unix(), 10),
