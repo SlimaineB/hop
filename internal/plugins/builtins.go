@@ -245,6 +245,7 @@ func (s *serverSource) search(query plugin.Query, local bool) (plugin.Result, er
 			Title:    server.Name,
 			Subtitle: serverSubtitle(server),
 			Badge:    server.Env,
+			Copy:     hit.SSHCommand,
 			Score:    hit.Percent,
 			Percent:  hit.Percent,
 			Meta: map[string]string{

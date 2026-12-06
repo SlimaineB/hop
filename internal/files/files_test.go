@@ -4,9 +4,11 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/SlimaineB/hop/internal/config"
+	"github.com/SlimaineB/hop/internal/servers"
 )
 
 func TestFormatSize(t *testing.T) {
@@ -21,6 +23,40 @@ func TestFormatSize(t *testing.T) {
 		if got := FormatSize(size); got != want {
 			t.Fatalf("FormatSize(%d) = %q, want %q", size, got, want)
 		}
+	}
+}
+
+func TestSCPArgsResolveProxyJumpAlias(t *testing.T) {
+	dir := t.TempDir()
+	sshPath := filepath.Join(dir, "ssh_config")
+	if err := os.WriteFile(sshPath, []byte(""), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := &config.Config{
+		SSHConfig: sshPath,
+		Servers: []config.ServerConfig{
+			{Name: "bastion-01", Host: "10.10.0.5", User: "ops"},
+		},
+	}
+	cfg.Normalize()
+	serverSvc := servers.New(cfg)
+
+	args, err := scpArgs(config.FileSourceConfig{
+		Name:      "web",
+		Type:      "scp",
+		Host:      "10.0.0.21",
+		User:      "deploy",
+		ProxyJump: "bastion-01",
+	}, serverSvc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(args, " ")
+	if !strings.Contains(joined, "-J ops@10.10.0.5") {
+		t.Fatalf("args = %v, want resolved jump", args)
+	}
+	if strings.Contains(joined, "-J bastion-01") {
+		t.Fatalf("args = %v, still uses raw jump", args)
 	}
 }
 

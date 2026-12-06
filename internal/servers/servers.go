@@ -48,11 +48,12 @@ type Invocation struct {
 }
 
 type Hit struct {
-	Server  Server         `json:"server"`
-	Score   float64        `json:"score"`
-	Percent int            `json:"percent"`
-	Matches []search.Match `json:"matches,omitempty"`
-	Reasons []string       `json:"reasons,omitempty"`
+	Server     Server         `json:"server"`
+	SSHCommand string         `json:"ssh_command,omitempty"`
+	Score      float64        `json:"score"`
+	Percent    int            `json:"percent"`
+	Matches    []search.Match `json:"matches,omitempty"`
+	Reasons    []string       `json:"reasons,omitempty"`
 }
 
 type Service struct {
@@ -393,7 +394,7 @@ func (s *Service) Refresh() {
 func (s *Service) searchList(list []Server, raw string, limit int) ([]Hit, error) {
 	query := search.Parse(normalizeQuery(raw))
 	candidates := make([]search.Candidate, 0, len(list))
-	byID := make(map[string]Server, len(list))
+	byName := make(map[string]Server, len(list))
 	for _, server := range list {
 		candidate := search.NewCandidate(server.Name)
 		candidate.Add(search.FieldServer, server.Name)
@@ -406,12 +407,12 @@ func (s *Service) searchList(list []Server, raw string, limit int) ([]Hit, error
 		}
 		candidate.Boost = 0
 		candidates = append(candidates, candidate)
-		byID[server.Name] = server
+		byName[strings.ToLower(server.Name)] = server
 	}
 	ranked := search.NewEngine().Rank(query, candidates, limit)
 	hits := make([]Hit, 0, len(ranked))
 	for _, hit := range ranked {
-		server, ok := byID[hit.Candidate.ID]
+		server, ok := byName[strings.ToLower(hit.Candidate.ID)]
 		if !ok {
 			continue
 		}
@@ -423,12 +424,15 @@ func (s *Service) searchList(list []Server, raw string, limit int) ([]Hit, error
 				continue
 			}
 		}
+		resolved := server
+		resolved.ProxyJump = resolveProxyJumpFromMap(server.ProxyJump, byName)
 		hits = append(hits, Hit{
-			Server:  server,
-			Score:   hit.Score,
-			Percent: hit.Percent(),
-			Matches: hit.Matches,
-			Reasons: hit.Reasons,
+			Server:     server,
+			SSHCommand: s.sshCommandResolved(resolved),
+			Score:      hit.Score,
+			Percent:    hit.Percent(),
+			Matches:    hit.Matches,
+			Reasons:    hit.Reasons,
 		})
 	}
 	return hits, nil
@@ -520,7 +524,10 @@ func (s *Service) SSHArgs(name string) ([]string, error) {
 // sshArgs builds the ssh argument list for a server, honouring per-server
 // ssh_config and identity_file overrides before any extra options.
 func (s *Service) sshArgs(server Server, extra ...string) []string {
-	server = s.resolveProxyJump(server)
+	return s.sshArgsResolved(s.resolveProxyJump(server), extra...)
+}
+
+func (s *Service) sshArgsResolved(server Server, extra ...string) []string {
 	args := s.sshConfigArgsFor(server)
 	args = append(args, s.identityArgs(server)...)
 	args = append(args, extra...)
@@ -555,30 +562,62 @@ func (s *Service) identityArgs(server Server) []string {
 }
 
 func (s *Service) SSHCommand(name string) (string, error) {
-	args, err := s.SSHArgs(name)
+	server, err := s.Find(name)
 	if err != nil {
 		return "", err
 	}
+	return s.sshCommand(*server), nil
+}
+
+func (s *Service) sshCommand(server Server) string {
+	return s.sshCommandResolved(s.resolveProxyJump(server))
+}
+
+func (s *Service) sshCommandResolved(server Server) string {
+	args := s.sshArgsResolved(server, "-o", "ConnectTimeout=10")
 	parts := make([]string, 0, len(args)+1)
 	parts = append(parts, "ssh")
 	for _, arg := range args {
 		parts = append(parts, shellQuote(arg))
 	}
-	return strings.Join(parts, " "), nil
+	return strings.Join(parts, " ")
 }
 
-func (s *Service) resolveProxyJump(server Server) Server {
-	jump := strings.TrimSpace(server.ProxyJump)
-	if jump == "" || strings.ContainsAny(jump, "@:,.") {
-		return server
+// ResolveProxyJump turns a hop server name used as ProxyJump into an ssh -J
+// target. Values that already look like user@host:port or a comma-separated
+// jump list are returned unchanged.
+func (s *Service) ResolveProxyJump(value string) string {
+	jump := strings.TrimSpace(value)
+	if jump == "" || strings.ContainsAny(jump, "@:,") {
+		return jump
 	}
 	other, err := s.Find(jump)
 	if err != nil {
-		return server
+		return jump
 	}
 	if spec := proxyJumpSpec(*other); spec != "" {
-		server.ProxyJump = spec
+		return spec
 	}
+	return jump
+}
+
+func resolveProxyJumpFromMap(value string, byName map[string]Server) string {
+	jump := strings.TrimSpace(value)
+	if jump == "" {
+		return jump
+	}
+	other, ok := byName[strings.ToLower(jump)]
+	if !ok {
+		return jump
+	}
+	if spec := proxyJumpSpec(other); spec != "" {
+		return spec
+	}
+	return jump
+}
+
+func (s *Service) resolveProxyJump(server Server) Server {
+	server.ProxyJump = s.ResolveProxyJump(server.ProxyJump)
 	return server
 }
 

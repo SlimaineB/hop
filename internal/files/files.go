@@ -150,8 +150,12 @@ func scpArgs(source config.FileSourceConfig, serverSvc *servers.Service) ([]stri
 	if source.User != "" {
 		args = append(args, "-l", source.User)
 	}
-	if source.ProxyJump != "" {
-		args = append(args, "-J", source.ProxyJump)
+	proxyJump := source.ProxyJump
+	if proxyJump != "" && serverSvc != nil {
+		proxyJump = serverSvc.ResolveProxyJump(proxyJump)
+	}
+	if proxyJump != "" {
+		args = append(args, "-J", proxyJump)
 	}
 	return append(args, source.Host), nil
 }

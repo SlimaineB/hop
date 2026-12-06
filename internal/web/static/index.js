@@ -1052,6 +1052,7 @@
     items.forEach(function (item) {
       const payload = item.payload || {};
       const server = payload.server || {};
+      const ssh = item.copy || payload.ssh_command || sshCommand(server);
       const percent = Math.max(0, Math.min(100, item.percent || payload.percent || Math.round((payload.score || 0) * 100)));
       const reasons = (payload.reasons || []).slice(0, 2).join(" · ");
       const tags = (server.tags || []).map(function (tag) {
@@ -1078,7 +1079,7 @@
         '<td class="hide-sm"><span class="badge mono">' + h(server.source || "—") + "</span></td>" +
         '<td><div class="row-actions">' +
         '<a class="action-link" href="' + h(detail) + '">Open</a>' +
-        copyButton(sshCommand(server), "Copy SSH command") +
+        copyButton(ssh, "Copy SSH command") +
         "</div></td></tr>";
     });
     html += "</tbody></table></div>";
@@ -1090,6 +1091,7 @@
     items.forEach(function (item) {
       const payload = item.payload || {};
       const server = payload.server || {};
+      const ssh = item.copy || payload.ssh_command || sshCommand(server);
       const percent = Math.max(0, Math.min(100, item.percent || payload.percent || Math.round((payload.score || 0) * 100)));
       const reasons = (payload.reasons || []).slice(0, 2).join(" · ");
       const tags = (server.tags || []).map(function (tag) {
@@ -1114,7 +1116,7 @@
         "</div>" +
         '<div class="card-actions">' +
         '<a class="action-link" href="' + h(detail) + '">Open</a>' +
-        copyButton(sshCommand(server), "Copy SSH command") +
+        copyButton(ssh, "Copy SSH command") +
         "</div></article>";
     });
     return html + "</div>";

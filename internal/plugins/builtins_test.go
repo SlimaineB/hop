@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/SlimaineB/hop/internal/app"
@@ -13,6 +14,7 @@ import (
 	"github.com/SlimaineB/hop/internal/deps"
 	"github.com/SlimaineB/hop/internal/plugin"
 	"github.com/SlimaineB/hop/internal/repos"
+	"github.com/SlimaineB/hop/internal/servers"
 )
 
 type podsOnly struct{}
@@ -40,6 +42,42 @@ func TestBuildSkipsDisabledSources(t *testing.T) {
 	registry = Build(&config.Config{}, Deps{Pods: podsOnly{}})
 	if sources := registry.Sources(); len(sources) != 1 || sources[0].ID() != "pods" {
 		t.Fatalf("sources = %+v", sources)
+	}
+}
+
+func TestServerSourceCopiesResolvedProxyJumpCommand(t *testing.T) {
+	dir := t.TempDir()
+	sshPath := filepath.Join(dir, "ssh_config")
+	if err := os.WriteFile(sshPath, []byte(""), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := &config.Config{
+		SSHConfig: sshPath,
+		Servers: []config.ServerConfig{
+			{Name: "bastion-01", Host: "10.10.0.5", User: "ops"},
+			{Name: "prod-api-01", Host: "10.0.0.21", User: "deploy", ProxyJump: "bastion-01"},
+		},
+	}
+	cfg.Normalize()
+	registry := Build(cfg, Deps{Servers: servers.New(cfg)})
+
+	result := registry.Search(context.Background(), plugin.Query{Raw: "prod-api-01", Limit: 10})
+	if len(result.Sections) != 1 || result.Sections[0].ID != "servers" {
+		t.Fatalf("sections = %+v", result.Sections)
+	}
+	items := result.Sections[0].Items
+	if len(items) != 1 {
+		t.Fatalf("items = %+v", items)
+	}
+	if !strings.Contains(items[0].Copy, "-J ops@10.10.0.5") {
+		t.Fatalf("copy = %q, want resolved jump", items[0].Copy)
+	}
+	if strings.Contains(items[0].Copy, "-J bastion-01") {
+		t.Fatalf("copy = %q, still uses raw jump", items[0].Copy)
+	}
+	hit, ok := items[0].Payload.(servers.Hit)
+	if !ok || hit.SSHCommand == "" {
+		t.Fatalf("payload = %#v", items[0].Payload)
 	}
 }
 

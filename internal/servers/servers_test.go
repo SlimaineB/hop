@@ -352,6 +352,51 @@ func TestSSHArgsIncludeProxyJumpWithAlias(t *testing.T) {
 	}
 }
 
+func TestSearchIncludesResolvedProxyJumpCommand(t *testing.T) {
+	dir := t.TempDir()
+	sshPath := filepath.Join(dir, "ssh_config")
+	if err := os.WriteFile(sshPath, []byte(""), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := &config.Config{
+		SSHConfig: sshPath,
+		Servers: []config.ServerConfig{
+			{Name: "bastion-01", Host: "10.10.0.5", User: "ops"},
+			{Name: "jump.eu", Host: "10.10.0.6", User: "ops"},
+			{Name: "prod-api-01", Host: "10.0.0.21", User: "deploy", ProxyJump: "bastion-01"},
+		},
+	}
+	cfg.Normalize()
+	service := New(cfg)
+
+	hits, err := service.Search("prod-api-01", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hits) != 1 {
+		t.Fatalf("hits = %+v", hits)
+	}
+	hit := hits[0]
+	if hit.Server.ProxyJump != "bastion-01" {
+		t.Fatalf("raw proxy jump = %q", hit.Server.ProxyJump)
+	}
+	if !strings.Contains(hit.SSHCommand, "-J ops@10.10.0.5") {
+		t.Fatalf("ssh command = %q, want resolved jump", hit.SSHCommand)
+	}
+	if strings.Contains(hit.SSHCommand, "-J bastion-01") {
+		t.Fatalf("ssh command = %q, still uses raw jump", hit.SSHCommand)
+	}
+	if got := service.ResolveProxyJump("bastion-01"); got != "ops@10.10.0.5" {
+		t.Fatalf("ResolveProxyJump = %q", got)
+	}
+	if got := service.ResolveProxyJump("jump.eu"); got != "ops@10.10.0.6" {
+		t.Fatalf("ResolveProxyJump(dotted alias) = %q", got)
+	}
+	if got := service.ResolveProxyJump("ops@10.10.0.5"); got != "ops@10.10.0.5" {
+		t.Fatalf("ResolveProxyJump(explicit) = %q", got)
+	}
+}
+
 func TestSSHImportFilters(t *testing.T) {
 	dir := t.TempDir()
 	sshPath := filepath.Join(dir, "ssh_config")
