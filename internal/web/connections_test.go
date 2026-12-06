@@ -35,7 +35,7 @@ func TestConnectionsPageListsReusableTargets(t *testing.T) {
 		"ssh prod-api-01",
 		"password env PROD_SSH_PASSWORD",
 		"1 server",
-		`data-nav="/connections"`,
+		"topbar-home",
 	} {
 		if !strings.Contains(body, needle) {
 			t.Fatalf("connections page missing %q", needle)

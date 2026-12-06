@@ -36,7 +36,7 @@ No daemon, no fzf, no copy-pasting pod names, SSH hosts, or ticket keys.
 | TUI | List, pod preview, node info, keyboard actions |
 | Kubernetes dashboard | Fleet KPIs, env/app/cluster/namespace health, nodes, triage |
 | Server dashboard | Inventory, HTTP/SSH/ping/TCP checks, memory, disk, failed units |
-| Local web UI | Collapsible sidebar by domain, global palette, pod page, node, events, YAML |
+| Local web UI | Cockpit orbit, global palette, pod page, node, events, YAML |
 | Actions | k9s, logs, describe, node, browser, clipboard |
 | Observability | Grafana, Loki, and Mimir templates per workspace |
 | VM inventory | Discovers `~/.ssh/config` hosts, `servers` entries and live cloud VMs (EC2) |
@@ -1256,7 +1256,7 @@ The UI is split by domain instead of forcing every object type into one search:
   on the left (repositories, images, tickets, config) and **operate** on the
   right (monitoring, servers, files, Kubernetes, containers, diagnostics).
   Unconfigured workloads stay out of the orbit and remain available in the
-  Kubernetes views. The sidebars mirror that split and the embedded views open
+  Kubernetes views. The cockpit rails mirror that split and the embedded views open
   in the center. Nodes carry a `Healthy`/`Degraded`/`Down` ring and status dot,
   the legend counts each state, clicking a node shows the same health badge in
   the inspector, and apps that are down keep their red label visible. The live
@@ -1292,15 +1292,17 @@ The UI is split by domain instead of forcing every object type into one search:
   default (25 per page); the List/Cards toggle in the results header switches to
   the card grid and remembers the choice in `localStorage`;
 - `/aliases` lists configured command and link aliases, with inline run/open
-  actions and the same CRUD available from Config; the first five aliases are
-  also docked in the footer with `Alt+1`..`Alt+5` shortcuts;
+  actions and the same CRUD available from Config; up to eight aliases are
+  docked in the footer (fewer on narrow screens) with `Alt+1`..`Alt+8`
+  shortcuts, and double-clicking or right-clicking a footer alias opens its
+  inline editor;
 - `/search` remains the cross-domain result page, but the primary global entry
   point is the command palette.
 
-Navigation lives in a collapsible sidebar (`Cmd/Ctrl+K` opens the global search
-palette). The theme toggle in the compact header switches between dark and light
-mode and remembers the choice in `localStorage` (first visit follows the OS
-preference).
+Navigation lives in the cockpit's left and right rails (`Cmd/Ctrl+K` opens the
+global search palette). Embedded domain pages use a compact header with a
+back-to-cockpit link. The theme toggle switches between dark and light mode and
+remembers the choice in `localStorage` (first visit follows the OS preference).
 
 The main APIs are:
 
@@ -2017,9 +2019,9 @@ hop config alias remove restart-api
 ```
 
 Aliases appear at the top of the general TUI menu, in the web `/aliases` page,
-in the global palette, and as footer shortcuts (`Alt+1`..`Alt+5`) across the web
-UI. Matching uses the alias name, keywords, description, URL/command and target
-server.
+in the global palette, and as footer shortcuts (up to `Alt+8`) across the web
+UI. Double-click or right-click a footer alias to edit it in place. Matching
+uses the alias name, keywords, description, URL/command and target server.
 
 ## Cache
 

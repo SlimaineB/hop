@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -101,5 +103,64 @@ func TestAliasCommandEndpoint(t *testing.T) {
 		if rec.Code != tc.status {
 			t.Fatalf("body %s status = %d, body=%s", tc.body, rec.Code, rec.Body.String())
 		}
+	}
+}
+
+func TestAliasAPIReloadsConfigAfterSave(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(path, []byte("aliases:\n  - name: greet\n    command: printf old\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	server, err := New(&fakeBackend{}, Options{
+		ConfigPath: path,
+		Aliases:    []config.AliasConfig{{Name: "stale", Command: "printf stale"}},
+	})
+	if err != nil {
+		t.Fatalf("new server: %v", err)
+	}
+
+	getAliases := func() []aliasView {
+		response := httptest.NewRecorder()
+		server.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/aliases", nil))
+		if response.Code != http.StatusOK {
+			t.Fatalf("aliases status = %d, body=%s", response.Code, response.Body.String())
+		}
+		var payload struct {
+			Aliases []aliasView `json:"aliases"`
+		}
+		if err := json.NewDecoder(response.Body).Decode(&payload); err != nil {
+			t.Fatal(err)
+		}
+		return payload.Aliases
+	}
+
+	aliases := getAliases()
+	if len(aliases) != 1 || aliases[0].Name != "greet" || aliases[0].Command != "printf old" {
+		t.Fatalf("initial aliases = %+v", aliases)
+	}
+
+	body := `{"section":"aliases","item":{"name":"greet","command":"printf new","url":"","server":"","confirm":false,"timeout":""}}`
+	request := httptest.NewRequest(http.MethodPost, "/api/config/visual", strings.NewReader(body))
+	request.Header.Set("Content-Type", "application/json")
+	response := httptest.NewRecorder()
+	server.Handler().ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("save status = %d, body=%s", response.Code, response.Body.String())
+	}
+
+	aliases = getAliases()
+	if len(aliases) != 1 || aliases[0].Name != "greet" || aliases[0].Command != "printf new" {
+		t.Fatalf("aliases after save = %+v", aliases)
+	}
+
+	command := httptest.NewRecorder()
+	commandRequest := httptest.NewRequest(http.MethodPost, "/api/alias/command", strings.NewReader(`{"name":"greet"}`))
+	commandRequest.Header.Set("Content-Type", "application/json")
+	server.Handler().ServeHTTP(command, commandRequest)
+	if command.Code != http.StatusOK {
+		t.Fatalf("command status = %d, body=%s", command.Code, command.Body.String())
+	}
+	if !strings.Contains(command.Body.String(), `"data":"new"`) {
+		t.Fatalf("command did not use reloaded alias: %s", command.Body.String())
 	}
 }

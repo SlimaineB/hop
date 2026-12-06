@@ -76,7 +76,7 @@ func (s *Server) handleAliases(w http.ResponseWriter, r *http.Request) {
 	s.render(w, http.StatusOK, "aliases.html", aliasPageData{
 		Title:   "Aliases",
 		Script:  "aliases.js",
-		Aliases: buildAliasViews(s.options.Aliases),
+		Aliases: buildAliasViews(s.currentAliases()),
 	})
 }
 
@@ -84,7 +84,7 @@ func (s *Server) handleAPIAliases(w http.ResponseWriter, r *http.Request) {
 	if !onlyGET(w, r) {
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"aliases": buildAliasViews(s.options.Aliases)})
+	writeJSON(w, http.StatusOK, map[string]any{"aliases": buildAliasViews(s.currentAliases())})
 }
 
 func (s *Server) handleAPIAliasCommand(w http.ResponseWriter, r *http.Request) {
@@ -126,12 +126,22 @@ func (s *Server) handleAPIAliasCommand(w http.ResponseWriter, r *http.Request) {
 	s.streamCommand(w, r, alias.Name, alias.Command, alias.Server, timeout)
 }
 
+func (s *Server) currentAliases() []config.AliasConfig {
+	if path := strings.TrimSpace(s.options.ConfigPath); path != "" {
+		cfg, _, err := config.Load(path)
+		if err == nil && cfg != nil {
+			return cfg.Aliases
+		}
+	}
+	return s.options.Aliases
+}
+
 func (s *Server) findAlias(name string) (config.AliasConfig, bool) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return config.AliasConfig{}, false
 	}
-	for _, alias := range s.options.Aliases {
+	for _, alias := range s.currentAliases() {
 		if strings.EqualFold(alias.Name, name) {
 			return alias, true
 		}

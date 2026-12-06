@@ -194,7 +194,7 @@ func TestTemplatesRender(t *testing.T) {
 		t.Fatalf("search status = %d, body=%s", searchPage.Code, searchPage.Body.String())
 	}
 	searchBody := searchPage.Body.String()
-	for _, needle := range []string{"Search everything", "Kubernetes", "Git", "data-palette-open", "sidebar-toggle", `data-page-config="shortcuts"`} {
+	for _, needle := range []string{"Search everything", "data-palette-open", "topbar-home", `data-page-config="shortcuts"`} {
 		if !strings.Contains(searchBody, needle) {
 			t.Fatalf("search body missing %q", needle)
 		}

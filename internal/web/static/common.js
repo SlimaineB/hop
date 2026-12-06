@@ -207,96 +207,13 @@
     });
   }
 
-  const path = window.location.pathname;
-  document.querySelectorAll("[data-nav]").forEach(function (link) {
-    const href = link.getAttribute("data-nav");
-    let active = false;
-    if (href === "/") active = path === "/" || path === "/cockpit";
-    else if (href === "/dashboard") active = path === "/dashboard";
-    else if (href === "/servers") active = path === "/servers" || path.startsWith("/server");
-    else if (href === "/kubernetes") active = path === "/kubernetes" || path.startsWith("/pod");
-    else active = path === href;
-    link.classList.toggle("active", active);
-    if (active) link.setAttribute("aria-current", "page");
-  });
-
   initTabs();
 
 
   const isMac = /Mac|iPhone|iPad|iPod/.test(navigator.platform || "");
-  document.querySelectorAll(".side-kbd, .topbar-search kbd").forEach(function (element) {
+  document.querySelectorAll(".topbar-search kbd").forEach(function (element) {
     element.textContent = isMac ? "⌘K" : "Ctrl K";
   });
-
-  const sidebarToggle = document.getElementById("sidebar-toggle");
-  const sidebarOverlay = document.getElementById("sidebar-overlay");
-  const sidebarMedia = window.matchMedia ? window.matchMedia("(max-width: 860px)") : null;
-
-  function sidebarIsMobile() {
-    return sidebarMedia ? sidebarMedia.matches : window.innerWidth <= 860;
-  }
-
-  function syncSidebar() {
-    const collapsed = document.body.classList.contains("sidebar-collapsed");
-    const open = document.body.classList.contains("sidebar-open");
-    if (sidebarToggle) {
-      const expanded = sidebarIsMobile() ? open : !collapsed;
-      sidebarToggle.setAttribute("aria-expanded", expanded ? "true" : "false");
-      const label = sidebarIsMobile()
-        ? (open ? "Close navigation" : "Open navigation")
-        : (collapsed ? "Expand navigation" : "Collapse navigation");
-      sidebarToggle.setAttribute("aria-label", label);
-      sidebarToggle.setAttribute("title", label);
-    }
-    if (sidebarOverlay) {
-      sidebarOverlay.hidden = !(sidebarIsMobile() && open);
-    }
-  }
-
-  function setSidebarCollapsed(collapsed) {
-    document.body.classList.toggle("sidebar-collapsed", collapsed);
-    try { localStorage.setItem("hop-sidebar-collapsed", collapsed ? "1" : "0"); } catch (_) {}
-    syncSidebar();
-  }
-
-  if (sidebarToggle) {
-    try {
-      if (localStorage.getItem("hop-sidebar-collapsed") === "1") {
-        document.body.classList.add("sidebar-collapsed");
-      }
-    } catch (_) {}
-    sidebarToggle.addEventListener("click", function () {
-      if (sidebarIsMobile()) {
-        document.body.classList.toggle("sidebar-open");
-      } else {
-        setSidebarCollapsed(!document.body.classList.contains("sidebar-collapsed"));
-      }
-      syncSidebar();
-    });
-  }
-  if (sidebarOverlay) {
-    sidebarOverlay.addEventListener("click", function () {
-      document.body.classList.remove("sidebar-open");
-      syncSidebar();
-    });
-  }
-  document.querySelectorAll(".side-link").forEach(function (link) {
-    link.addEventListener("click", function () {
-      if (sidebarIsMobile()) {
-        document.body.classList.remove("sidebar-open");
-        syncSidebar();
-      }
-    });
-  });
-  if (sidebarMedia) {
-    const onSidebarBreakpoint = function () {
-      document.body.classList.remove("sidebar-open");
-      syncSidebar();
-    };
-    if (sidebarMedia.addEventListener) sidebarMedia.addEventListener("change", onSidebarBreakpoint);
-    else if (sidebarMedia.addListener) sidebarMedia.addListener(onSidebarBreakpoint);
-  }
-  syncSidebar();
 
   const palette = document.getElementById("palette");
   const paletteInput = document.getElementById("palette-input");
@@ -411,9 +328,22 @@
   }
 
   const footerAliasesNode = document.getElementById("footer-aliases");
-  const footerAliasLimit = 5;
+  let footerAliasItems = [];
   let footerAliases = [];
+  let footerAliasLimit = 8;
+  let footerClickTimer = null;
+  let footerResizeTimer = null;
   const footerAliasModifier = /Mac|iPhone|iPad/.test(navigator.platform || "") ? "⌥" : "Alt+";
+  const aliasEditor = {
+    dialog: null,
+    title: null,
+    note: null,
+    save: null,
+    kind: null,
+    alias: null,
+    readOnly: true,
+    saving: false
+  };
 
   function aliasIconMarkup(alias) {
     const iconValue = String(alias.icon || "");
@@ -423,9 +353,19 @@
     return '<span class="footer-alias-icon">' + escapeHTML(iconValue || (alias.kind === "link" ? "↗" : ">")) + "</span>";
   }
 
+  function footerAliasCapacity() {
+    const width = window.innerWidth || document.documentElement.clientWidth || 0;
+    if (width <= 600) return 2;
+    if (width <= 720) return 3;
+    if (width <= 940) return 5;
+    return 8;
+  }
+
   function renderFooterAliases(aliases) {
     if (!footerAliasesNode) return;
-    footerAliases = (aliases || []).slice(0, footerAliasLimit);
+    footerAliasItems = Array.isArray(aliases) ? aliases : [];
+    footerAliasLimit = footerAliasCapacity();
+    footerAliases = footerAliasItems.slice(0, footerAliasLimit);
     if (!footerAliases.length) {
       footerAliasesNode.hidden = true;
       footerAliasesNode.innerHTML = "";
@@ -436,17 +376,26 @@
       const shortcut = footerAliasModifier + (index + 1);
       const action = alias.kind === "link" ? "Open" : "Run";
       html += '<button class="footer-alias" type="button" data-footer-alias="' + index +
-        '" aria-keyshortcuts="Alt+' + (index + 1) + '" title="' + escapeHTML(action + " " + alias.name + " (" + shortcut + ")") + '">' +
+        '" aria-keyshortcuts="Alt+' + (index + 1) + '" title="' + escapeHTML(action + " " + alias.name + " (" + shortcut + ") · double-click or right-click to edit") + '">' +
         '<kbd>' + escapeHTML(shortcut) + '</kbd>' +
         aliasIconMarkup(alias) +
         '<span>' + escapeHTML(alias.name || "alias") + '</span>' +
         '</button>';
     });
-    if (aliases.length > footerAliasLimit) {
-      html += '<a class="footer-alias footer-alias-more" href="/aliases">+' + (aliases.length - footerAliasLimit) + '</a>';
+    if (footerAliasItems.length > footerAliasLimit) {
+      html += '<a class="footer-alias footer-alias-more" href="/aliases">+' + (footerAliasItems.length - footerAliasLimit) + '</a>';
     }
     footerAliasesNode.innerHTML = html;
     footerAliasesNode.hidden = false;
+  }
+
+  function refreshFooterAliases() {
+    paletteAliasesLoaded = false;
+    paletteAliasesPromise = null;
+    return loadPaletteAliases().then(function (aliases) {
+      renderFooterAliases(aliases);
+      return aliases;
+    });
   }
 
   function activateFooterAlias(alias) {
@@ -462,12 +411,230 @@
     window.location.assign("/aliases" + (name ? "?run=" + encodeURIComponent(name) : ""));
   }
 
+  function aliasEditField(key) {
+    return aliasEditor.dialog ? aliasEditor.dialog.querySelector('[data-alias-edit="' + key + '"]') : null;
+  }
+
+  function syncAliasEditorKind() {
+    if (!aliasEditor.dialog || !aliasEditor.kind) return;
+    const kind = aliasEditor.kind.value;
+    aliasEditor.dialog.querySelectorAll("[data-alias-kind]").forEach(function (node) {
+      node.hidden = node.getAttribute("data-alias-kind") !== kind;
+    });
+  }
+
+  function ensureAliasEditor() {
+    if (aliasEditor.dialog) return aliasEditor.dialog;
+    const dialog = document.createElement("dialog");
+    dialog.className = "alias-edit-dialog";
+    dialog.id = "alias-edit-dialog";
+    dialog.innerHTML = '<form class="alias-edit-form">' +
+      '<header class="alias-edit-head">' +
+        '<div><span class="section-kicker">footer alias</span><h2>Edit alias</h2></div>' +
+        '<button class="ghost small" type="button" data-alias-edit-close aria-label="Close alias editor">Close</button>' +
+      '</header>' +
+      '<div class="alias-edit-grid">' +
+        '<label><span>Name</span><input data-alias-edit="name" readonly></label>' +
+        '<label><span>Type</span><select data-alias-edit="kind"><option value="link">Link</option><option value="command">Command</option></select></label>' +
+        '<label class="alias-edit-wide" data-alias-kind="link"><span>URL</span><input data-alias-edit="url" placeholder="https://example.com" autocomplete="off"></label>' +
+        '<label class="alias-edit-wide" data-alias-kind="command"><span>Command</span><input data-alias-edit="command" placeholder="systemctl restart checkout-api" autocomplete="off"></label>' +
+        '<label><span>Icon</span><input data-alias-edit="icon" placeholder="📊 or https://example.com/icon.svg" autocomplete="off"></label>' +
+        '<label><span>Keywords</span><input data-alias-edit="keywords" placeholder="metrics, dashboards" autocomplete="off"></label>' +
+        '<label class="alias-edit-wide"><span>Description</span><input data-alias-edit="description" placeholder="What this alias does" autocomplete="off"></label>' +
+        '<label data-alias-kind="command"><span>Server</span><input data-alias-edit="server" placeholder="local or VM name" autocomplete="off"></label>' +
+        '<label data-alias-kind="command"><span>Timeout</span><input data-alias-edit="timeout" placeholder="5m" autocomplete="off"></label>' +
+        '<label class="alias-edit-check" data-alias-kind="command"><input type="checkbox" data-alias-edit="confirm"><span>Ask before running</span></label>' +
+      '</div>' +
+      '<p class="alias-edit-note" data-alias-edit-note></p>' +
+      '<footer class="alias-edit-foot">' +
+        '<button class="ghost" type="button" data-alias-edit-close>Cancel</button>' +
+        '<button class="primary" type="submit" data-alias-edit-save>Save</button>' +
+      '</footer>' +
+      '</form>';
+    document.body.appendChild(dialog);
+    aliasEditor.dialog = dialog;
+    aliasEditor.title = dialog.querySelector("h2");
+    aliasEditor.note = dialog.querySelector("[data-alias-edit-note]");
+    aliasEditor.save = dialog.querySelector("[data-alias-edit-save]");
+    aliasEditor.kind = dialog.querySelector('[data-alias-edit="kind"]');
+    dialog.querySelectorAll("[data-alias-edit-close]").forEach(function (button) {
+      button.addEventListener("click", function () { dialog.close(); });
+    });
+    aliasEditor.kind.addEventListener("change", syncAliasEditorKind);
+    dialog.querySelector("form").addEventListener("submit", function (event) {
+      event.preventDefault();
+      saveAliasEditor();
+    });
+    dialog.addEventListener("close", function () {
+      aliasEditor.alias = null;
+      aliasEditor.saving = false;
+    });
+    return dialog;
+  }
+
+  function setAliasEditorValue(key, value) {
+    const input = aliasEditField(key);
+    if (!input) return;
+    if (input.type === "checkbox") input.checked = Boolean(value);
+    else input.value = value == null ? "" : String(value);
+  }
+
+  async function openAliasEditor(alias) {
+    if (!alias) return;
+    const dialog = ensureAliasEditor();
+    aliasEditor.alias = alias;
+    let view = null;
+    let loadError = "";
+    try {
+      const response = await fetch("/api/config/visual", { headers: { Accept: "application/json" } });
+      const payload = await response.json().catch(function () { return {}; });
+      if (!response.ok) throw new Error(payload.error || "config request failed (" + response.status + ")");
+      view = payload;
+    } catch (error) {
+      loadError = error.message || "config request failed";
+    }
+    const sections = (view && Array.isArray(view.sections)) ? view.sections : [];
+    const section = sections.find(function (item) { return item.id === "aliases"; });
+    const item = section && Array.isArray(section.items)
+      ? section.items.find(function (candidate) { return String(candidate.name || "").toLowerCase() === String(alias.name || "").toLowerCase(); })
+      : null;
+    const source = item || {
+      name: alias.name,
+      icon: alias.icon,
+      url: alias.url,
+      command: alias.command,
+      description: alias.description,
+      keywords: alias.keywords,
+      server: alias.server,
+      confirm: alias.confirm,
+      timeout: alias.timeout
+    };
+    aliasEditor.readOnly = !view || Boolean(view.read_only);
+    aliasEditor.title.textContent = "Edit " + (alias.name || "alias");
+    setAliasEditorValue("name", source.name || alias.name || "");
+    setAliasEditorValue("icon", source.icon || "");
+    setAliasEditorValue("url", source.url || "");
+    setAliasEditorValue("command", source.command || "");
+    setAliasEditorValue("description", source.description || "");
+    setAliasEditorValue("keywords", Array.isArray(source.keywords) ? source.keywords.join(", ") : (source.keywords || ""));
+    setAliasEditorValue("server", source.server || "");
+    setAliasEditorValue("timeout", source.timeout || "");
+    setAliasEditorValue("confirm", source.confirm === true);
+    let kind = alias.kind === "link" ? "link" : "command";
+    if (source.url && !source.command) kind = "link";
+    if (source.command && !source.url) kind = "command";
+    aliasEditor.kind.value = kind;
+    dialog.querySelectorAll("input, select").forEach(function (input) {
+      input.disabled = aliasEditor.readOnly;
+    });
+    const nameInput = aliasEditField("name");
+    if (nameInput) nameInput.readOnly = true;
+    aliasEditor.save.disabled = aliasEditor.readOnly;
+    aliasEditor.save.textContent = "Save";
+    aliasEditor.note.textContent = aliasEditor.readOnly
+      ? (loadError ? "Could not load editable config: " + loadError : "Read-only or demo config. Start hop web with a writable config to edit aliases.")
+      : "Changes are written to the hop config and reflected in the footer immediately.";
+    syncAliasEditorKind();
+    if (!dialog.open) dialog.showModal();
+    const focus = aliasEditor.readOnly ? dialog.querySelector("[data-alias-edit-close]") : (kind === "link" ? aliasEditField("url") : aliasEditField("command"));
+    if (focus) focus.focus();
+  }
+
+  async function saveAliasEditor() {
+    if (!aliasEditor.alias || aliasEditor.readOnly || aliasEditor.saving) return;
+    const name = (aliasEditField("name") && aliasEditField("name").value || "").trim();
+    const kind = aliasEditor.kind.value;
+    const url = (aliasEditField("url") && aliasEditField("url").value || "").trim();
+    const command = (aliasEditField("command") && aliasEditField("command").value || "").trim();
+    if (!name) {
+      toast("Alias name is required", true);
+      return;
+    }
+    if (kind === "link" && !url) {
+      toast("URL is required for a link alias", true);
+      return;
+    }
+    if (kind === "command" && !command) {
+      toast("Command is required for a command alias", true);
+      return;
+    }
+    const keywords = (aliasEditField("keywords") && aliasEditField("keywords").value || "")
+      .split(",")
+      .map(function (item) { return item.trim(); })
+      .filter(Boolean);
+    const item = {
+      name: name,
+      icon: (aliasEditField("icon") && aliasEditField("icon").value || "").trim(),
+      url: kind === "link" ? url : "",
+      command: kind === "command" ? command : "",
+      description: (aliasEditField("description") && aliasEditField("description").value || "").trim(),
+      keywords: keywords,
+      server: kind === "command" ? (aliasEditField("server") && aliasEditField("server").value || "").trim() : "",
+      confirm: kind === "command" && Boolean(aliasEditField("confirm") && aliasEditField("confirm").checked),
+      timeout: kind === "command" ? (aliasEditField("timeout") && aliasEditField("timeout").value || "").trim() : ""
+    };
+    aliasEditor.saving = true;
+    aliasEditor.save.disabled = true;
+    aliasEditor.save.textContent = "Saving…";
+    try {
+      const response = await fetch("/api/config/visual", {
+        method: "POST",
+        headers: { Accept: "application/json", "Content-Type": "application/json" },
+        body: JSON.stringify({ section: "aliases", item: item })
+      });
+      const payload = await response.json().catch(function () { return {}; });
+      if (!response.ok) throw new Error(payload.error || "save failed");
+      await refreshFooterAliases();
+      aliasEditor.dialog.close();
+      toast("Alias saved");
+    } catch (error) {
+      aliasEditor.note.textContent = error.message || "save failed";
+      toast(error.message || "save failed", true);
+    } finally {
+      aliasEditor.saving = false;
+      aliasEditor.save.disabled = aliasEditor.readOnly;
+      aliasEditor.save.textContent = "Save";
+    }
+  }
+
   if (footerAliasesNode) {
     footerAliasesNode.addEventListener("click", function (event) {
       const button = event.target.closest("[data-footer-alias]");
       if (!button) return;
       event.preventDefault();
-      activateFooterAlias(footerAliases[Number(button.getAttribute("data-footer-alias"))]);
+      if (footerClickTimer) clearTimeout(footerClickTimer);
+      const index = Number(button.getAttribute("data-footer-alias"));
+      footerClickTimer = setTimeout(function () {
+        footerClickTimer = null;
+        activateFooterAlias(footerAliases[index]);
+      }, 250);
+    });
+    footerAliasesNode.addEventListener("dblclick", function (event) {
+      const button = event.target.closest("[data-footer-alias]");
+      if (!button) return;
+      event.preventDefault();
+      if (footerClickTimer) {
+        clearTimeout(footerClickTimer);
+        footerClickTimer = null;
+      }
+      openAliasEditor(footerAliases[Number(button.getAttribute("data-footer-alias"))]);
+    });
+    footerAliasesNode.addEventListener("contextmenu", function (event) {
+      const button = event.target.closest("[data-footer-alias]");
+      if (!button) return;
+      event.preventDefault();
+      if (footerClickTimer) {
+        clearTimeout(footerClickTimer);
+        footerClickTimer = null;
+      }
+      openAliasEditor(footerAliases[Number(button.getAttribute("data-footer-alias"))]);
+    });
+    window.addEventListener("resize", function () {
+      if (footerResizeTimer) clearTimeout(footerResizeTimer);
+      footerResizeTimer = setTimeout(function () {
+        footerResizeTimer = null;
+        if (footerAliasItems.length) renderFooterAliases(footerAliasItems);
+      }, 150);
     });
     loadPaletteAliases().then(renderFooterAliases);
   }
@@ -512,8 +679,6 @@
 
   function openPalette() {
     if (!palette) return;
-    document.body.classList.remove("sidebar-open");
-    syncSidebar();
     palette.hidden = false;
     document.body.classList.add("palette-open");
     if (paletteInput) {
@@ -672,11 +837,6 @@
     if (event.key === "Escape") {
       if (palette && !palette.hidden) {
         closePalette();
-        return;
-      }
-      if (document.body.classList.contains("sidebar-open")) {
-        document.body.classList.remove("sidebar-open");
-        syncSidebar();
       }
     }
   });

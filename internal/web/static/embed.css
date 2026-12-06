@@ -12,8 +12,6 @@ html.embed-mode body {
 html.embed-mode body::before,
 html.embed-mode .ambient,
 html.embed-mode .topbar,
-html.embed-mode .sidebar,
-html.embed-mode .sidebar-overlay,
 html.embed-mode .footer,
 html.embed-mode .palette,
 html.embed-mode .palette-scrim {

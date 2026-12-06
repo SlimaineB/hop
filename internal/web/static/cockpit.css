@@ -2266,7 +2266,7 @@
 }
 
 .cx-footer-right .footer-aliases {
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
 }
 
 @media (max-width: 940px) {
