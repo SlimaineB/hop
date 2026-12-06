@@ -1,0 +1,38 @@
+{{define "doctor.html"}}
+{{template "head" .}}
+<section class="dash-topline">
+  <div class="dash-heading">
+    <p class="eyebrow">onboarding · health</p>
+    <h1>hop <span>doctor</span></h1>
+  </div>
+  <div class="dash-hero-actions">
+    <div class="dash-actions">
+      <button id="doctor-offline" class="ghost" type="button">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-2.6-6.4"></path><path d="M21 3v6h-6"></path></svg>
+        Recheck config
+      </button>
+      <button id="doctor-online" class="ghost" type="button">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"></circle><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"></path></svg>
+        Test online
+      </button>
+    </div>
+  </div>
+</section>
+
+<section class="kpi-grid" aria-label="Doctor summary">
+  <article class="kpi"><span class="kpi-label">OK</span><span class="kpi-value" data-doctor-kpi="ok">—</span><span class="kpi-sub">checks passed</span></article>
+  <article class="kpi kpi-warn"><span class="kpi-label">Warning</span><span class="kpi-value" data-doctor-kpi="warnings">—</span><span class="kpi-sub">needs a look</span></article>
+  <article class="kpi"><span class="kpi-label">Error</span><span class="kpi-value" data-doctor-kpi="errors">—</span><span class="kpi-sub">broken config</span></article>
+  <article class="kpi"><span class="kpi-label">Skipped</span><span class="kpi-value" data-doctor-kpi="skipped">—</span><span class="kpi-sub">not configured</span></article>
+</section>
+
+<section class="dash-panel">
+  <div class="dash-section-head">
+    <div><span class="section-kicker">diagnosis</span><h2>Configuration &amp; integrations</h2></div>
+    <span class="dash-updated" id="doctor-mode">offline</span>
+  </div>
+  <div id="doctor-list" class="issue-list"><div class="dash-loading">Checking your setup…</div></div>
+</section>
+<section class="dash-errors" id="doctor-errors" hidden></section>
+{{template "foot" .}}
+{{end}}

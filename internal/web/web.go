@@ -180,6 +180,8 @@ func (s *Server) routes() {
 
 	s.mux.HandleFunc("/", s.handleCockpit)
 	s.mux.HandleFunc("/dashboard", s.handleDashboard)
+	s.mux.HandleFunc("/attention", s.handleAttention)
+	s.mux.HandleFunc("/doctor", s.handleDoctor)
 	s.mux.HandleFunc("/aliases", s.handleAliases)
 	s.mux.HandleFunc("/cockpit", s.handleCockpit)
 	s.mux.HandleFunc("/config", s.handleConfig)
@@ -208,6 +210,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/config/test", s.handleAPIConfigTest)
 	s.mux.HandleFunc("/api/config/imports", s.handleAPIConfigImports)
 	s.mux.HandleFunc("/api/dashboard", s.handleAPIDashboard)
+	s.mux.HandleFunc("/api/attention", s.handleAPIAttention)
+	s.mux.HandleFunc("/api/doctor", s.handleAPIDoctor)
 	s.mux.HandleFunc("/api/dashboard/servers", s.handleAPIDashboardServers)
 	s.mux.HandleFunc("/api/diagnostics/apps", s.handleAPIDiagnosticsApps)
 	s.mux.HandleFunc("/api/diagnostics/app/logs", s.handleAPIDiagnosticsAppLog)

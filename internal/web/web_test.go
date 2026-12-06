@@ -15,9 +15,11 @@ import (
 
 	"github.com/SlimaineB/hop/internal/actions"
 	"github.com/SlimaineB/hop/internal/app"
+	"github.com/SlimaineB/hop/internal/attention"
 	"github.com/SlimaineB/hop/internal/config"
 	"github.com/SlimaineB/hop/internal/dashboard"
 	"github.com/SlimaineB/hop/internal/diag"
+	"github.com/SlimaineB/hop/internal/doctor"
 	"github.com/SlimaineB/hop/internal/kube"
 	"github.com/SlimaineB/hop/internal/plugin"
 	"github.com/SlimaineB/hop/internal/plugins"
@@ -378,6 +380,63 @@ func TestDashboardEndpoint(t *testing.T) {
 	}
 	if overview.Totals.Pods != 1 || len(overview.Groups["env"]) != 1 {
 		t.Fatalf("overview = %+v", overview)
+	}
+}
+
+func TestDoctorPageAndEndpoint(t *testing.T) {
+	cfg := &config.Config{Sources: config.Sources{Disabled: []string{"pods", "servers", "repos", "containers", "files", "s3", "tickets"}}}
+	server, err := New(&fakeBackend{}, Options{Config: cfg})
+	if err != nil {
+		t.Fatalf("new server: %v", err)
+	}
+	page := httptest.NewRecorder()
+	server.Handler().ServeHTTP(page, httptest.NewRequest(http.MethodGet, "/doctor", nil))
+	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), "doctor.js") {
+		t.Fatalf("page status = %d, body=%s", page.Code, page.Body.String())
+	}
+	response := httptest.NewRecorder()
+	server.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/doctor", nil))
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, body=%s", response.Code, response.Body.String())
+	}
+	var report doctor.Report
+	if err := json.NewDecoder(response.Body).Decode(&report); err != nil {
+		t.Fatal(err)
+	}
+	if report.Errors != 0 || len(report.Checks) == 0 {
+		t.Fatalf("report = %+v", report)
+	}
+}
+
+func TestAttentionPageAndEndpoint(t *testing.T) {
+	pods := &fakeDashboardPods{snapshot: &app.Snapshot{Pods: []kube.Pod{
+		{Context: "prod", Namespace: "apps", Name: "api-1", Phase: "Running", Ready: false, Restarts: 2, Env: "prod", Labels: map[string]string{"app": "api"}},
+	}}}
+	server, err := New(&fakeBackend{}, Options{
+		Dashboard: dashboard.New(pods, nil, &config.Config{}),
+	})
+	if err != nil {
+		t.Fatalf("new server: %v", err)
+	}
+	page := httptest.NewRecorder()
+	server.Handler().ServeHTTP(page, httptest.NewRequest(http.MethodGet, "/attention", nil))
+	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), "attention.js") {
+		t.Fatalf("page status = %d, body=%s", page.Code, page.Body.String())
+	}
+	response := httptest.NewRecorder()
+	server.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/attention", nil))
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, body=%s", response.Code, response.Body.String())
+	}
+	var view attention.View
+	if err := json.NewDecoder(response.Body).Decode(&view); err != nil {
+		t.Fatal(err)
+	}
+	if view.Summary.Total != 1 || view.Summary.Pods != 1 || len(view.Items) != 1 {
+		t.Fatalf("view = %+v", view)
+	}
+	if view.Items[0].Kind != "pod" || view.Items[0].Severity != attention.SeverityCritical {
+		t.Fatalf("item = %+v", view.Items[0])
 	}
 }
 

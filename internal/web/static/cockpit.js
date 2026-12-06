@@ -10,6 +10,8 @@
 
   const ROUTES = [
     { match: /^\/dashboard$|^\/$/, view: "overview", label: "Monitoring" },
+    { match: /^\/attention$/, view: "attention", label: "Attention" },
+    { match: /^\/doctor$/, view: "doctor", label: "Doctor" },
     { match: /^\/kubernetes$|^\/pod$|^\/pods$/, view: "kubernetes", label: "Kubernetes" },
     { match: /^\/git$/, view: "repos", label: "Git" },
     { match: /^\/images$/, view: "packages", label: "Images" },
@@ -31,6 +33,8 @@
     { key: "tickets", title: "Tickets", short: "TI", side: "dev", view: "tickets", href: "/tickets?embed=1", description: "Search, open and create tickets" },
     { key: "config", title: "Config", short: "CF", side: "dev", view: "config", href: "/config?embed=1", description: "Edit contexts, providers and sources" },
     { key: "overview", title: "Monitoring", short: "MO", side: "ops", view: "overview", href: "/dashboard?embed=1", description: "Fleet health, activity and attention" },
+    { key: "attention", title: "Attention", short: "AT", side: "ops", view: "attention", href: "/attention?embed=1", description: "Unified triage across pods, apps and servers" },
+    { key: "doctor", title: "Doctor", short: "DR", side: "dev", view: "doctor", href: "/doctor?embed=1", description: "Check config and integrations" },
     { key: "servers", title: "Servers", short: "SV", side: "ops", view: "servers", href: "/servers?embed=1", description: "Inspect VMs and remote hosts" },
     { key: "connections", title: "Connections", short: "CN", side: "ops", view: "connections", href: "/connections?embed=1", description: "Manage reusable SSH targets and credentials" },
     { key: "files", title: "Files", short: "FL", side: "ops", view: "files", href: "/files?embed=1", description: "Browse and copy files, buckets and VMs" },

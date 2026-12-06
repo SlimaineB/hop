@@ -1,0 +1,52 @@
+{{define "attention.html"}}
+{{template "head" .}}
+<section class="dash-topline">
+  <div class="dash-heading">
+    <p class="eyebrow">unified triage</p>
+    <h1>Needs <span>attention</span></h1>
+  </div>
+  <div class="dash-hero-actions">
+    <div class="dash-actions">
+      <button id="attention-refresh" class="ghost" type="button">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-2.6-6.4"></path><path d="M21 3v6h-6"></path></svg>
+        Refresh
+      </button>
+      <button id="attention-live" class="ghost live-btn on" type="button" aria-pressed="true" title="Refresh every 30 seconds">
+        <span class="live-dot" aria-hidden="true"></span>
+        Live
+      </button>
+    </div>
+  </div>
+</section>
+
+<section class="kpi-grid" aria-label="Attention summary">
+  <article class="kpi"><span class="kpi-label">Total</span><span class="kpi-value" data-attention-kpi="total">—</span><span class="kpi-sub">open signals</span></article>
+  <article class="kpi kpi-warn"><span class="kpi-label">Critical</span><span class="kpi-value" data-attention-kpi="critical">—</span><span class="kpi-sub">act now</span></article>
+  <article class="kpi"><span class="kpi-label">Warning</span><span class="kpi-value" data-attention-kpi="warning">—</span><span class="kpi-sub">watch</span></article>
+  <article class="kpi"><span class="kpi-label">Pods</span><span class="kpi-value" data-attention-kpi="pods">—</span><span class="kpi-sub">kubernetes</span></article>
+  <article class="kpi"><span class="kpi-label">Apps</span><span class="kpi-value" data-attention-kpi="apps">—</span><span class="kpi-sub">probes</span></article>
+  <article class="kpi"><span class="kpi-label">Servers</span><span class="kpi-value" data-attention-kpi="servers">—</span><span class="kpi-sub">checks</span></article>
+</section>
+
+<section class="dash-toolbar">
+  <div class="diag-filters" id="attention-filters" role="group" aria-label="Filter attention">
+    <button type="button" class="diag-filter active" data-filter="all">All <b data-filter-count="all">0</b></button>
+    <button type="button" class="diag-filter" data-filter="critical">Critical <b data-filter-count="critical">0</b></button>
+    <button type="button" class="diag-filter" data-filter="warning">Warning <b data-filter-count="warning">0</b></button>
+    <button type="button" class="diag-filter" data-filter="pod">Pods <b data-filter-count="pod">0</b></button>
+    <button type="button" class="diag-filter" data-filter="app">Apps <b data-filter-count="app">0</b></button>
+    <button type="button" class="diag-filter" data-filter="server">Servers <b data-filter-count="server">0</b></button>
+  </div>
+  <span class="dash-updated" id="attention-updated">waiting for data…</span>
+</section>
+
+<section class="dash-panel">
+  <div class="dash-section-head">
+    <div><span class="section-kicker">priority queue</span><h2>What needs action</h2></div>
+    <span class="section-count" id="attention-count">—</span>
+  </div>
+  <div id="attention-list" class="issue-list"><div class="dash-loading">Collecting pods, apps and servers…</div></div>
+</section>
+<section class="dash-errors" id="attention-errors" hidden></section>
+{{template "foot" .}}
+{{end}}

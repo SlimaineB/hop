@@ -42,6 +42,8 @@ No daemon, no fzf, no copy-pasting pod names, SSH hosts, or ticket keys.
 | VM inventory | Discovers `~/.ssh/config` hosts, `servers` entries and live cloud VMs (EC2) |
 | VM checks | HTTP metrics/health, ping, TCP ports, uptime, load, memory, disk, failed units |
 | Diagnostics | Deterministic pod, VM and app findings with parallel custom probes |
+| Attention queue | Unified triage across unhealthy pods, apps and servers with severity, age and direct actions |
+| Doctor | `hop doctor` validates config, kubeconfigs, SSH, Git, containers, files, S3, providers and app probes; `--online` tests live connectivity and permissions |
 | SSH | Copy the SSH command or open an interactive session |
 | Pod topology | Ingress, Service, EndpointSlice, Pod, owner chain, PVC, Node |
 | Browser shortcuts | `hop link jira` opens configured links by keyword |
@@ -147,6 +149,8 @@ hop diag app checkout-api
 hop app checkout-api
 hop app --json
 hop diag pod payments-api --json
+hop doctor             # offline config and integration checks
+hop doctor --online    # also test clusters, SSH, containers, S3, providers and apps
 
 # Non-interactive output
 hop pod api ns:apps 12h 14h --plain
@@ -357,7 +361,17 @@ Each report has a verdict (`critical`, `warning`, `info`), a summary and sorted
 findings with evidence and a suggested next step. By default `hop diag pod`
 requires a unique match; use `--first` to diagnose the top result. The web UI
 shows the same reports in the pod **Diagnosis** tab, as a card on the server
-page, and on `/diagnostics` for applications.
+page, and on `/diagnostics` for applications. `/attention` merges those reports
+with unhealthy pods and server checks into one triage queue.
+
+`hop doctor` is the onboarding and support check. Without flags it stays
+offline: it validates the config path, kubeconfigs and contexts, SSH inventory,
+git roots, container binaries, file sources, S3 profiles, issue providers,
+diagnostic definitions and app probes. `--online` additionally lists one pod per
+Kubernetes context, checks SSH reachability and failed units, queries
+Docker/Podman, lists S3 buckets, searches each ticket provider and runs app
+probes. Each check prints `OK`, `WARN`, `ERR` or `SKIP`, a hint, and the command
+exits non-zero only when a check reports an error.
 
 ### Application probes
 
@@ -1265,6 +1279,11 @@ The UI is split by domain instead of forcing every object type into one search:
   memory from metrics-server, grouping by
   environment/application/cluster/namespace, per-group health, node capacity,
   and a triage list;
+- `/attention` is the unified triage queue across pods, application probes and
+  server checks, ordered by severity with filters, age, source and direct links;
+- `/doctor` runs the same checks as `hop doctor`, with an offline summary and a
+  **Test online** action for live cluster, SSH, container, S3, provider and app
+  probes;
 - `/config` is the general config studio: inspect/edit the hop YAML config
   directory (one file per domain), see a section inventory, validate before
   writing, reject stale saves, and create a missing config safely. Its Visual
@@ -1308,6 +1327,8 @@ The main APIs are:
 
 - `/api/dashboard` for the Kubernetes overview (`?refresh=1` bypasses caches);
 - `/api/dashboard/servers` for asynchronous server checks;
+- `/api/attention` for the unified triage queue;
+- `/api/doctor` (`?online=1`) for configuration and integration checks;
 - `/api/diagnostics/apps` for application probe reports;
 - `/api/config` (`GET`/`POST`) for reading and safely saving the local config YAML;
 - `/api/config/visual` for the per-page and general visual config sections;
@@ -1376,6 +1397,7 @@ PVC, Node); click any node for facts and a copyable `kubectl` command.
 | `hop diag vm NAME` | Diagnose a VM/server, alias `diag server` |
 | `hop diag apps` | Live app-probe TUI in a terminal, table with `--table`, aliases `diag applications` |
 | `hop diag app NAME` | Diagnose one app; `--tui` opens the live TUI |
+| `hop doctor` | Check config, kubeconfigs, SSH, Git, containers, files, S3, providers and app probes; `--online` also tests live connectivity |
 | `hop app [NAME]` | App status and live probe TUI; `--table`, `--json`, `--link NAME [--open]`, alias `apps` |
 | `hop link [keywords...]` | Open a browser shortcut; TUI with no terms, alias `links` |
 | `hop alias [terms...]` | Run or open the best configured alias; `--list`, `--print`, `--json` |
@@ -2045,6 +2067,8 @@ internal/kube         kubeconfig, contexts, pods, nodes, client-go
 internal/search       tag and time parsing, fuzzy engine
 internal/app          snapshots, cache, ranking, orchestration
 internal/dashboard    Kubernetes overview, metrics, grouping, server checks
+internal/attention    unified triage across pods, apps and servers
+internal/doctor       config and integration checks shared by CLI and web
 internal/tui          Bubble Tea
 internal/servers      SSH config, VM inventory, EC2 discovery, checks
 internal/diag         shared diagnostic report, pod/VM/app rules and probes

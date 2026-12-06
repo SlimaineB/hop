@@ -117,6 +117,7 @@ Prefer the explicit categories when possible:
   hop diag vm NAME      diagnose a VM/server
   hop diag apps         live app-probe TUI in a terminal, table with --table
   hop diag app NAME     diagnose one configured application
+  hop doctor [--online] check config and enabled integrations
   hop app [NAME]        status, links and version for configured applications
   hop file [SOURCE[:PATH]]  browse local, SSH or S3 files; ls/cat/cp/serve
   hop s3 [SOURCE[:BUCKET]]  list S3 buckets; ls/cat/cp/serve
@@ -228,6 +229,7 @@ Examples:
 		a.newDepsCommand(),
 		a.newPodCommand(),
 		a.newDiagCommand(),
+		a.newDoctorCommand(),
 		a.newAppCommand(),
 		a.newFileCommand(),
 		a.newS3Command(),

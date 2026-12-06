@@ -2521,6 +2521,12 @@ a.card-title:hover {
   letter-spacing: -0.02em;
 }
 
+.dash-section-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
 .dash-section-head .section-kicker {
   margin-bottom: 2px;
 }
@@ -2739,7 +2745,8 @@ a.card-title:hover {
 .node-dot.warn { background: var(--warn); box-shadow: 0 0 0 4px rgba(251, 191, 36, 0.1); }
 .issue-dot.err,
 .node-dot.err { background: var(--err); box-shadow: 0 0 0 4px rgba(251, 113, 133, 0.1); }
-.node-dot.ok { background: var(--ok); }
+.issue-dot.ok,
+.node-dot.ok { background: var(--ok); box-shadow: 0 0 0 4px rgba(52, 211, 153, 0.1); }
 
 .issue-main {
   display: flex;
