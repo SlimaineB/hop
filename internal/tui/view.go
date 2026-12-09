@@ -966,6 +966,11 @@ func (m Model) previewMetricLines(width int) []string {
 	if stats.Disk.CapacityBytes > 0 {
 		lines = append(lines, resourceLine("DISK", fmtBytes(int64(stats.Disk.UsedBytes)), int64(stats.Disk.UsedBytes), int64(stats.Disk.CapacityBytes), " ephemeral", fmtBytes, width))
 	}
+	if hit.Pod.CPURequest > 0 || hit.Pod.CPULimit > 0 || hit.Pod.MemoryRequest > 0 || hit.Pod.MemoryLimit > 0 {
+		lines = append(lines, styleMuted.Render(clip(fmt.Sprintf("  req/lim %s/%s cpu · %s/%s ram",
+			fmtCPU(hit.Pod.CPURequest), fmtCPU(hit.Pod.CPULimit),
+			fmtBytes(hit.Pod.MemoryRequest), fmtBytes(hit.Pod.MemoryLimit)), width)))
+	}
 	if stats.Network.RxBytes > 0 || stats.Network.TxBytes > 0 || m.statsRxRate > 0 || m.statsTxRate > 0 {
 		lines = append(lines, styleMuted.Render(clip(fmt.Sprintf("  NET  ↓ %s  ↑ %s  ·  total ↓ %s ↑ %s",
 			fmtRate(m.statsRxRate), fmtRate(m.statsTxRate),

@@ -121,6 +121,8 @@ func New(backend Backend, options Options) (*Server, error) {
 		"keys":             sortedKeys,
 		"truncate":         truncate,
 		"fmtBytes":         servers.FormatBytes,
+		"fmtCPU":           formatCPU,
+		"fmtMem":           formatMem,
 		"httpClass":        httpClass,
 		"httpText":         httpText,
 		"machineClass":     machineClass,
@@ -549,6 +551,20 @@ func formatTime(t time.Time) string {
 		return "—"
 	}
 	return t.Local().Format("2006-01-02 15:04:05")
+}
+
+func formatCPU(milli int64) string {
+	if milli >= 1000 {
+		return fmt.Sprintf("%.2fc", float64(milli)/1000)
+	}
+	return fmt.Sprintf("%dm", milli)
+}
+
+func formatMem(value int64) string {
+	if value <= 0 {
+		return "—"
+	}
+	return servers.FormatBytes(uint64(value))
 }
 
 func rangeLabel(rng *search.TimeRange) string {

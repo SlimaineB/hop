@@ -127,6 +127,22 @@ func TestViewMetricsAndLogs(t *testing.T) {
 	}
 }
 
+func TestPreviewMetricLinesShowRequestAndLimit(t *testing.T) {
+	pod := kube.Pod{
+		Context: "prod-eu", Namespace: "apps", Name: "api-123",
+		Phase: "Running", Ready: true, Node: "node-1",
+		CPURequest: 250, CPULimit: 1000,
+		MemoryRequest: 256 << 20, MemoryLimit: 512 << 20,
+	}
+	model := New(Options{})
+	model.hits = []app.HitView{{Hit: search.Hit{Score: 0.9}, Pod: pod}}
+	model.stats = &kube.PodStats{Source: "kubelet", FetchedAt: time.Now(), CPU: 500, Memory: 1 << 20}
+	lines := strings.Join(model.previewMetricLines(100), "\n")
+	if !strings.Contains(lines, "req/lim 250m/1.00c cpu · 256.0 MiB/512.0 MiB ram") {
+		t.Fatalf("preview metrics missing request/limit line: %q", lines)
+	}
+}
+
 func TestPodSignalsShowFailure(t *testing.T) {
 	model := New(Options{})
 	pod := kube.Pod{

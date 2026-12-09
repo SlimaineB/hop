@@ -180,6 +180,25 @@
     return (value / 60000).toFixed(1) + "min";
   }
 
+  function fmtCPU(value) {
+    const millis = Number(value || 0);
+    if (millis >= 1000) return (millis / 1000).toFixed(2) + "c";
+    return Math.round(millis) + "m";
+  }
+
+  function fmtBytes(value) {
+    const bytes = Number(value || 0);
+    if (bytes <= 0) return "0 B";
+    const units = ["B", "KiB", "MiB", "GiB", "TiB", "PiB"];
+    let size = bytes;
+    let unit = 0;
+    while (size >= 1024 && unit < units.length - 1) {
+      size /= 1024;
+      unit++;
+    }
+    return (size >= 100 ? size.toFixed(0) : size >= 10 ? size.toFixed(1) : size.toFixed(2)) + " " + units[unit];
+  }
+
   function shellQuote(value) {
     const text = String(value == null ? "" : value);
     if (text === "") return "''";
@@ -849,6 +868,8 @@
     fmtNum: fmtNum,
     fmtAge: fmtAge,
     fmtDuration: fmtDuration,
+    fmtCPU: fmtCPU,
+    fmtBytes: fmtBytes,
     shellQuote: shellQuote
   };
 })();

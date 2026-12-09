@@ -935,6 +935,16 @@
       " get pod " + helpers.shellQuote(pod.name) + " -o yaml";
   }
 
+  function podResources(pod) {
+    const cpuReq = Number(pod.cpu_request_millicores || 0);
+    const cpuLim = Number(pod.cpu_limit_millicores || 0);
+    const memReq = Number(pod.memory_request_bytes || 0);
+    const memLim = Number(pod.memory_limit_bytes || 0);
+    if (!cpuReq && !cpuLim && !memReq && !memLim) return "";
+    return helpers.fmtCPU(cpuReq) + "/" + helpers.fmtCPU(cpuLim) + "c · " +
+      helpers.fmtBytes(memReq) + "/" + helpers.fmtBytes(memLim);
+  }
+
   function podDetailURL(pod, query) {
     return "/pod?context=" + encodeURIComponent(pod.context) +
       "&namespace=" + encodeURIComponent(pod.namespace) +
@@ -947,7 +957,7 @@
     let html = '<div class="table-wrap"><table class="table"><thead><tr>' +
       "<th>Score</th><th>Pod</th><th>Context</th>" +
       '<th class="hide-sm">Namespace</th><th>Status</th>' +
-      '<th class="hide-sm">Node</th><th class="hide-sm">Restarts</th><th class="hide-sm">Age</th><th></th>' +
+      '<th class="hide-sm">Node</th><th class="hide-sm">Resources</th><th class="hide-sm">Restarts</th><th class="hide-sm">Age</th><th></th>' +
       "</tr></thead><tbody>";
     items.forEach(function (item) {
       const payload = item.payload || {};
@@ -983,6 +993,7 @@
         '<td><span class="status status-' + statusClass + '"><span class="dot"></span>' +
         h(statusText) + "</span></td>" +
         '<td class="hide-sm">' + (pod.node ? '<span class="badge mono">' + h(pod.node) + "</span>" : '<span class="muted">—</span>') + "</td>" +
+        '<td class="hide-sm muted" title="CPU/memory request / limit">' + (podResources(pod) ? '<span class="mono">' + h(podResources(pod)) + "</span>" : "—") + "</td>" +
         '<td class="hide-sm">' + restarts + "</td>" +
         '<td class="hide-sm muted">' + helpers.fmtAge(pod.start_time) + "</td>" +
         "<td>" + actions + "</td></tr>";
@@ -1022,6 +1033,7 @@
         '<div class="card-meta">' +
         "<span>" + h(pod.display || pod.context) + "</span>" +
         (pod.node ? '<span class="mono">' + h(pod.node) + "</span>" : "") +
+        (podResources(pod) ? '<span class="mono" title="CPU/memory request / limit">' + h(podResources(pod)) + "</span>" : "") +
         (pod.restarts ? "<span>" + helpers.fmtNum(pod.restarts) + " restarts</span>" : "") +
         (pod.start_time ? "<span>" + helpers.fmtAge(pod.start_time) + " ago</span>" : "") +
         "</div>" + actions + "</article>";

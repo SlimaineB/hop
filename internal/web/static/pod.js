@@ -279,14 +279,22 @@
 
       const cpuLimit = num(root.dataset.cpuLimit) || (node ? num(node.cpu_capacity_millicores) : 0);
       const memLimit = num(root.dataset.memoryLimit) || (node ? num(node.memory_capacity_bytes) : 0);
+      const cpuReq = num(root.dataset.cpuRequest);
+      const memReq = num(root.dataset.memoryRequest);
       const cpuPct = percent(num(stats.cpu_millicores), cpuLimit);
       const memPct = percent(num(stats.memory_bytes), memLimit);
       const disk = stats.disk || {};
       const diskPct = percent(num(disk.used_bytes), num(disk.capacity_bytes));
+      const cpuLabel = cpuLimit
+        ? "of " + fmtCPU(cpuLimit) + " limit" + (cpuReq ? " · req " + fmtCPU(cpuReq) : "")
+        : "current usage" + (cpuReq ? " · req " + fmtCPU(cpuReq) : "");
+      const memLabel = memLimit
+        ? "of " + fmtBytes(memLimit) + " limit" + (memReq ? " · req " + fmtBytes(memReq) : "")
+        : "current usage" + (memReq ? " · req " + fmtBytes(memReq) : "");
 
       let html = '<div class="live-grid">';
-      html += metric("CPU", fmtCPU(stats.cpu_millicores), cpuLimit ? "of " + fmtCPU(cpuLimit) + " limit" : "current usage", cpuPct);
-      html += metric("MEMORY", fmtBytes(stats.memory_bytes), memLimit ? "of " + fmtBytes(memLimit) + " limit" : "current usage", memPct);
+      html += metric("CPU", fmtCPU(stats.cpu_millicores), cpuLabel, cpuPct);
+      html += metric("MEMORY", fmtBytes(stats.memory_bytes), memLabel, memPct);
       html += metric("DISK", fmtBytes(disk.used_bytes), disk.capacity_bytes ? "of " + fmtBytes(disk.capacity_bytes) + " ephemeral" : "ephemeral storage", diskPct);
       html += '<div class="live-metric live-network">' +
         '<span class="live-label">NETWORK</span>' +

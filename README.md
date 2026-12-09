@@ -77,7 +77,7 @@ SCORE  POD                          NAMESPACE      CONTEXT  ENV  STATUS   AGE  N
 99%    poddy-headscale-8659df7bc9   poddy-system   default   -    Running  3h   slim
 ```
 
-With no arguments in a terminal, `hop` opens the general menu (VMs, pods, apps,
+With no arguments in a terminal, `hop` opens the cockpit shell (pods, VMs, apps,
 links, files, S3, logins and more). Without a terminal it serves the web UI.
 With arguments, it opens the TUI when stdin and stdout are terminals;
 otherwise it prints a table.
@@ -125,7 +125,7 @@ hop all vm myapp
 # Full demo: synthetic data, no external dependencies
 hop demo
 
-# General menu in a terminal, otherwise the web cockpit
+# Cockpit shell in a terminal, otherwise the web cockpit
 hop
 hop web
 
@@ -1228,23 +1228,30 @@ Metrics are best effort:
 - if a source is unavailable, the UI shows it explicitly instead of inventing
   data.
 
-### General menu
+### Cockpit shell
 
-Running `hop` with no arguments in a terminal opens the general menu instead of
-the web UI. It lists the interactive commands (VM/server, pod, application, link,
-file, S3 bucket, login, diagnostic, container, repository, package, ticket, web
-UI, context, feature, settings, demo) and re-executes the selected one with the
-current `--config`; when it exits, hop returns to the menu. Every command is numbered;
-`1`-`9` jump directly to the first nine, and `↑`/`↓` plus `Enter` reach the rest.
+Running `hop` with no arguments in a terminal opens the cockpit shell instead of
+the web UI. Commands are grouped into sections (Search, Kubernetes, Servers, Apps,
+Code, Work, Ops, Files, Cloud, Web, System). The main screens (all sources, pods,
+servers, Git, images, tickets, containers, diagnostics, files/S3, links, logins,
+settings, features, contexts) open as embedded views inside the shell; `q` returns
+to the shell and `ctrl+c` quits hop. Web, alias and demo commands still launch
+their own process. Use `:` for the command bar (`:pod`, `:vm api`, `:git`,
+`:issue`), `/` to filter, and `Tab`/`←`/`→` to cycle sections. Every command stays
+numbered; `1`-`9` jump directly to the first nine.
 
 | Key | Action |
 |---|---|
 | `↑` `↓`, `j` / `k` | Move |
+| `Tab` / `←` `→` | Cycle sections |
+| `:` or `ctrl+k` | Command bar (`:pod`, `:vm api`, `:git`…) |
+| `/` | Filter commands |
+| `ctrl+b` | Leave the current view |
 | `1`-`9` | Quick jump to a command |
 | `Enter` or `o` | Run the selected command |
 | `g` / `G` | First / last |
 | `?` | Help |
-| `q` | Quit |
+| `q` | Return to the shell from a view, quit from the shell |
 
 Without a terminal, `hop` keeps serving the web UI.
 
@@ -1354,8 +1361,9 @@ The UI also exposes:
 
 The pod page is split into Overview, Diagnosis, Topology, Runtime, Logs, and
 Manifest tabs, with observability links, kubectl commands, volumes, owner chain,
-and selectors in the side rail. Overview includes a live usage card (CPU, memory, network,
-disk, containers, node pressure) refreshed every 10 seconds. The Logs tab loads
+and selectors in the side rail. Overview includes static CPU/memory request and limit
+chips plus a live usage card (CPU, memory, network, disk, containers, node pressure)
+refreshed every 10 seconds. The Logs tab loads
 a tail on demand and supports manual reload. The topology tab expands to full
 width and shows the graph (Ingress → Service → EndpointSlice → Pod, owner chain,
 PVC, Node); click any node for facts and a copyable `kubectl` command.
@@ -1406,7 +1414,7 @@ PVC, Node); click any node for facts and a copyable `kubectl` command.
 | `hop issue providers` | List configured issue providers |
 | `hop <provider> ...` | Provider alias, e.g. `hop jira OPS-123` |
 | `hop [terms...]` | Legacy root search: pods, or VMs with the `vm` selector |
-| `hop` | General menu in a terminal, local web UI otherwise |
+| `hop` | Cockpit shell in a terminal, local web UI otherwise |
 | `hop web [terms...]` | Web UI, aliases `ui`, `serve` |
 | `hop search [terms...]` | Pod search TUI in a terminal, table otherwise; alias `find` |
 | `hop server NAME` | Show one VM, add `--check` or `--json` |
@@ -2040,7 +2048,7 @@ hop config alias list
 hop config alias remove restart-api
 ```
 
-Aliases appear at the top of the general TUI menu, in the web `/aliases` page,
+Aliases appear at the top of the cockpit shell, in the web `/aliases` page,
 in the global palette, and as footer shortcuts (up to `Alt+8`) across the web
 UI. Double-click or right-click a footer alias to edit it in place. Matching
 uses the alias name, keywords, description, URL/command and target server.

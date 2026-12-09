@@ -12,24 +12,25 @@ import (
 
 func menuEntries() []tui.MenuEntry {
 	return []tui.MenuEntry{
-		{Label: "VM & server", Desc: "search, inspect, SSH", Args: []string{"vm"}},
-		{Label: "Kubernetes pod", Desc: "search pods, logs, metrics, shell", Args: []string{"pod"}},
-		{Label: "Application", Desc: "probe apps, add or edit them", Args: []string{"app"}},
-		{Label: "Link", Desc: "open configured browser shortcuts", Args: []string{"link"}},
-		{Label: "Alias", Desc: "run command or link aliases", Args: []string{"alias", "--list"}},
-		{Label: "File", Desc: "browse local, SSH and S3 files", Args: []string{"file"}},
-		{Label: "S3 bucket", Desc: "browse buckets and objects", Args: []string{"s3"}},
-		{Label: "Login", Desc: "run cloud and provider logins", Args: []string{"login"}},
-		{Label: "Diagnostic", Desc: "live application probes", Args: []string{"diag", "apps"}},
-		{Label: "Container", Desc: "search, inspect, shell, logs", Args: []string{"containers"}},
-		{Label: "Git", Desc: "search, clone, add or remove repos", Args: []string{"git"}},
-		{Label: "Package", Desc: "search, add or remove images", Args: []string{"pkg"}},
-		{Label: "Ticket", Desc: "search, open or create tickets", Args: []string{"issue"}},
-		{Label: "Web UI", Desc: "open the browser cockpit", Args: []string{"web"}},
-		{Label: "Context", Desc: "use, add, rename or delete hop contexts", Args: []string{"contexts"}},
-		{Label: "Feature", Desc: "enable or disable optional sources", Args: []string{"features"}},
-		{Label: "Settings", Desc: "add or edit every config option", Args: []string{"settings"}},
-		{Label: "Demo", Desc: "full local demo without Kubernetes", Args: []string{"demo", "--tui"}},
+		{Label: "All sources", Desc: "search pods, VMs, repos, images, tickets", Section: "SEARCH", Aliases: []string{"all", "cockpit", "everything"}, Args: []string{"all"}},
+		{Label: "Kubernetes pod", Desc: "search pods, logs, metrics, shell", Section: "KUBERNETES", Aliases: []string{"pod", "pods", "kube", "k8s"}, Args: []string{"pod"}},
+		{Label: "VM & server", Desc: "search, inspect, SSH", Section: "SERVERS", Aliases: []string{"vm", "vms", "server", "servers", "ssh"}, Args: []string{"vm"}},
+		{Label: "Application", Desc: "probe apps, add or edit them", Section: "APPS", Aliases: []string{"app", "apps"}, Args: []string{"app"}},
+		{Label: "Git", Desc: "search, clone, add or remove repos", Section: "CODE", Aliases: []string{"git", "repo", "repos", "repository"}, Args: []string{"git"}},
+		{Label: "Package", Desc: "search, add or remove images", Section: "CODE", Aliases: []string{"pkg", "pkgs", "package", "packages", "image", "images"}, Args: []string{"pkg"}},
+		{Label: "Ticket", Desc: "search, open or create tickets", Section: "WORK", Aliases: []string{"ticket", "tickets", "issue", "issues"}, Args: []string{"issue"}},
+		{Label: "Container", Desc: "search, inspect, shell, logs", Section: "OPS", Aliases: []string{"container", "containers", "ctr"}, Args: []string{"containers"}},
+		{Label: "Diagnostic", Desc: "live application probes", Section: "OPS", Aliases: []string{"diag", "diagnostic", "diagnostics"}, Args: []string{"diag", "apps"}},
+		{Label: "File", Desc: "browse local, SSH and S3 files", Section: "FILES", Aliases: []string{"file", "files", "fs"}, Args: []string{"file"}},
+		{Label: "S3 bucket", Desc: "browse buckets and objects", Section: "CLOUD", Aliases: []string{"s3", "bucket", "buckets"}, Args: []string{"s3"}},
+		{Label: "Login", Desc: "run cloud and provider logins", Section: "CLOUD", Aliases: []string{"login", "logins"}, Args: []string{"login"}},
+		{Label: "Link", Desc: "open configured browser shortcuts", Section: "WEB", Aliases: []string{"link", "links"}, Args: []string{"link"}},
+		{Label: "Web UI", Desc: "open the browser cockpit", Section: "WEB", Aliases: []string{"web", "ui"}, Args: []string{"web"}},
+		{Label: "Alias", Desc: "run command or link aliases", Section: "SYSTEM", Aliases: []string{"alias", "aliases"}, Args: []string{"alias", "--list"}},
+		{Label: "Context", Desc: "use, add, rename or delete hop contexts", Section: "SYSTEM", Aliases: []string{"context", "contexts", "ctx"}, Args: []string{"contexts"}},
+		{Label: "Feature", Desc: "enable or disable optional sources", Section: "SYSTEM", Aliases: []string{"feature", "features"}, Args: []string{"features"}},
+		{Label: "Settings", Desc: "add or edit every config option", Section: "SYSTEM", Aliases: []string{"settings", "config", "cfg"}, Args: []string{"settings"}},
+		{Label: "Demo", Desc: "full local demo without Kubernetes", Section: "SYSTEM", Aliases: []string{"demo", "showcase"}, Args: []string{"demo", "--tui"}},
 	}
 }
 
@@ -48,7 +49,7 @@ func aliasMenuEntries(aliases []config.AliasConfig) []tui.MenuEntry {
 		if alias.Icon != "" && !config.IsIconURL(alias.Icon) {
 			label = alias.Icon + " " + label
 		}
-		out = append(out, tui.MenuEntry{Label: label, Desc: desc, Args: []string{"alias", alias.Name}})
+		out = append(out, tui.MenuEntry{Label: label, Desc: desc, Section: "ALIASES", Aliases: []string{alias.Name}, Args: []string{"alias", alias.Name}})
 	}
 	return out
 }
@@ -68,11 +69,13 @@ func (a *App) runMenuTUI() error {
 	if err != nil || executable == "" {
 		executable = "hop"
 	}
-	base := []string{}
-	if a.configPath != "" {
-		base = append(base, "--config", a.configPath)
+	baseArgs := func() []string {
+		if a.configPath == "" {
+			return nil
+		}
+		return []string{"--config", a.configPath}
 	}
-	entries := menuEntries()
+	entries := a.menuEntries()
 	if cfg, _, err := config.Load(configPath); err == nil {
 		entries = append(aliasMenuEntries(cfg.Aliases), entries...)
 	}
@@ -80,11 +83,14 @@ func (a *App) runMenuTUI() error {
 		tui.NewMenu(tui.MenuOptions{
 			Entries:    entries,
 			Executable: executable,
-			BaseArgs:   base,
+			BaseArgsFn: baseArgs,
 		}),
 		tea.WithAltScreen(),
 	)
-	_, err = program.Run()
+	final, err := program.Run()
+	if menu, ok := final.(tui.MenuModel); ok {
+		menu.Close()
+	}
 	return err
 }
 

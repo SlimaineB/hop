@@ -225,7 +225,7 @@ func TestTemplatesRender(t *testing.T) {
 		t.Fatalf("pod status = %d, body=%s", response.Code, response.Body.String())
 	}
 	body := response.Body.String()
-	for _, needle := range []string{"api-123", "node-1", "10.0.1.2", "Logs/metrics range", "kubectl", "Topology", "topology-data", "Ingress", "data-tabs", `role="tab"`, "panel-overview", "panel-topology", "Live usage", "data-live-metrics", "data-live-refresh", "panel-logs", "data-pod-logs"} {
+	for _, needle := range []string{"api-123", "node-1", "10.0.1.2", "Logs/metrics range", "kubectl", "Topology", "topology-data", "Ingress", "data-tabs", `role="tab"`, "panel-overview", "panel-topology", "Live usage", "data-live-metrics", "data-live-refresh", "panel-logs", "data-pod-logs", "Requests / limits", "req 250m / lim 1.00c", "req 256.0 MiB / lim 512.0 MiB"} {
 		if !strings.Contains(body, needle) {
 			t.Fatalf("pod body missing %q", needle)
 		}
@@ -556,6 +556,10 @@ func sampleDetail() *app.Detail {
 		StartTime:       time.Date(2026, 11, 24, 10, 0, 0, 0, time.UTC),
 		OwnerKind:       "Deployment",
 		OwnerName:       "api",
+		CPURequest:      250,
+		CPULimit:        1000,
+		MemoryRequest:   256 << 20,
+		MemoryLimit:     512 << 20,
 		Containers: []kube.Container{
 			{Name: "api", Image: "ghcr.io/example/api:1.0", Ready: true, State: "running"},
 		},

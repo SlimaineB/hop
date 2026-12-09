@@ -45,8 +45,10 @@ var (
 			Border(lipgloss.RoundedBorder()).
 			BorderForeground(colorAccent2).
 			Padding(0, 1)
-	styleHelpKey = lipgloss.NewStyle().Foreground(colorAccent).Bold(true)
-	styleHelpCmd = lipgloss.NewStyle().Foreground(colorAccent3)
+	styleHelpKey   = lipgloss.NewStyle().Foreground(colorAccent).Bold(true)
+	styleHelpCmd   = lipgloss.NewStyle().Foreground(colorAccent3)
+	styleTab       = lipgloss.NewStyle().Foreground(colorDim)
+	styleTabActive = lipgloss.NewStyle().Foreground(colorAccent).Bold(true).Underline(true)
 
 	styleChip      = lipgloss.NewStyle().Foreground(colorMuted)
 	styleChipOK    = lipgloss.NewStyle().Foreground(colorOK).Bold(true)

@@ -61,6 +61,11 @@
         <div><dt>Start time</dt><dd>{{fmtTime .Pod.Pod.StartTime}} <span class="muted">({{age .Pod.Pod.StartTime}})</span></dd></div>
         <div><dt>Restarts</dt><dd>{{.Pod.Pod.Restarts}}</dd></div>
       </dl>
+      <h3 class="subhead">Requests / limits</h3>
+      <div class="chips">
+        <span class="chip"><b>CPU</b> req {{if .Pod.Pod.CPURequest}}{{fmtCPU .Pod.Pod.CPURequest}}{{else}}—{{end}} / lim {{if .Pod.Pod.CPULimit}}{{fmtCPU .Pod.Pod.CPULimit}}{{else}}—{{end}}</span>
+        <span class="chip"><b>Memory</b> req {{fmtMem .Pod.Pod.MemoryRequest}} / lim {{fmtMem .Pod.Pod.MemoryLimit}}</span>
+      </div>
     </section>
 
     <section class="card live-card" data-live-metrics
